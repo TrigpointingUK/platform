@@ -1,0 +1,3565 @@
+{
+  "database_name": "trigpoin_trigs",
+  "export_timestamp": "2025-08-22 00:06:18.288963",
+  "total_tables": 38,
+  "tables": {
+    "OSGBIW": {
+      "schema": {
+        "name": "OSGBIW",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "Trig Name",
+            "type": "VARCHAR(255) COLLATE \"utf8mb3_general_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "Original Name",
+            "type": "VARCHAR(255) COLLATE \"utf8mb3_general_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "New Name",
+            "type": "VARCHAR(255) COLLATE \"utf8mb3_general_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "EASTING",
+            "type": "DECIMAL(10, 2)",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "NORTHING",
+            "type": "DECIMAL(10, 2)",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "HEIGHT",
+            "type": "DECIMAL(9, 3)",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "ORDER",
+            "type": "INTEGER",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "TYPE OF MARK",
+            "type": "VARCHAR(255) COLLATE \"utf8mb3_general_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "Computing Date",
+            "type": "VARCHAR(10) COLLATE \"utf8mb3_general_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "CLASS OF LEVELLING",
+            "type": "INTEGER",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "Date of Levelling",
+            "type": "VARCHAR(255) COLLATE \"utf8mb3_general_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "LEVELLING DATUM",
+            "type": "VARCHAR(255) COLLATE \"utf8mb3_general_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "DESTROYED MARK INDICATOR",
+            "type": "INTEGER",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "COMMENTS",
+            "type": "VARCHAR(255) COLLATE \"utf8mb3_general_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 31518
+    },
+    "ad2user": {
+      "schema": {
+        "name": "ad2user",
+        "columns": [
+          {
+            "name": "ad_code",
+            "type": "CHAR(6) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "user_id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "eligible_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "ad_code",
+          "user_id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 0
+    },
+    "attr": {
+      "schema": {
+        "name": "attr",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "attrsource_id",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "name",
+            "type": "VARCHAR(45) COLLATE \"utf8mb3_general_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "description",
+            "type": "VARCHAR(255) COLLATE \"utf8mb3_general_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "mandatory",
+            "type": "TINYINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "multivalued",
+            "type": "TINYINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "grouped",
+            "type": "TINYINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "sort_order",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "style",
+            "type": "VARCHAR(45) COLLATE \"utf8mb3_general_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "url_javaclass",
+            "type": "VARCHAR(45) COLLATE \"utf8mb3_general_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "type",
+            "type": "VARCHAR(45) COLLATE \"utf8mb3_general_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 14
+    },
+    "attrset": {
+      "schema": {
+        "name": "attrset",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "trig_id",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "attrsource_id",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "sort_order",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 31518
+    },
+    "attrset_attrval": {
+      "schema": {
+        "name": "attrset_attrval",
+        "columns": [
+          {
+            "name": "attrset_id",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "attrval_id",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "attrset_id",
+          "attrval_id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 441252
+    },
+    "attrsource": {
+      "schema": {
+        "name": "attrsource",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "name",
+            "type": "VARCHAR(50) COLLATE \"utf8mb3_general_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "descr",
+            "type": "TEXT COLLATE \"utf8mb3_general_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "url",
+            "type": "VARCHAR(255) COLLATE \"utf8mb3_general_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "sort_order",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "crt_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 2
+    },
+    "attrval": {
+      "schema": {
+        "name": "attrval",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "attr_id",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "value_string",
+            "type": "VARCHAR(255) COLLATE \"utf8mb3_general_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "value_double",
+            "type": "DOUBLE",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "value_bool",
+            "type": "TINYINT",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "value_point",
+            "type": "NULL",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "group_name",
+            "type": "VARCHAR(255) COLLATE \"utf8mb3_general_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 142930
+    },
+    "audit": {
+      "schema": {
+        "name": "audit",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "authid",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "authname",
+            "type": "VARCHAR(80) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "authcid",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "http_host",
+            "type": "VARCHAR(25) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "request_uri",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "script_name",
+            "type": "VARCHAR(80) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "query_string",
+            "type": "VARCHAR(80) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "request_method",
+            "type": "VARCHAR(5) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "script_filename",
+            "type": "VARCHAR(80) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "http_user_agent",
+            "type": "VARCHAR(80) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "remote_user",
+            "type": "VARCHAR(80) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "remote_addr",
+            "type": "VARCHAR(15) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "date_local",
+            "type": "VARCHAR(80) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "date_gmt",
+            "type": "VARCHAR(80) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 1
+    },
+    "audit_simple": {
+      "schema": {
+        "name": "audit_simple",
+        "columns": [
+          {
+            "name": "authid",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "script_name",
+            "type": "VARCHAR(80) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "remote_addr",
+            "type": "VARCHAR(15) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 0
+    },
+    "barrytools": {
+      "schema": {
+        "name": "barrytools",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "name",
+            "type": "VARCHAR(64) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "used_by",
+            "type": "SET",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "theme",
+            "type": "ENUM",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "theme_others",
+            "type": "SET",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "type",
+            "type": "ENUM",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "status",
+            "type": "ENUM",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "linkable_ind",
+            "type": "ENUM",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "title",
+            "type": "VARCHAR(64) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "short_desc",
+            "type": "VARCHAR(64) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "description",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "p_u",
+            "type": "ENUM",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "p_by",
+            "type": "ENUM",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "p_county",
+            "type": "ENUM",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "p_type",
+            "type": "ENUM",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "p_size",
+            "type": "ENUM",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "p_date",
+            "type": "ENUM",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "p_q",
+            "type": "ENUM",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "p_others",
+            "type": "TEXT COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "crt_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 76
+    },
+    "cache": {
+      "schema": {
+        "name": "cache",
+        "columns": [
+          {
+            "name": "id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "owner_id",
+            "type": "MEDIUMINT",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "name",
+            "type": "VARCHAR(80) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "placed_date",
+            "type": "DATE",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "type",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "size",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "difficulty",
+            "type": "DECIMAL(2, 1)",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "terrain",
+            "type": "DECIMAL(2, 1)",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "waypoint",
+            "type": "VARCHAR(8) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "wgs_lat",
+            "type": "DECIMAL(9, 6)",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "wgs_long",
+            "type": "DECIMAL(9, 6)",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_eastings",
+            "type": "MEDIUMINT",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_northings",
+            "type": "MEDIUMINT",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_gridref",
+            "type": "VARCHAR(14) COLLATE \"latin1_swedish_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "postcode6",
+            "type": "VARCHAR(6) COLLATE \"latin1_swedish_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "county",
+            "type": "VARCHAR(20) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "town",
+            "type": "VARCHAR(50) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "available_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "archived_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "archived_date",
+            "type": "DATE",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "country_id",
+            "type": "SMALLINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "uk_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "short_description",
+            "type": "TEXT COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "long_description",
+            "type": "TEXT COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "encoded_hints",
+            "type": "TEXT COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "guid",
+            "type": "VARCHAR(36) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "problem_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "process_xml_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "process_xml_warning",
+            "type": "VARCHAR(20) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "process_web_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "process_web_warning",
+            "type": "VARCHAR(20) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "update_xml_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "update_web_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "update_xml_auditid",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "changed_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "crt_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id",
+          "uk_ind",
+          "waypoint",
+          "name"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 0
+    },
+    "coord2county": {
+      "schema": {
+        "name": "coord2county",
+        "columns": [
+          {
+            "name": "osgb_eastings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "osgb_northings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "county_id",
+            "type": "TINYINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "osgb_eastings",
+          "osgb_northings"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 35247
+    },
+    "county": {
+      "schema": {
+        "name": "county",
+        "columns": [
+          {
+            "name": "id",
+            "type": "TINYINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "name",
+            "type": "CHAR(50) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "country",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "type",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "pop",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "hectares",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "coast_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "grey",
+            "type": "TINYINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 72
+    },
+    "nearest": {
+      "schema": {
+        "name": "nearest",
+        "columns": [
+          {
+            "name": "id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "user_id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_eastings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_northings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_gridref",
+            "type": "VARCHAR(14) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "comment",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "url",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 72
+    },
+    "os_net_web": {
+      "schema": {
+        "name": "os_net_web",
+        "columns": [
+          {
+            "name": "stn_number",
+            "type": "VARCHAR(14) COLLATE \"utf8mb3_general_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "os_net_web_id",
+            "type": "INTEGER",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 844
+    },
+    "percentile": {
+      "schema": {
+        "name": "percentile",
+        "columns": [
+          {
+            "name": "type",
+            "type": "CHAR(6) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "percent",
+            "type": "TINYINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "value",
+            "type": "DECIMAL(6, 2)",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "type",
+          "percent"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 0
+    },
+    "place": {
+      "schema": {
+        "name": "place",
+        "columns": [
+          {
+            "name": "type",
+            "type": "CHAR(6) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "name",
+            "type": "CHAR(50) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "addr1",
+            "type": "CHAR(50) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "addr2",
+            "type": "CHAR(50) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "addr3",
+            "type": "CHAR(50) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "addr4",
+            "type": "CHAR(50) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "addr5",
+            "type": "CHAR(50) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "addr6",
+            "type": "CHAR(50) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "postcode8",
+            "type": "CHAR(8) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "phone",
+            "type": "CHAR(15) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "wgs_lat",
+            "type": "DECIMAL(6, 5)",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "wgs_long",
+            "type": "DECIMAL(6, 5)",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_eastings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_northings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_gridref",
+            "type": "CHAR(14) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "type",
+          "name",
+          "addr1",
+          "addr2",
+          "addr3",
+          "addr4",
+          "addr5",
+          "addr6",
+          "postcode8"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 39134
+    },
+    "postcode6": {
+      "schema": {
+        "name": "postcode6",
+        "columns": [
+          {
+            "name": "code",
+            "type": "CHAR(6) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "code4",
+            "type": "CHAR(4) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "wgs_lat",
+            "type": "DECIMAL(6, 5)",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "wgs_long",
+            "type": "DECIMAL(6, 5)",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_eastings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_northings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_gridref",
+            "type": "CHAR(14) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "county",
+            "type": "CHAR(20) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "town",
+            "type": "CHAR(50) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "postal_town",
+            "type": "CHAR(50) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "code"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 8481
+    },
+    "postcode8": {
+      "schema": {
+        "name": "postcode8",
+        "columns": [
+          {
+            "name": "code",
+            "type": "CHAR(8) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "osgb_eastings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_northings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "source",
+            "type": "CHAR(20) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "code"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 54552
+    },
+    "route_item": {
+      "schema": {
+        "name": "route_item",
+        "columns": [
+          {
+            "name": "route_id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "routeitem_id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "osgb_eastings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_northings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "routeitem_id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 0
+    },
+    "server": {
+      "schema": {
+        "name": "server",
+        "columns": [
+          {
+            "name": "id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "url",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "path",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "name",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 3
+    },
+    "sms": {
+      "schema": {
+        "name": "sms",
+        "columns": [
+          {
+            "name": "id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "in_keyword",
+            "type": "VARCHAR(20) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "in_message",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "in_sender",
+            "type": "VARCHAR(12) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "in_time",
+            "type": "VARCHAR(19) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "user_id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "proc_sql",
+            "type": "TEXT COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "proc_debug1",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "proc_debug2",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "out_message",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "out_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "out_error",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 518
+    },
+    "status": {
+      "schema": {
+        "name": "status",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "name",
+            "type": "CHAR(20) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "descr",
+            "type": "VARCHAR(50) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "limit_descr",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 7
+    },
+    "tlog": {
+      "schema": {
+        "name": "tlog",
+        "columns": [
+          {
+            "name": "id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "trig_id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "user_id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "date",
+            "type": "DATE",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "time",
+            "type": "TIME",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_eastings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_northings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_gridref",
+            "type": "VARCHAR(14) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "fb_number",
+            "type": "VARCHAR(10) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "condition",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "comment",
+            "type": "TEXT COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "score",
+            "type": "TINYINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "ip_addr",
+            "type": "VARCHAR(15) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "source",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 468414
+    },
+    "town": {
+      "schema": {
+        "name": "town",
+        "columns": [
+          {
+            "name": "name",
+            "type": "CHAR(25) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "wgs_lat",
+            "type": "DECIMAL(6, 5)",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "wgs_long",
+            "type": "DECIMAL(6, 5)",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_eastings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_northings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_gridref",
+            "type": "CHAR(14) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "name"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 1915
+    },
+    "tphoto": {
+      "schema": {
+        "name": "tphoto",
+        "columns": [
+          {
+            "name": "id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "tlog_id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "server_id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "type",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "filename",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "filesize",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "height",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "width",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "icon_filename",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "icon_filesize",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "icon_height",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "icon_width",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "name",
+            "type": "VARCHAR(80) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "text_desc",
+            "type": "TEXT COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "ip_addr",
+            "type": "VARCHAR(15) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "public_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "deleted_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "source",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "crt_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 402671
+    },
+    "tphotoclass": {
+      "schema": {
+        "name": "tphotoclass",
+        "columns": [
+          {
+            "name": "id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "photo_class",
+            "type": "TINYINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 5292
+    },
+    "tphotostats": {
+      "schema": {
+        "name": "tphotostats",
+        "columns": [
+          {
+            "name": "id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "score_mean",
+            "type": "DECIMAL(5, 2)",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "score_baysian",
+            "type": "DECIMAL(5, 2)",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "logged_count",
+            "type": "SMALLINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 0
+    },
+    "tphotovote": {
+      "schema": {
+        "name": "tphotovote",
+        "columns": [
+          {
+            "name": "id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "tphoto_id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "user_id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "score",
+            "type": "TINYINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 94832
+    },
+    "tquery": {
+      "schema": {
+        "name": "tquery",
+        "columns": [
+          {
+            "name": "id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "type",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "text",
+            "type": "TEXT COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "sql_from",
+            "type": "TEXT COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "sql_where",
+            "type": "TEXT COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "sql_having",
+            "type": "TEXT COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "sql_order",
+            "type": "TEXT COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_eastings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_northings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "user_id",
+            "type": "MEDIUMINT",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "system_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "crt_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 2456719
+    },
+    "tquizscores": {
+      "schema": {
+        "name": "tquizscores",
+        "columns": [
+          {
+            "name": "id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "trig_id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "photo_id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "result",
+            "type": "VARCHAR(5) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "correct",
+            "type": "ENUM",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "user_id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "Game",
+            "type": "CHAR(2) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "crt_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 3277
+    },
+    "trig": {
+      "schema": {
+        "name": "trig",
+        "columns": [
+          {
+            "name": "id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "waypoint",
+            "type": "VARCHAR(8) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "name",
+            "type": "VARCHAR(50) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "status_id",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "user_added",
+            "type": "TINYINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "current_use",
+            "type": "VARCHAR(25) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "historic_use",
+            "type": "VARCHAR(30) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "physical_type",
+            "type": "VARCHAR(25) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "wgs_lat",
+            "type": "DECIMAL(7, 5)",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "wgs_long",
+            "type": "DECIMAL(7, 5)",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "wgs_height",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_eastings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_northings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_gridref",
+            "type": "VARCHAR(14) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_height",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "fb_number",
+            "type": "VARCHAR(10) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "stn_number",
+            "type": "VARCHAR(20) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "stn_number_active",
+            "type": "VARCHAR(20) COLLATE \"latin1_swedish_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "stn_number_passive",
+            "type": "VARCHAR(20) COLLATE \"latin1_swedish_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "stn_number_osgb36",
+            "type": "VARCHAR(20) COLLATE \"latin1_swedish_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "os_net_web_id",
+            "type": "INTEGER",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "permission_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "condition",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "postcode6",
+            "type": "VARCHAR(6) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "county",
+            "type": "VARCHAR(20) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "town",
+            "type": "VARCHAR(50) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "needs_attention",
+            "type": "TINYINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "attention_comment",
+            "type": "TEXT COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "crt_date",
+            "type": "DATE",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "crt_time",
+            "type": "TIME",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "crt_user_id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "crt_ip_addr",
+            "type": "VARCHAR(15) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "admin_user_id",
+            "type": "MEDIUMINT",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "admin_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "admin_ip_addr",
+            "type": "VARCHAR(15) COLLATE \"latin1_swedish_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 25810
+    },
+    "trigdata": {
+      "schema": {
+        "name": "trigdata",
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "near1",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "near2",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "near3",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "near4",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "near5",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "near10",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "near15",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "near20",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "near100",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "near1000",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "mwayjtn",
+            "type": "VARCHAR(10) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "mwaydist",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "aroaddist",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "aroade",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "aroadn",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "area_osgb_height",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "osgb_height_dif",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "trackdist",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "tracke",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "trackn",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "broaddist",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "broade",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "broadn",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "croaddist",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "croadn",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "croade",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "countryside",
+            "type": "DOUBLE",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "woodland",
+            "type": "DOUBLE",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "urban",
+            "type": "DOUBLE",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "stndist",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "stne",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "stnn",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 7314
+    },
+    "trigdatafields": {
+      "schema": {
+        "name": "trigdatafields",
+        "columns": [
+          {
+            "name": "field",
+            "type": "VARCHAR(20) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "field_group",
+            "type": "VARCHAR(20) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "field_enabled",
+            "type": "ENUM",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "multipler",
+            "type": "DOUBLE",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "description",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "description_low",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "description_high",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "includes_position",
+            "type": "VARCHAR(20) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "data_source",
+            "type": "VARCHAR(10) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "explanation",
+            "type": "VARCHAR(64) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "field"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 32
+    },
+    "trigstats": {
+      "schema": {
+        "name": "trigstats",
+        "columns": [
+          {
+            "name": "id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "logged_first",
+            "type": "DATE",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "logged_last",
+            "type": "DATE",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "logged_count",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "found_last",
+            "type": "DATE",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "found_count",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "photo_count",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "score_mean",
+            "type": "DECIMAL(5, 2)",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "score_baysian",
+            "type": "DECIMAL(5, 2)",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "area_osgb_height",
+            "type": "SMALLINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 25066
+    },
+    "tuserstats": {
+      "schema": {
+        "name": "tuserstats",
+        "columns": [
+          {
+            "name": "user_id",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "avg_visits",
+            "type": "FLOAT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "user_id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 0
+    },
+    "twatch": {
+      "schema": {
+        "name": "twatch",
+        "columns": [
+          {
+            "name": "user_id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "trig_id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "email_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "crt_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "user_id",
+          "trig_id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 5
+    },
+    "user": {
+      "schema": {
+        "name": "user",
+        "columns": [
+          {
+            "name": "id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": true
+          },
+          {
+            "name": "cacher_id",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "name",
+            "type": "VARCHAR(30) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "firstname",
+            "type": "VARCHAR(30) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "surname",
+            "type": "VARCHAR(30) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "email",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "email_challenge",
+            "type": "VARCHAR(34) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "email_valid",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "email_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "homepage",
+            "type": "VARCHAR(255) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "distance_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "about",
+            "type": "TEXT COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "status_max",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "home1_name",
+            "type": "VARCHAR(20) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "home1_eastings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "home1_northings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "home1_gridref",
+            "type": "VARCHAR(14) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "home2_name",
+            "type": "VARCHAR(20) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "home2_eastings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "home2_northings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "home2_gridref",
+            "type": "VARCHAR(14) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "home3_name",
+            "type": "VARCHAR(20) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "home3_eastings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "home3_northings",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "home3_gridref",
+            "type": "VARCHAR(14) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "album_rows",
+            "type": "TINYINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "album_cols",
+            "type": "TINYINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "public_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "sms_number",
+            "type": "VARCHAR(12) COLLATE \"latin1_swedish_ci\"",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "sms_credit",
+            "type": "MEDIUMINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "sms_grace",
+            "type": "TINYINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "cryptpw",
+            "type": "VARCHAR(34) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "cacher_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "trigger_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "admin_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "crt_date",
+            "type": "DATE",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "crt_time",
+            "type": "TIME",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "upd_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "disclaimer_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "disclaimer_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "gc_licence_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "gc_licence_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "gc_auth_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "gc_auth_challenge",
+            "type": "VARCHAR(34) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "gc_auth_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "gc_premium_ind",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "gc_premium_timestamp",
+            "type": "TIMESTAMP",
+            "nullable": true,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "nearest_max_m",
+            "type": "INTEGER",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "online_map_type",
+            "type": "VARCHAR(10) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "online_map_type2",
+            "type": "VARCHAR(10) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "trigmap_b",
+            "type": "TINYINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "trigmap_l",
+            "type": "TINYINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "trigmap_c",
+            "type": "TINYINT",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "showscores",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          },
+          {
+            "name": "showhandi",
+            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
+            "nullable": false,
+            "default": null,
+            "primary_key": false
+          }
+        ],
+        "primary_keys": [
+          "id"
+        ],
+        "foreign_keys": [],
+        "indexes": []
+      },
+      "row_count": 14682
+    }
+  }
+}

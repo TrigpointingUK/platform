@@ -1,0 +1,2540 @@
+database_name: trigpoin_trigs
+export_timestamp: '2025-08-22 00:06:18.288963'
+tables:
+  OSGBIW:
+    row_count: 31518
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: INTEGER
+      - default: null
+        name: Trig Name
+        nullable: true
+        primary_key: false
+        type: VARCHAR(255) COLLATE "utf8mb3_general_ci"
+      - default: null
+        name: Original Name
+        nullable: true
+        primary_key: false
+        type: VARCHAR(255) COLLATE "utf8mb3_general_ci"
+      - default: null
+        name: New Name
+        nullable: true
+        primary_key: false
+        type: VARCHAR(255) COLLATE "utf8mb3_general_ci"
+      - default: null
+        name: EASTING
+        nullable: true
+        primary_key: false
+        type: DECIMAL(10, 2)
+      - default: null
+        name: NORTHING
+        nullable: true
+        primary_key: false
+        type: DECIMAL(10, 2)
+      - default: null
+        name: HEIGHT
+        nullable: true
+        primary_key: false
+        type: DECIMAL(9, 3)
+      - default: null
+        name: ORDER
+        nullable: true
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: TYPE OF MARK
+        nullable: true
+        primary_key: false
+        type: VARCHAR(255) COLLATE "utf8mb3_general_ci"
+      - default: null
+        name: Computing Date
+        nullable: true
+        primary_key: false
+        type: VARCHAR(10) COLLATE "utf8mb3_general_ci"
+      - default: null
+        name: CLASS OF LEVELLING
+        nullable: true
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: Date of Levelling
+        nullable: true
+        primary_key: false
+        type: VARCHAR(255) COLLATE "utf8mb3_general_ci"
+      - default: null
+        name: LEVELLING DATUM
+        nullable: true
+        primary_key: false
+        type: VARCHAR(255) COLLATE "utf8mb3_general_ci"
+      - default: null
+        name: DESTROYED MARK INDICATOR
+        nullable: true
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: COMMENTS
+        nullable: true
+        primary_key: false
+        type: VARCHAR(255) COLLATE "utf8mb3_general_ci"
+      foreign_keys: []
+      indexes: []
+      name: OSGBIW
+      primary_keys:
+      - id
+  ad2user:
+    row_count: 0
+    schema:
+      columns:
+      - default: null
+        name: ad_code
+        nullable: false
+        primary_key: true
+        type: CHAR(6) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: user_id
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: eligible_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: ad2user
+      primary_keys:
+      - ad_code
+      - user_id
+  attr:
+    row_count: 14
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: INTEGER
+      - default: null
+        name: attrsource_id
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: name
+        nullable: false
+        primary_key: false
+        type: VARCHAR(45) COLLATE "utf8mb3_general_ci"
+      - default: null
+        name: description
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "utf8mb3_general_ci"
+      - default: null
+        name: mandatory
+        nullable: false
+        primary_key: false
+        type: TINYINT
+      - default: null
+        name: multivalued
+        nullable: false
+        primary_key: false
+        type: TINYINT
+      - default: null
+        name: grouped
+        nullable: false
+        primary_key: false
+        type: TINYINT
+      - default: null
+        name: sort_order
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: style
+        nullable: true
+        primary_key: false
+        type: VARCHAR(45) COLLATE "utf8mb3_general_ci"
+      - default: null
+        name: url_javaclass
+        nullable: true
+        primary_key: false
+        type: VARCHAR(45) COLLATE "utf8mb3_general_ci"
+      - default: null
+        name: type
+        nullable: true
+        primary_key: false
+        type: VARCHAR(45) COLLATE "utf8mb3_general_ci"
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: attr
+      primary_keys:
+      - id
+  attrset:
+    row_count: 31518
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: INTEGER
+      - default: null
+        name: trig_id
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: attrsource_id
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: sort_order
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: attrset
+      primary_keys:
+      - id
+  attrset_attrval:
+    row_count: 441252
+    schema:
+      columns:
+      - default: null
+        name: attrset_id
+        nullable: false
+        primary_key: true
+        type: INTEGER
+      - default: null
+        name: attrval_id
+        nullable: false
+        primary_key: true
+        type: INTEGER
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: attrset_attrval
+      primary_keys:
+      - attrset_id
+      - attrval_id
+  attrsource:
+    row_count: 2
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: INTEGER
+      - default: null
+        name: name
+        nullable: false
+        primary_key: false
+        type: VARCHAR(50) COLLATE "utf8mb3_general_ci"
+      - default: null
+        name: descr
+        nullable: true
+        primary_key: false
+        type: TEXT COLLATE "utf8mb3_general_ci"
+      - default: null
+        name: url
+        nullable: true
+        primary_key: false
+        type: VARCHAR(255) COLLATE "utf8mb3_general_ci"
+      - default: null
+        name: sort_order
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: crt_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: attrsource
+      primary_keys:
+      - id
+  attrval:
+    row_count: 142930
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: INTEGER
+      - default: null
+        name: attr_id
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: value_string
+        nullable: true
+        primary_key: false
+        type: VARCHAR(255) COLLATE "utf8mb3_general_ci"
+      - default: null
+        name: value_double
+        nullable: true
+        primary_key: false
+        type: DOUBLE
+      - default: null
+        name: value_bool
+        nullable: true
+        primary_key: false
+        type: TINYINT
+      - default: null
+        name: value_point
+        nullable: true
+        primary_key: false
+        type: 'NULL'
+      - default: null
+        name: group_name
+        nullable: true
+        primary_key: false
+        type: VARCHAR(255) COLLATE "utf8mb3_general_ci"
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: attrval
+      primary_keys:
+      - id
+  audit:
+    row_count: 1
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: INTEGER
+      - default: null
+        name: authid
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: authname
+        nullable: false
+        primary_key: false
+        type: VARCHAR(80) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: authcid
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: http_host
+        nullable: false
+        primary_key: false
+        type: VARCHAR(25) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: request_uri
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: script_name
+        nullable: false
+        primary_key: false
+        type: VARCHAR(80) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: query_string
+        nullable: false
+        primary_key: false
+        type: VARCHAR(80) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: request_method
+        nullable: false
+        primary_key: false
+        type: VARCHAR(5) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: script_filename
+        nullable: false
+        primary_key: false
+        type: VARCHAR(80) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: http_user_agent
+        nullable: false
+        primary_key: false
+        type: VARCHAR(80) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: remote_user
+        nullable: false
+        primary_key: false
+        type: VARCHAR(80) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: remote_addr
+        nullable: false
+        primary_key: false
+        type: VARCHAR(15) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      - default: null
+        name: date_local
+        nullable: false
+        primary_key: false
+        type: VARCHAR(80) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: date_gmt
+        nullable: false
+        primary_key: false
+        type: VARCHAR(80) COLLATE "latin1_swedish_ci"
+      foreign_keys: []
+      indexes: []
+      name: audit
+      primary_keys:
+      - id
+  audit_simple:
+    row_count: 0
+    schema:
+      columns:
+      - default: null
+        name: authid
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: script_name
+        nullable: false
+        primary_key: false
+        type: VARCHAR(80) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: remote_addr
+        nullable: false
+        primary_key: false
+        type: VARCHAR(15) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: audit_simple
+      primary_keys: []
+  barrytools:
+    row_count: 76
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: INTEGER
+      - default: null
+        name: name
+        nullable: false
+        primary_key: false
+        type: VARCHAR(64) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: used_by
+        nullable: false
+        primary_key: false
+        type: SET
+      - default: null
+        name: theme
+        nullable: false
+        primary_key: false
+        type: ENUM
+      - default: null
+        name: theme_others
+        nullable: false
+        primary_key: false
+        type: SET
+      - default: null
+        name: type
+        nullable: false
+        primary_key: false
+        type: ENUM
+      - default: null
+        name: status
+        nullable: false
+        primary_key: false
+        type: ENUM
+      - default: null
+        name: linkable_ind
+        nullable: false
+        primary_key: false
+        type: ENUM
+      - default: null
+        name: title
+        nullable: false
+        primary_key: false
+        type: VARCHAR(64) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: short_desc
+        nullable: false
+        primary_key: false
+        type: VARCHAR(64) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: description
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: p_u
+        nullable: false
+        primary_key: false
+        type: ENUM
+      - default: null
+        name: p_by
+        nullable: false
+        primary_key: false
+        type: ENUM
+      - default: null
+        name: p_county
+        nullable: false
+        primary_key: false
+        type: ENUM
+      - default: null
+        name: p_type
+        nullable: false
+        primary_key: false
+        type: ENUM
+      - default: null
+        name: p_size
+        nullable: false
+        primary_key: false
+        type: ENUM
+      - default: null
+        name: p_date
+        nullable: false
+        primary_key: false
+        type: ENUM
+      - default: null
+        name: p_q
+        nullable: false
+        primary_key: false
+        type: ENUM
+      - default: null
+        name: p_others
+        nullable: false
+        primary_key: false
+        type: TEXT COLLATE "latin1_swedish_ci"
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      - default: null
+        name: crt_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: barrytools
+      primary_keys:
+      - id
+  cache:
+    row_count: 0
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: owner_id
+        nullable: true
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: name
+        nullable: false
+        primary_key: true
+        type: VARCHAR(80) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: placed_date
+        nullable: true
+        primary_key: false
+        type: DATE
+      - default: null
+        name: type
+        nullable: true
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: size
+        nullable: true
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: difficulty
+        nullable: true
+        primary_key: false
+        type: DECIMAL(2, 1)
+      - default: null
+        name: terrain
+        nullable: true
+        primary_key: false
+        type: DECIMAL(2, 1)
+      - default: null
+        name: waypoint
+        nullable: false
+        primary_key: true
+        type: VARCHAR(8) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: wgs_lat
+        nullable: true
+        primary_key: false
+        type: DECIMAL(9, 6)
+      - default: null
+        name: wgs_long
+        nullable: true
+        primary_key: false
+        type: DECIMAL(9, 6)
+      - default: null
+        name: osgb_eastings
+        nullable: true
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_northings
+        nullable: true
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_gridref
+        nullable: true
+        primary_key: false
+        type: VARCHAR(14) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: postcode6
+        nullable: true
+        primary_key: false
+        type: VARCHAR(6) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: county
+        nullable: false
+        primary_key: false
+        type: VARCHAR(20) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: town
+        nullable: false
+        primary_key: false
+        type: VARCHAR(50) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: available_ind
+        nullable: true
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: archived_ind
+        nullable: true
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: archived_date
+        nullable: true
+        primary_key: false
+        type: DATE
+      - default: null
+        name: country_id
+        nullable: false
+        primary_key: false
+        type: SMALLINT
+      - default: null
+        name: uk_ind
+        nullable: false
+        primary_key: true
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: short_description
+        nullable: false
+        primary_key: false
+        type: TEXT COLLATE "latin1_swedish_ci"
+      - default: null
+        name: long_description
+        nullable: false
+        primary_key: false
+        type: TEXT COLLATE "latin1_swedish_ci"
+      - default: null
+        name: encoded_hints
+        nullable: false
+        primary_key: false
+        type: TEXT COLLATE "latin1_swedish_ci"
+      - default: null
+        name: guid
+        nullable: false
+        primary_key: false
+        type: VARCHAR(36) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: problem_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      - default: null
+        name: process_xml_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      - default: null
+        name: process_xml_warning
+        nullable: false
+        primary_key: false
+        type: VARCHAR(20) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: process_web_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      - default: null
+        name: process_web_warning
+        nullable: false
+        primary_key: false
+        type: VARCHAR(20) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: update_xml_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      - default: null
+        name: update_web_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      - default: null
+        name: update_xml_auditid
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: changed_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      - default: null
+        name: crt_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: cache
+      primary_keys:
+      - id
+      - uk_ind
+      - waypoint
+      - name
+  coord2county:
+    row_count: 35247
+    schema:
+      columns:
+      - default: null
+        name: osgb_eastings
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: osgb_northings
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: county_id
+        nullable: false
+        primary_key: false
+        type: TINYINT
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: coord2county
+      primary_keys:
+      - osgb_eastings
+      - osgb_northings
+  county:
+    row_count: 72
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: TINYINT
+      - default: null
+        name: name
+        nullable: false
+        primary_key: false
+        type: CHAR(50) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: country
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: type
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: pop
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: hectares
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: coast_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: grey
+        nullable: false
+        primary_key: false
+        type: TINYINT
+      foreign_keys: []
+      indexes: []
+      name: county
+      primary_keys:
+      - id
+  nearest:
+    row_count: 72
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: user_id
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_eastings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_northings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_gridref
+        nullable: false
+        primary_key: false
+        type: VARCHAR(14) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: comment
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: url
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: nearest
+      primary_keys:
+      - id
+  os_net_web:
+    row_count: 844
+    schema:
+      columns:
+      - default: null
+        name: stn_number
+        nullable: true
+        primary_key: false
+        type: VARCHAR(14) COLLATE "utf8mb3_general_ci"
+      - default: null
+        name: os_net_web_id
+        nullable: true
+        primary_key: false
+        type: INTEGER
+      foreign_keys: []
+      indexes: []
+      name: os_net_web
+      primary_keys: []
+  percentile:
+    row_count: 0
+    schema:
+      columns:
+      - default: null
+        name: type
+        nullable: false
+        primary_key: true
+        type: CHAR(6) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: percent
+        nullable: false
+        primary_key: true
+        type: TINYINT
+      - default: null
+        name: value
+        nullable: false
+        primary_key: false
+        type: DECIMAL(6, 2)
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: percentile
+      primary_keys:
+      - type
+      - percent
+  place:
+    row_count: 39134
+    schema:
+      columns:
+      - default: null
+        name: type
+        nullable: false
+        primary_key: true
+        type: CHAR(6) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: name
+        nullable: false
+        primary_key: true
+        type: CHAR(50) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: addr1
+        nullable: false
+        primary_key: true
+        type: CHAR(50) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: addr2
+        nullable: false
+        primary_key: true
+        type: CHAR(50) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: addr3
+        nullable: false
+        primary_key: true
+        type: CHAR(50) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: addr4
+        nullable: false
+        primary_key: true
+        type: CHAR(50) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: addr5
+        nullable: false
+        primary_key: true
+        type: CHAR(50) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: addr6
+        nullable: false
+        primary_key: true
+        type: CHAR(50) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: postcode8
+        nullable: false
+        primary_key: true
+        type: CHAR(8) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: phone
+        nullable: false
+        primary_key: false
+        type: CHAR(15) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: wgs_lat
+        nullable: false
+        primary_key: false
+        type: DECIMAL(6, 5)
+      - default: null
+        name: wgs_long
+        nullable: false
+        primary_key: false
+        type: DECIMAL(6, 5)
+      - default: null
+        name: osgb_eastings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_northings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_gridref
+        nullable: false
+        primary_key: false
+        type: CHAR(14) COLLATE "latin1_swedish_ci"
+      foreign_keys: []
+      indexes: []
+      name: place
+      primary_keys:
+      - type
+      - name
+      - addr1
+      - addr2
+      - addr3
+      - addr4
+      - addr5
+      - addr6
+      - postcode8
+  postcode6:
+    row_count: 8481
+    schema:
+      columns:
+      - default: null
+        name: code
+        nullable: false
+        primary_key: true
+        type: CHAR(6) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: code4
+        nullable: false
+        primary_key: false
+        type: CHAR(4) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: wgs_lat
+        nullable: false
+        primary_key: false
+        type: DECIMAL(6, 5)
+      - default: null
+        name: wgs_long
+        nullable: false
+        primary_key: false
+        type: DECIMAL(6, 5)
+      - default: null
+        name: osgb_eastings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_northings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_gridref
+        nullable: false
+        primary_key: false
+        type: CHAR(14) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: county
+        nullable: false
+        primary_key: false
+        type: CHAR(20) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: town
+        nullable: false
+        primary_key: false
+        type: CHAR(50) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: postal_town
+        nullable: false
+        primary_key: false
+        type: CHAR(50) COLLATE "latin1_swedish_ci"
+      foreign_keys: []
+      indexes: []
+      name: postcode6
+      primary_keys:
+      - code
+  postcode8:
+    row_count: 54552
+    schema:
+      columns:
+      - default: null
+        name: code
+        nullable: false
+        primary_key: true
+        type: CHAR(8) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: osgb_eastings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_northings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: source
+        nullable: false
+        primary_key: false
+        type: CHAR(20) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: postcode8
+      primary_keys:
+      - code
+  route_item:
+    row_count: 0
+    schema:
+      columns:
+      - default: null
+        name: route_id
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: routeitem_id
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: osgb_eastings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_northings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      foreign_keys: []
+      indexes: []
+      name: route_item
+      primary_keys:
+      - routeitem_id
+  server:
+    row_count: 3
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: url
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: path
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: name
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      foreign_keys: []
+      indexes: []
+      name: server
+      primary_keys:
+      - id
+  sms:
+    row_count: 518
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: in_keyword
+        nullable: false
+        primary_key: false
+        type: VARCHAR(20) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: in_message
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: in_sender
+        nullable: false
+        primary_key: false
+        type: VARCHAR(12) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: in_time
+        nullable: false
+        primary_key: false
+        type: VARCHAR(19) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: user_id
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: proc_sql
+        nullable: false
+        primary_key: false
+        type: TEXT COLLATE "latin1_swedish_ci"
+      - default: null
+        name: proc_debug1
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: proc_debug2
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: out_message
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: out_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: out_error
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: sms
+      primary_keys:
+      - id
+  status:
+    row_count: 7
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: INTEGER
+      - default: null
+        name: name
+        nullable: false
+        primary_key: false
+        type: CHAR(20) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: descr
+        nullable: false
+        primary_key: false
+        type: VARCHAR(50) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: limit_descr
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      foreign_keys: []
+      indexes: []
+      name: status
+      primary_keys:
+      - id
+  tlog:
+    row_count: 468414
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: trig_id
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: user_id
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: date
+        nullable: false
+        primary_key: false
+        type: DATE
+      - default: null
+        name: time
+        nullable: false
+        primary_key: false
+        type: TIME
+      - default: null
+        name: osgb_eastings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_northings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_gridref
+        nullable: false
+        primary_key: false
+        type: VARCHAR(14) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: fb_number
+        nullable: false
+        primary_key: false
+        type: VARCHAR(10) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: condition
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: comment
+        nullable: false
+        primary_key: false
+        type: TEXT COLLATE "latin1_swedish_ci"
+      - default: null
+        name: score
+        nullable: false
+        primary_key: false
+        type: TINYINT
+      - default: null
+        name: ip_addr
+        nullable: false
+        primary_key: false
+        type: VARCHAR(15) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: source
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: tlog
+      primary_keys:
+      - id
+  town:
+    row_count: 1915
+    schema:
+      columns:
+      - default: null
+        name: name
+        nullable: false
+        primary_key: true
+        type: CHAR(25) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: wgs_lat
+        nullable: false
+        primary_key: false
+        type: DECIMAL(6, 5)
+      - default: null
+        name: wgs_long
+        nullable: false
+        primary_key: false
+        type: DECIMAL(6, 5)
+      - default: null
+        name: osgb_eastings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_northings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_gridref
+        nullable: false
+        primary_key: false
+        type: CHAR(14) COLLATE "latin1_swedish_ci"
+      foreign_keys: []
+      indexes: []
+      name: town
+      primary_keys:
+      - name
+  tphoto:
+    row_count: 402671
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: tlog_id
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: server_id
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: type
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: filename
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: filesize
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: height
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: width
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: icon_filename
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: icon_filesize
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: icon_height
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: icon_width
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: name
+        nullable: false
+        primary_key: false
+        type: VARCHAR(80) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: text_desc
+        nullable: false
+        primary_key: false
+        type: TEXT COLLATE "latin1_swedish_ci"
+      - default: null
+        name: ip_addr
+        nullable: false
+        primary_key: false
+        type: VARCHAR(15) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: public_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: deleted_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: source
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: crt_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: tphoto
+      primary_keys:
+      - id
+  tphotoclass:
+    row_count: 5292
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: photo_class
+        nullable: false
+        primary_key: false
+        type: TINYINT
+      foreign_keys: []
+      indexes: []
+      name: tphotoclass
+      primary_keys:
+      - id
+  tphotostats:
+    row_count: 0
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: score_mean
+        nullable: false
+        primary_key: false
+        type: DECIMAL(5, 2)
+      - default: null
+        name: score_baysian
+        nullable: false
+        primary_key: false
+        type: DECIMAL(5, 2)
+      - default: null
+        name: logged_count
+        nullable: false
+        primary_key: false
+        type: SMALLINT
+      foreign_keys: []
+      indexes: []
+      name: tphotostats
+      primary_keys:
+      - id
+  tphotovote:
+    row_count: 94832
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: tphoto_id
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: user_id
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: score
+        nullable: false
+        primary_key: false
+        type: TINYINT
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: tphotovote
+      primary_keys:
+      - id
+  tquery:
+    row_count: 2456719
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: type
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: text
+        nullable: false
+        primary_key: false
+        type: TEXT COLLATE "latin1_swedish_ci"
+      - default: null
+        name: sql_from
+        nullable: false
+        primary_key: false
+        type: TEXT COLLATE "latin1_swedish_ci"
+      - default: null
+        name: sql_where
+        nullable: false
+        primary_key: false
+        type: TEXT COLLATE "latin1_swedish_ci"
+      - default: null
+        name: sql_having
+        nullable: false
+        primary_key: false
+        type: TEXT COLLATE "latin1_swedish_ci"
+      - default: null
+        name: sql_order
+        nullable: false
+        primary_key: false
+        type: TEXT COLLATE "latin1_swedish_ci"
+      - default: null
+        name: osgb_eastings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_northings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: user_id
+        nullable: true
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: system_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      - default: null
+        name: crt_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: tquery
+      primary_keys:
+      - id
+  tquizscores:
+    row_count: 3277
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: trig_id
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: photo_id
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: result
+        nullable: false
+        primary_key: false
+        type: VARCHAR(5) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: correct
+        nullable: false
+        primary_key: false
+        type: ENUM
+      - default: null
+        name: user_id
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: Game
+        nullable: false
+        primary_key: false
+        type: CHAR(2) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: crt_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: tquizscores
+      primary_keys:
+      - id
+  trig:
+    row_count: 25810
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: waypoint
+        nullable: false
+        primary_key: false
+        type: VARCHAR(8) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: name
+        nullable: false
+        primary_key: false
+        type: VARCHAR(50) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: status_id
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: user_added
+        nullable: false
+        primary_key: false
+        type: TINYINT
+      - default: null
+        name: current_use
+        nullable: false
+        primary_key: false
+        type: VARCHAR(25) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: historic_use
+        nullable: false
+        primary_key: false
+        type: VARCHAR(30) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: physical_type
+        nullable: false
+        primary_key: false
+        type: VARCHAR(25) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: wgs_lat
+        nullable: false
+        primary_key: false
+        type: DECIMAL(7, 5)
+      - default: null
+        name: wgs_long
+        nullable: false
+        primary_key: false
+        type: DECIMAL(7, 5)
+      - default: null
+        name: wgs_height
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_eastings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_northings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: osgb_gridref
+        nullable: false
+        primary_key: false
+        type: VARCHAR(14) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: osgb_height
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: fb_number
+        nullable: false
+        primary_key: false
+        type: VARCHAR(10) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: stn_number
+        nullable: false
+        primary_key: false
+        type: VARCHAR(20) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: stn_number_active
+        nullable: true
+        primary_key: false
+        type: VARCHAR(20) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: stn_number_passive
+        nullable: true
+        primary_key: false
+        type: VARCHAR(20) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: stn_number_osgb36
+        nullable: true
+        primary_key: false
+        type: VARCHAR(20) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: os_net_web_id
+        nullable: true
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: permission_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: condition
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: postcode6
+        nullable: false
+        primary_key: false
+        type: VARCHAR(6) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: county
+        nullable: false
+        primary_key: false
+        type: VARCHAR(20) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: town
+        nullable: false
+        primary_key: false
+        type: VARCHAR(50) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: needs_attention
+        nullable: false
+        primary_key: false
+        type: TINYINT
+      - default: null
+        name: attention_comment
+        nullable: false
+        primary_key: false
+        type: TEXT COLLATE "latin1_swedish_ci"
+      - default: null
+        name: crt_date
+        nullable: false
+        primary_key: false
+        type: DATE
+      - default: null
+        name: crt_time
+        nullable: false
+        primary_key: false
+        type: TIME
+      - default: null
+        name: crt_user_id
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: crt_ip_addr
+        nullable: false
+        primary_key: false
+        type: VARCHAR(15) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: admin_user_id
+        nullable: true
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: admin_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      - default: null
+        name: admin_ip_addr
+        nullable: true
+        primary_key: false
+        type: VARCHAR(15) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: trig
+      primary_keys:
+      - id
+  trigdata:
+    row_count: 7314
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: INTEGER
+      - default: null
+        name: near1
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: near2
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: near3
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: near4
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: near5
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: near10
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: near15
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: near20
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: near100
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: near1000
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: mwayjtn
+        nullable: false
+        primary_key: false
+        type: VARCHAR(10) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: mwaydist
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: aroaddist
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: aroade
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: aroadn
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: area_osgb_height
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: osgb_height_dif
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: trackdist
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: tracke
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: trackn
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: broaddist
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: broade
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: broadn
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: croaddist
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: croadn
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: croade
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: countryside
+        nullable: false
+        primary_key: false
+        type: DOUBLE
+      - default: null
+        name: woodland
+        nullable: false
+        primary_key: false
+        type: DOUBLE
+      - default: null
+        name: urban
+        nullable: false
+        primary_key: false
+        type: DOUBLE
+      - default: null
+        name: stndist
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: stne
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: stnn
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      foreign_keys: []
+      indexes: []
+      name: trigdata
+      primary_keys:
+      - id
+  trigdatafields:
+    row_count: 32
+    schema:
+      columns:
+      - default: null
+        name: field
+        nullable: false
+        primary_key: true
+        type: VARCHAR(20) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: field_group
+        nullable: false
+        primary_key: false
+        type: VARCHAR(20) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: field_enabled
+        nullable: false
+        primary_key: false
+        type: ENUM
+      - default: null
+        name: multipler
+        nullable: false
+        primary_key: false
+        type: DOUBLE
+      - default: null
+        name: description
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: description_low
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: description_high
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: includes_position
+        nullable: false
+        primary_key: false
+        type: VARCHAR(20) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: data_source
+        nullable: false
+        primary_key: false
+        type: VARCHAR(10) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: explanation
+        nullable: false
+        primary_key: false
+        type: VARCHAR(64) COLLATE "latin1_swedish_ci"
+      foreign_keys: []
+      indexes: []
+      name: trigdatafields
+      primary_keys:
+      - field
+  trigstats:
+    row_count: 25066
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: logged_first
+        nullable: false
+        primary_key: false
+        type: DATE
+      - default: null
+        name: logged_last
+        nullable: false
+        primary_key: false
+        type: DATE
+      - default: null
+        name: logged_count
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: found_last
+        nullable: false
+        primary_key: false
+        type: DATE
+      - default: null
+        name: found_count
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: photo_count
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: score_mean
+        nullable: false
+        primary_key: false
+        type: DECIMAL(5, 2)
+      - default: null
+        name: score_baysian
+        nullable: false
+        primary_key: false
+        type: DECIMAL(5, 2)
+      - default: null
+        name: area_osgb_height
+        nullable: false
+        primary_key: false
+        type: SMALLINT
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: trigstats
+      primary_keys:
+      - id
+  tuserstats:
+    row_count: 0
+    schema:
+      columns:
+      - default: null
+        name: user_id
+        nullable: false
+        primary_key: true
+        type: INTEGER
+      - default: null
+        name: avg_visits
+        nullable: false
+        primary_key: false
+        type: FLOAT
+      foreign_keys: []
+      indexes: []
+      name: tuserstats
+      primary_keys:
+      - user_id
+  twatch:
+    row_count: 5
+    schema:
+      columns:
+      - default: null
+        name: user_id
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: trig_id
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: email_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      - default: null
+        name: crt_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      foreign_keys: []
+      indexes: []
+      name: twatch
+      primary_keys:
+      - user_id
+      - trig_id
+  user:
+    row_count: 14682
+    schema:
+      columns:
+      - default: null
+        name: id
+        nullable: false
+        primary_key: true
+        type: MEDIUMINT
+      - default: null
+        name: cacher_id
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: name
+        nullable: false
+        primary_key: false
+        type: VARCHAR(30) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: firstname
+        nullable: false
+        primary_key: false
+        type: VARCHAR(30) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: surname
+        nullable: false
+        primary_key: false
+        type: VARCHAR(30) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: email
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: email_challenge
+        nullable: false
+        primary_key: false
+        type: VARCHAR(34) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: email_valid
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: email_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: homepage
+        nullable: false
+        primary_key: false
+        type: VARCHAR(255) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: distance_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: about
+        nullable: false
+        primary_key: false
+        type: TEXT COLLATE "latin1_swedish_ci"
+      - default: null
+        name: status_max
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: home1_name
+        nullable: false
+        primary_key: false
+        type: VARCHAR(20) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: home1_eastings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: home1_northings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: home1_gridref
+        nullable: false
+        primary_key: false
+        type: VARCHAR(14) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: home2_name
+        nullable: false
+        primary_key: false
+        type: VARCHAR(20) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: home2_eastings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: home2_northings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: home2_gridref
+        nullable: false
+        primary_key: false
+        type: VARCHAR(14) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: home3_name
+        nullable: false
+        primary_key: false
+        type: VARCHAR(20) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: home3_eastings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: home3_northings
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: home3_gridref
+        nullable: false
+        primary_key: false
+        type: VARCHAR(14) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: album_rows
+        nullable: false
+        primary_key: false
+        type: TINYINT
+      - default: null
+        name: album_cols
+        nullable: false
+        primary_key: false
+        type: TINYINT
+      - default: null
+        name: public_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: sms_number
+        nullable: true
+        primary_key: false
+        type: VARCHAR(12) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: sms_credit
+        nullable: false
+        primary_key: false
+        type: MEDIUMINT
+      - default: null
+        name: sms_grace
+        nullable: false
+        primary_key: false
+        type: TINYINT
+      - default: null
+        name: cryptpw
+        nullable: false
+        primary_key: false
+        type: VARCHAR(34) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: cacher_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: trigger_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: admin_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: crt_date
+        nullable: false
+        primary_key: false
+        type: DATE
+      - default: null
+        name: crt_time
+        nullable: false
+        primary_key: false
+        type: TIME
+      - default: null
+        name: upd_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      - default: null
+        name: disclaimer_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: disclaimer_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      - default: null
+        name: gc_licence_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: gc_licence_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      - default: null
+        name: gc_auth_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: gc_auth_challenge
+        nullable: false
+        primary_key: false
+        type: VARCHAR(34) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: gc_auth_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      - default: null
+        name: gc_premium_ind
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: gc_premium_timestamp
+        nullable: true
+        primary_key: false
+        type: TIMESTAMP
+      - default: null
+        name: nearest_max_m
+        nullable: false
+        primary_key: false
+        type: INTEGER
+      - default: null
+        name: online_map_type
+        nullable: false
+        primary_key: false
+        type: VARCHAR(10) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: online_map_type2
+        nullable: false
+        primary_key: false
+        type: VARCHAR(10) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: trigmap_b
+        nullable: false
+        primary_key: false
+        type: TINYINT
+      - default: null
+        name: trigmap_l
+        nullable: false
+        primary_key: false
+        type: TINYINT
+      - default: null
+        name: trigmap_c
+        nullable: false
+        primary_key: false
+        type: TINYINT
+      - default: null
+        name: showscores
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      - default: null
+        name: showhandi
+        nullable: false
+        primary_key: false
+        type: CHAR(1) COLLATE "latin1_swedish_ci"
+      foreign_keys: []
+      indexes: []
+      name: user
+      primary_keys:
+      - id
+total_tables: 38
