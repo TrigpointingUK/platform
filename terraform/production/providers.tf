@@ -30,6 +30,6 @@ data "terraform_remote_state" "common" {
   config = {
     bucket = "tuk-terraform-state"
     key    = "fastapi-common-eu-west-1/terraform.tfstate"
-    region = "eu-west-1"  # S3 bucket region
+    region = "eu-west-1" # S3 bucket region
   }
 }
