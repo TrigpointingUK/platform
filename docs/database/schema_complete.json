@@ -3448,55 +3448,6 @@
             "primary_key": false
           },
           {
-            "name": "gc_licence_ind",
-            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
-            "nullable": false,
-            "default": null,
-            "primary_key": false
-          },
-          {
-            "name": "gc_licence_timestamp",
-            "type": "TIMESTAMP",
-            "nullable": true,
-            "default": null,
-            "primary_key": false
-          },
-          {
-            "name": "gc_auth_ind",
-            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
-            "nullable": false,
-            "default": null,
-            "primary_key": false
-          },
-          {
-            "name": "gc_auth_challenge",
-            "type": "VARCHAR(34) COLLATE \"latin1_swedish_ci\"",
-            "nullable": false,
-            "default": null,
-            "primary_key": false
-          },
-          {
-            "name": "gc_auth_timestamp",
-            "type": "TIMESTAMP",
-            "nullable": true,
-            "default": null,
-            "primary_key": false
-          },
-          {
-            "name": "gc_premium_ind",
-            "type": "CHAR(1) COLLATE \"latin1_swedish_ci\"",
-            "nullable": false,
-            "default": null,
-            "primary_key": false
-          },
-          {
-            "name": "gc_premium_timestamp",
-            "type": "TIMESTAMP",
-            "nullable": true,
-            "default": null,
-            "primary_key": false
-          },
-          {
             "name": "nearest_max_m",
             "type": "INTEGER",
             "nullable": false,

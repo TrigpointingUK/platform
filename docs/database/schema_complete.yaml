@@ -2458,37 +2458,30 @@ tables:
         primary_key: false
         type: TIMESTAMP
       - default: null
-        name: gc_licence_ind
         nullable: false
         primary_key: false
         type: CHAR(1) COLLATE "latin1_swedish_ci"
       - default: null
-        name: gc_licence_timestamp
         nullable: true
         primary_key: false
         type: TIMESTAMP
       - default: null
-        name: gc_auth_ind
         nullable: false
         primary_key: false
         type: CHAR(1) COLLATE "latin1_swedish_ci"
       - default: null
-        name: gc_auth_challenge
         nullable: false
         primary_key: false
         type: VARCHAR(34) COLLATE "latin1_swedish_ci"
       - default: null
-        name: gc_auth_timestamp
         nullable: true
         primary_key: false
         type: TIMESTAMP
       - default: null
-        name: gc_premium_ind
         nullable: false
         primary_key: false
         type: CHAR(1) COLLATE "latin1_swedish_ci"
       - default: null
-        name: gc_premium_timestamp
         nullable: true
         primary_key: false
         type: TIMESTAMP

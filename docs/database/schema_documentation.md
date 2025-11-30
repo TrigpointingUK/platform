@@ -13,8 +13,6 @@
 - **attrset_attrval**: 441,252 rows, 3 columns
 - **attrsource**: 2 rows, 6 columns
 - **attrval**: 142,930 rows, 8 columns
-- **audit**: 1 rows, 16 columns
-- **audit_simple**: 0 rows, 4 columns
 - **barrytools**: 76 rows, 21 columns
 - **cache**: 0 rows, 37 columns
 - **coord2county**: 35,247 rows, 4 columns
@@ -161,42 +159,6 @@
 | upd_timestamp | TIMESTAMP | Yes |  |  |
 
 
-### audit
-
-**Rows:** 1
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| id | INTEGER | No |  | ✅ |
-| authid | MEDIUMINT | No |  |  |
-| authname | VARCHAR(80) COLLATE "latin1_swedish_ci" | No |  |  |
-| authcid | MEDIUMINT | No |  |  |
-| http_host | VARCHAR(25) COLLATE "latin1_swedish_ci" | No |  |  |
-| request_uri | VARCHAR(255) COLLATE "latin1_swedish_ci" | No |  |  |
-| script_name | VARCHAR(80) COLLATE "latin1_swedish_ci" | No |  |  |
-| query_string | VARCHAR(80) COLLATE "latin1_swedish_ci" | No |  |  |
-| request_method | VARCHAR(5) COLLATE "latin1_swedish_ci" | No |  |  |
-| script_filename | VARCHAR(80) COLLATE "latin1_swedish_ci" | No |  |  |
-| http_user_agent | VARCHAR(80) COLLATE "latin1_swedish_ci" | No |  |  |
-| remote_user | VARCHAR(80) COLLATE "latin1_swedish_ci" | No |  |  |
-| remote_addr | VARCHAR(15) COLLATE "latin1_swedish_ci" | No |  |  |
-| upd_timestamp | TIMESTAMP | Yes |  |  |
-| date_local | VARCHAR(80) COLLATE "latin1_swedish_ci" | No |  |  |
-| date_gmt | VARCHAR(80) COLLATE "latin1_swedish_ci" | No |  |  |
-
-
-### audit_simple
-
-**Rows:** 0
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| authid | MEDIUMINT | No |  |  |
-| script_name | VARCHAR(80) COLLATE "latin1_swedish_ci" | No |  |  |
-| remote_addr | VARCHAR(15) COLLATE "latin1_swedish_ci" | No |  |  |
-| upd_timestamp | TIMESTAMP | Yes |  |  |
 ### barrytools
 
 **Rows:** 76
@@ -794,13 +756,6 @@
 | upd_timestamp | TIMESTAMP | Yes |  |  |
 | disclaimer_ind | CHAR(1) COLLATE "latin1_swedish_ci" | No |  |  |
 | disclaimer_timestamp | TIMESTAMP | Yes |  |  |
-| gc_licence_ind | CHAR(1) COLLATE "latin1_swedish_ci" | No |  |  |
-| gc_licence_timestamp | TIMESTAMP | Yes |  |  |
-| gc_auth_ind | CHAR(1) COLLATE "latin1_swedish_ci" | No |  |  |
-| gc_auth_challenge | VARCHAR(34) COLLATE "latin1_swedish_ci" | No |  |  |
-| gc_auth_timestamp | TIMESTAMP | Yes |  |  |
-| gc_premium_ind | CHAR(1) COLLATE "latin1_swedish_ci" | No |  |  |
-| gc_premium_timestamp | TIMESTAMP | Yes |  |  |
 | nearest_max_m | INTEGER | No |  |  |
 | online_map_type | VARCHAR(10) COLLATE "latin1_swedish_ci" | No |  |  |
 | online_map_type2 | VARCHAR(10) COLLATE "latin1_swedish_ci" | No |  |  |
