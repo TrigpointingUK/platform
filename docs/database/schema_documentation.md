@@ -2,7 +2,7 @@
 
 **Database:** trigpoin_trigs
 **Export Date:** 2025-08-22 00:06:18.288963
-**Total Tables:** 27
+**Total Tables:** 21
 
 ## Table Overview
 
@@ -13,9 +13,9 @@
 - **attrset_attrval**: 441,252 rows, 3 columns
 - **attrsource**: 2 rows, 6 columns
 - **attrval**: 142,930 rows, 8 columns
-- **barrytools**: 76 rows, 21 columns
 
-- **coord2county**: 35,247 rows, 4 columns
+
+
 - **county**: 72 rows, 8 columns
 
 - **os_net_web**: 844 rows, 2 columns
@@ -30,14 +30,14 @@
 - **tlog**: 468,414 rows, 15 columns
 - **town**: 1,915 rows, 6 columns
 - **tphoto**: 402,671 rows, 19 columns
-- **tphotoclass**: 5,292 rows, 2 columns
+
 
 - **tphotovote**: 94,832 rows, 5 columns
 - **tquery**: 2,456,719 rows, 13 columns
-- **tquizscores**: 3,277 rows, 8 columns
+
 - **trig**: 25,810 rows, 36 columns
-- **trigdata**: 7,314 rows, 33 columns
-- **trigdatafields**: 32 rows, 10 columns
+
+
 - **trigstats**: 25,066 rows, 11 columns
 
 
@@ -125,48 +125,6 @@
 | upd_timestamp | TIMESTAMP | Yes |  |  |
 
 
-### barrytools
-
-**Rows:** 76
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| id | INTEGER | No |  | ✅ |
-| name | VARCHAR(64) COLLATE "latin1_swedish_ci" | No |  |  |
-| used_by | SET | No |  |  |
-| theme | ENUM | No |  |  |
-| theme_others | SET | No |  |  |
-| type | ENUM | No |  |  |
-| status | ENUM | No |  |  |
-| linkable_ind | ENUM | No |  |  |
-| title | VARCHAR(64) COLLATE "latin1_swedish_ci" | No |  |  |
-| short_desc | VARCHAR(64) COLLATE "latin1_swedish_ci" | No |  |  |
-| description | VARCHAR(255) COLLATE "latin1_swedish_ci" | No |  |  |
-| p_u | ENUM | No |  |  |
-| p_by | ENUM | No |  |  |
-| p_county | ENUM | No |  |  |
-| p_type | ENUM | No |  |  |
-| p_size | ENUM | No |  |  |
-| p_date | ENUM | No |  |  |
-| p_q | ENUM | No |  |  |
-| p_others | TEXT COLLATE "latin1_swedish_ci" | No |  |  |
-| upd_timestamp | TIMESTAMP | Yes |  |  |
-| crt_timestamp | TIMESTAMP | Yes |  |  |
-
-
-
-### coord2county
-
-**Rows:** 35,247
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| osgb_eastings | MEDIUMINT | No |  | ✅ |
-| osgb_northings | MEDIUMINT | No |  | ✅ |
-| county_id | TINYINT | No |  |  |
-| upd_timestamp | TIMESTAMP | Yes |  |  |
 
 
 ### county
@@ -351,17 +309,6 @@
 | crt_timestamp | TIMESTAMP | Yes |  |  |
 
 
-### tphotoclass
-
-**Rows:** 5,292
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| id | MEDIUMINT | No |  | ✅ |
-| photo_class | TINYINT | No |  |  |
-
-
 
 ### tphotovote
 
@@ -398,22 +345,6 @@
 | upd_timestamp | TIMESTAMP | Yes |  |  |
 | crt_timestamp | TIMESTAMP | Yes |  |  |
 
-
-### tquizscores
-
-**Rows:** 3,277
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| id | MEDIUMINT | No |  | ✅ |
-| trig_id | MEDIUMINT | No |  |  |
-| photo_id | MEDIUMINT | No |  |  |
-| result | VARCHAR(5) COLLATE "latin1_swedish_ci" | No |  |  |
-| correct | ENUM | No |  |  |
-| user_id | MEDIUMINT | No |  |  |
-| Game | CHAR(2) COLLATE "latin1_swedish_ci" | No |  |  |
-| crt_timestamp | TIMESTAMP | Yes |  |  |
 
 
 ### trig
@@ -461,65 +392,6 @@
 | upd_timestamp | TIMESTAMP | Yes |  |  |
 
 
-### trigdata
-
-**Rows:** 7,314
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| id | INTEGER | No |  | ✅ |
-| near1 | INTEGER | No |  |  |
-| near2 | INTEGER | No |  |  |
-| near3 | INTEGER | No |  |  |
-| near4 | INTEGER | No |  |  |
-| near5 | INTEGER | No |  |  |
-| near10 | INTEGER | No |  |  |
-| near15 | INTEGER | No |  |  |
-| near20 | INTEGER | No |  |  |
-| near100 | INTEGER | No |  |  |
-| near1000 | INTEGER | No |  |  |
-| mwayjtn | VARCHAR(10) COLLATE "latin1_swedish_ci" | No |  |  |
-| mwaydist | INTEGER | No |  |  |
-| aroaddist | INTEGER | No |  |  |
-| aroade | MEDIUMINT | No |  |  |
-| aroadn | MEDIUMINT | No |  |  |
-| area_osgb_height | INTEGER | No |  |  |
-| osgb_height_dif | INTEGER | No |  |  |
-| trackdist | INTEGER | No |  |  |
-| tracke | MEDIUMINT | No |  |  |
-| trackn | MEDIUMINT | No |  |  |
-| broaddist | INTEGER | No |  |  |
-| broade | MEDIUMINT | No |  |  |
-| broadn | MEDIUMINT | No |  |  |
-| croaddist | INTEGER | No |  |  |
-| croadn | MEDIUMINT | No |  |  |
-| croade | MEDIUMINT | No |  |  |
-| countryside | DOUBLE | No |  |  |
-| woodland | DOUBLE | No |  |  |
-| urban | DOUBLE | No |  |  |
-| stndist | INTEGER | No |  |  |
-| stne | MEDIUMINT | No |  |  |
-| stnn | MEDIUMINT | No |  |  |
-
-
-### trigdatafields
-
-**Rows:** 32
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| field | VARCHAR(20) COLLATE "latin1_swedish_ci" | No |  | ✅ |
-| field_group | VARCHAR(20) COLLATE "latin1_swedish_ci" | No |  |  |
-| field_enabled | ENUM | No |  |  |
-| multipler | DOUBLE | No |  |  |
-| description | VARCHAR(255) COLLATE "latin1_swedish_ci" | No |  |  |
-| description_low | VARCHAR(255) COLLATE "latin1_swedish_ci" | No |  |  |
-| description_high | VARCHAR(255) COLLATE "latin1_swedish_ci" | No |  |  |
-| includes_position | VARCHAR(20) COLLATE "latin1_swedish_ci" | No |  |  |
-| data_source | VARCHAR(10) COLLATE "latin1_swedish_ci" | No |  |  |
-| explanation | VARCHAR(64) COLLATE "latin1_swedish_ci" | No |  |  |
 
 
 ### trigstats
