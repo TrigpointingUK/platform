@@ -2,36 +2,36 @@
 
 **Database:** trigpoin_trigs
 **Export Date:** 2025-08-22 00:06:18.288963
-**Total Tables:** 38
+**Total Tables:** 27
 
 ## Table Overview
 
 - **OSGBIW**: 31,518 rows, 15 columns
-- **ad2user**: 0 rows, 4 columns
+
 - **attr**: 14 rows, 12 columns
 - **attrset**: 31,518 rows, 5 columns
 - **attrset_attrval**: 441,252 rows, 3 columns
 - **attrsource**: 2 rows, 6 columns
 - **attrval**: 142,930 rows, 8 columns
 - **barrytools**: 76 rows, 21 columns
-- **cache**: 0 rows, 37 columns
+
 - **coord2county**: 35,247 rows, 4 columns
 - **county**: 72 rows, 8 columns
-- **nearest**: 72 rows, 8 columns
+
 - **os_net_web**: 844 rows, 2 columns
-- **percentile**: 0 rows, 4 columns
+
 - **place**: 39,134 rows, 15 columns
 - **postcode6**: 8,481 rows, 10 columns
 - **postcode8**: 54,552 rows, 5 columns
-- **route_item**: 0 rows, 4 columns
+
 - **server**: 3 rows, 4 columns
-- **sms**: 518 rows, 13 columns
+
 - **status**: 7 rows, 4 columns
 - **tlog**: 468,414 rows, 15 columns
 - **town**: 1,915 rows, 6 columns
 - **tphoto**: 402,671 rows, 19 columns
 - **tphotoclass**: 5,292 rows, 2 columns
-- **tphotostats**: 0 rows, 4 columns
+
 - **tphotovote**: 94,832 rows, 5 columns
 - **tquery**: 2,456,719 rows, 13 columns
 - **tquizscores**: 3,277 rows, 8 columns
@@ -39,47 +39,13 @@
 - **trigdata**: 7,314 rows, 33 columns
 - **trigdatafields**: 32 rows, 10 columns
 - **trigstats**: 25,066 rows, 11 columns
-- **tuserstats**: 0 rows, 2 columns
-- **twatch**: 5 rows, 5 columns
+
+
 - **user**: 14,682 rows, 55 columns
 
 ## Detailed Table Schemas
 
-### OSGBIW
 
-**Rows:** 31,518
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| id | INTEGER | No |  | ✅ |
-| Trig Name | VARCHAR(255) COLLATE "utf8mb3_general_ci" | Yes |  |  |
-| Original Name | VARCHAR(255) COLLATE "utf8mb3_general_ci" | Yes |  |  |
-| New Name | VARCHAR(255) COLLATE "utf8mb3_general_ci" | Yes |  |  |
-| EASTING | DECIMAL(10, 2) | Yes |  |  |
-| NORTHING | DECIMAL(10, 2) | Yes |  |  |
-| HEIGHT | DECIMAL(9, 3) | Yes |  |  |
-| ORDER | INTEGER | Yes |  |  |
-| TYPE OF MARK | VARCHAR(255) COLLATE "utf8mb3_general_ci" | Yes |  |  |
-| Computing Date | VARCHAR(10) COLLATE "utf8mb3_general_ci" | Yes |  |  |
-| CLASS OF LEVELLING | INTEGER | Yes |  |  |
-| Date of Levelling | VARCHAR(255) COLLATE "utf8mb3_general_ci" | Yes |  |  |
-| LEVELLING DATUM | VARCHAR(255) COLLATE "utf8mb3_general_ci" | Yes |  |  |
-| DESTROYED MARK INDICATOR | INTEGER | Yes |  |  |
-| COMMENTS | VARCHAR(255) COLLATE "utf8mb3_general_ci" | Yes |  |  |
-
-
-### ad2user
-
-**Rows:** 0
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| ad_code | CHAR(6) COLLATE "latin1_swedish_ci" | No |  | ✅ |
-| user_id | MEDIUMINT | No |  | ✅ |
-| eligible_ind | CHAR(1) COLLATE "latin1_swedish_ci" | No |  |  |
-| upd_timestamp | TIMESTAMP | Yes |  |  |
 ### attr
 
 **Rows:** 14
@@ -189,50 +155,7 @@
 | crt_timestamp | TIMESTAMP | Yes |  |  |
 
 
-### cache
 
-**Rows:** 0
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| id | MEDIUMINT | No |  | ✅ |
-| owner_id | MEDIUMINT | Yes |  |  |
-| name | VARCHAR(80) COLLATE "latin1_swedish_ci" | No |  | ✅ |
-| placed_date | DATE | Yes |  |  |
-| type | CHAR(1) COLLATE "latin1_swedish_ci" | Yes |  |  |
-| size | CHAR(1) COLLATE "latin1_swedish_ci" | Yes |  |  |
-| difficulty | DECIMAL(2, 1) | Yes |  |  |
-| terrain | DECIMAL(2, 1) | Yes |  |  |
-| waypoint | VARCHAR(8) COLLATE "latin1_swedish_ci" | No |  | ✅ |
-| wgs_lat | DECIMAL(9, 6) | Yes |  |  |
-| wgs_long | DECIMAL(9, 6) | Yes |  |  |
-| osgb_eastings | MEDIUMINT | Yes |  |  |
-| osgb_northings | MEDIUMINT | Yes |  |  |
-| osgb_gridref | VARCHAR(14) COLLATE "latin1_swedish_ci" | Yes |  |  |
-| postcode6 | VARCHAR(6) COLLATE "latin1_swedish_ci" | Yes |  |  |
-| county | VARCHAR(20) COLLATE "latin1_swedish_ci" | No |  |  |
-| town | VARCHAR(50) COLLATE "latin1_swedish_ci" | No |  |  |
-| available_ind | CHAR(1) COLLATE "latin1_swedish_ci" | Yes |  |  |
-| archived_ind | CHAR(1) COLLATE "latin1_swedish_ci" | Yes |  |  |
-| archived_date | DATE | Yes |  |  |
-| country_id | SMALLINT | No |  |  |
-| uk_ind | CHAR(1) COLLATE "latin1_swedish_ci" | No |  | ✅ |
-| short_description | TEXT COLLATE "latin1_swedish_ci" | No |  |  |
-| long_description | TEXT COLLATE "latin1_swedish_ci" | No |  |  |
-| encoded_hints | TEXT COLLATE "latin1_swedish_ci" | No |  |  |
-| guid | VARCHAR(36) COLLATE "latin1_swedish_ci" | No |  |  |
-| problem_ind | CHAR(1) COLLATE "latin1_swedish_ci" | No |  |  |
-| upd_timestamp | TIMESTAMP | Yes |  |  |
-| process_xml_timestamp | TIMESTAMP | Yes |  |  |
-| process_xml_warning | VARCHAR(20) COLLATE "latin1_swedish_ci" | No |  |  |
-| process_web_timestamp | TIMESTAMP | Yes |  |  |
-| process_web_warning | VARCHAR(20) COLLATE "latin1_swedish_ci" | No |  |  |
-| update_xml_timestamp | TIMESTAMP | Yes |  |  |
-| update_web_timestamp | TIMESTAMP | Yes |  |  |
-| update_xml_auditid | MEDIUMINT | No |  |  |
-| changed_timestamp | TIMESTAMP | Yes |  |  |
-| crt_timestamp | TIMESTAMP | Yes |  |  |
 ### coord2county
 
 **Rows:** 35,247
@@ -263,22 +186,6 @@
 | grey | TINYINT | No |  |  |
 
 
-### nearest
-
-**Rows:** 72
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| id | MEDIUMINT | No |  | ✅ |
-| user_id | MEDIUMINT | No |  |  |
-| osgb_eastings | MEDIUMINT | No |  |  |
-| osgb_northings | MEDIUMINT | No |  |  |
-| osgb_gridref | VARCHAR(14) COLLATE "latin1_swedish_ci" | No |  |  |
-| comment | VARCHAR(255) COLLATE "latin1_swedish_ci" | No |  |  |
-| url | VARCHAR(255) COLLATE "latin1_swedish_ci" | No |  |  |
-| upd_timestamp | TIMESTAMP | Yes |  |  |
-
 
 ### os_net_web
 
@@ -291,17 +198,7 @@
 | os_net_web_id | INTEGER | Yes |  |  |
 
 
-### percentile
 
-**Rows:** 0
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| type | CHAR(6) COLLATE "latin1_swedish_ci" | No |  | ✅ |
-| percent | TINYINT | No |  | ✅ |
-| value | DECIMAL(6, 2) | No |  |  |
-| upd_timestamp | TIMESTAMP | Yes |  |  |
 ### place
 
 **Rows:** 39,134
@@ -359,17 +256,7 @@
 | upd_timestamp | TIMESTAMP | Yes |  |  |
 
 
-### route_item
 
-**Rows:** 0
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| route_id | MEDIUMINT | No |  |  |
-| routeitem_id | MEDIUMINT | No |  | ✅ |
-| osgb_eastings | MEDIUMINT | No |  |  |
-| osgb_northings | MEDIUMINT | No |  |  |
 ### server
 
 **Rows:** 3
@@ -382,27 +269,6 @@
 | path | VARCHAR(255) COLLATE "latin1_swedish_ci" | No |  |  |
 | name | VARCHAR(255) COLLATE "latin1_swedish_ci" | No |  |  |
 
-
-### sms
-
-**Rows:** 518
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| id | MEDIUMINT | No |  | ✅ |
-| in_keyword | VARCHAR(20) COLLATE "latin1_swedish_ci" | No |  |  |
-| in_message | VARCHAR(255) COLLATE "latin1_swedish_ci" | No |  |  |
-| in_sender | VARCHAR(12) COLLATE "latin1_swedish_ci" | No |  |  |
-| in_time | VARCHAR(19) COLLATE "latin1_swedish_ci" | No |  |  |
-| user_id | MEDIUMINT | No |  |  |
-| proc_sql | TEXT COLLATE "latin1_swedish_ci" | No |  |  |
-| proc_debug1 | VARCHAR(255) COLLATE "latin1_swedish_ci" | No |  |  |
-| proc_debug2 | VARCHAR(255) COLLATE "latin1_swedish_ci" | No |  |  |
-| out_message | VARCHAR(255) COLLATE "latin1_swedish_ci" | No |  |  |
-| out_ind | CHAR(1) COLLATE "latin1_swedish_ci" | No |  |  |
-| out_error | VARCHAR(255) COLLATE "latin1_swedish_ci" | No |  |  |
-| upd_timestamp | TIMESTAMP | Yes |  |  |
 
 
 ### status
@@ -496,17 +362,7 @@
 | photo_class | TINYINT | No |  |  |
 
 
-### tphotostats
 
-**Rows:** 0
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| id | MEDIUMINT | No |  | ✅ |
-| score_mean | DECIMAL(5, 2) | No |  |  |
-| score_baysian | DECIMAL(5, 2) | No |  |  |
-| logged_count | SMALLINT | No |  |  |
 ### tphotovote
 
 **Rows:** 94,832
@@ -686,27 +542,6 @@
 | upd_timestamp | TIMESTAMP | Yes |  |  |
 
 
-### tuserstats
-
-**Rows:** 0
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| user_id | INTEGER | No |  | ✅ |
-| avg_visits | FLOAT | No |  |  |
-### twatch
-
-**Rows:** 5
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| user_id | MEDIUMINT | No |  | ✅ |
-| trig_id | MEDIUMINT | No |  | ✅ |
-| email_ind | CHAR(1) COLLATE "latin1_swedish_ci" | No |  |  |
-| upd_timestamp | TIMESTAMP | Yes |  |  |
-| crt_timestamp | TIMESTAMP | Yes |  |  |
 
 
 ### user
