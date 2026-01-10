@@ -16,13 +16,8 @@
 
 
 
-- **county**: 72 rows, 8 columns
 
-- **os_net_web**: 844 rows, 2 columns
 
-- **place**: 39,134 rows, 15 columns
-- **postcode6**: 8,481 rows, 10 columns
-- **postcode8**: 54,552 rows, 5 columns
 
 - **server**: 3 rows, 4 columns
 
@@ -33,7 +28,6 @@
 
 
 - **tphotovote**: 94,832 rows, 5 columns
-- **tquery**: 2,456,719 rows, 13 columns
 
 - **trig**: 25,810 rows, 36 columns
 
@@ -124,94 +118,6 @@
 | group_name | VARCHAR(255) COLLATE "utf8mb3_general_ci" | Yes |  |  |
 | upd_timestamp | TIMESTAMP | Yes |  |  |
 
-
-
-
-### county
-
-**Rows:** 72
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| id | TINYINT | No |  | ✅ |
-| name | CHAR(50) COLLATE "latin1_swedish_ci" | No |  |  |
-| country | CHAR(1) COLLATE "latin1_swedish_ci" | No |  |  |
-| type | CHAR(1) COLLATE "latin1_swedish_ci" | No |  |  |
-| pop | INTEGER | No |  |  |
-| hectares | INTEGER | No |  |  |
-| coast_ind | CHAR(1) COLLATE "latin1_swedish_ci" | No |  |  |
-| grey | TINYINT | No |  |  |
-
-
-
-### os_net_web
-
-**Rows:** 844
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| stn_number | VARCHAR(14) COLLATE "utf8mb3_general_ci" | Yes |  |  |
-| os_net_web_id | INTEGER | Yes |  |  |
-
-
-
-### place
-
-**Rows:** 39,134
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| type | CHAR(6) COLLATE "latin1_swedish_ci" | No |  | ✅ |
-| name | CHAR(50) COLLATE "latin1_swedish_ci" | No |  | ✅ |
-| addr1 | CHAR(50) COLLATE "latin1_swedish_ci" | No |  | ✅ |
-| addr2 | CHAR(50) COLLATE "latin1_swedish_ci" | No |  | ✅ |
-| addr3 | CHAR(50) COLLATE "latin1_swedish_ci" | No |  | ✅ |
-| addr4 | CHAR(50) COLLATE "latin1_swedish_ci" | No |  | ✅ |
-| addr5 | CHAR(50) COLLATE "latin1_swedish_ci" | No |  | ✅ |
-| addr6 | CHAR(50) COLLATE "latin1_swedish_ci" | No |  | ✅ |
-| postcode8 | CHAR(8) COLLATE "latin1_swedish_ci" | No |  | ✅ |
-| phone | CHAR(15) COLLATE "latin1_swedish_ci" | No |  |  |
-| wgs_lat | DECIMAL(6, 5) | No |  |  |
-| wgs_long | DECIMAL(6, 5) | No |  |  |
-| osgb_eastings | MEDIUMINT | No |  |  |
-| osgb_northings | MEDIUMINT | No |  |  |
-| osgb_gridref | CHAR(14) COLLATE "latin1_swedish_ci" | No |  |  |
-
-
-### postcode6
-
-**Rows:** 8,481
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| code | CHAR(6) COLLATE "latin1_swedish_ci" | No |  | ✅ |
-| code4 | CHAR(4) COLLATE "latin1_swedish_ci" | No |  |  |
-| wgs_lat | DECIMAL(6, 5) | No |  |  |
-| wgs_long | DECIMAL(6, 5) | No |  |  |
-| osgb_eastings | MEDIUMINT | No |  |  |
-| osgb_northings | MEDIUMINT | No |  |  |
-| osgb_gridref | CHAR(14) COLLATE "latin1_swedish_ci" | No |  |  |
-| county | CHAR(20) COLLATE "latin1_swedish_ci" | No |  |  |
-| town | CHAR(50) COLLATE "latin1_swedish_ci" | No |  |  |
-| postal_town | CHAR(50) COLLATE "latin1_swedish_ci" | No |  |  |
-
-
-### postcode8
-
-**Rows:** 54,552
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| code | CHAR(8) COLLATE "latin1_swedish_ci" | No |  | ✅ |
-| osgb_eastings | MEDIUMINT | No |  |  |
-| osgb_northings | MEDIUMINT | No |  |  |
-| source | CHAR(20) COLLATE "latin1_swedish_ci" | No |  |  |
-| upd_timestamp | TIMESTAMP | Yes |  |  |
 
 
 
@@ -322,29 +228,6 @@
 | user_id | MEDIUMINT | No |  |  |
 | score | TINYINT | No |  |  |
 | upd_timestamp | TIMESTAMP | Yes |  |  |
-
-
-### tquery
-
-**Rows:** 2,456,719
-
-#### Columns
-| Column | Type | Nullable | Default | Primary Key |
-|--------|------|----------|---------|-------------|
-| id | MEDIUMINT | No |  | ✅ |
-| type | CHAR(1) COLLATE "latin1_swedish_ci" | No |  |  |
-| text | TEXT COLLATE "latin1_swedish_ci" | No |  |  |
-| sql_from | TEXT COLLATE "latin1_swedish_ci" | No |  |  |
-| sql_where | TEXT COLLATE "latin1_swedish_ci" | No |  |  |
-| sql_having | TEXT COLLATE "latin1_swedish_ci" | No |  |  |
-| sql_order | TEXT COLLATE "latin1_swedish_ci" | No |  |  |
-| osgb_eastings | MEDIUMINT | No |  |  |
-| osgb_northings | MEDIUMINT | No |  |  |
-| user_id | MEDIUMINT | Yes |  |  |
-| system_ind | CHAR(1) COLLATE "latin1_swedish_ci" | No |  |  |
-| upd_timestamp | TIMESTAMP | Yes |  |  |
-| crt_timestamp | TIMESTAMP | Yes |  |  |
-
 
 
 ### trig
