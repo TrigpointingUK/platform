@@ -260,7 +260,7 @@
 | os_net_web_id | INTEGER | Yes |  |  |
 | permission_ind | CHAR(1) COLLATE "latin1_swedish_ci" | No |  |  |
 | condition | CHAR(1) COLLATE "latin1_swedish_ci" | No |  |  |
-| postcode6 | VARCHAR(6) COLLATE "latin1_swedish_ci" | No |  |  |
+| postcode | VARCHAR(10) | Yes |  |  |
 | county | VARCHAR(20) COLLATE "latin1_swedish_ci" | No |  |  |
 | town | VARCHAR(50) COLLATE "latin1_swedish_ci" | No |  |  |
 | needs_attention | TINYINT | No |  |  |

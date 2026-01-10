@@ -769,10 +769,11 @@ tables:
         primary_key: false
         type: CHAR(1) COLLATE "latin1_swedish_ci"
       - default: null
-        name: postcode6
-        nullable: false
+        name: postcode
+        nullable: true
         primary_key: false
-        type: VARCHAR(6) COLLATE "latin1_swedish_ci"
+        type: VARCHAR(10)
+        foreign_key: postcodes.code
       - default: null
         name: county
         nullable: false

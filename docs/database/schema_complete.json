@@ -1081,10 +1081,11 @@
             "primary_key": false
           },
           {
-            "name": "postcode6",
-            "type": "VARCHAR(6) COLLATE \"latin1_swedish_ci\"",
-            "nullable": false,
+            "name": "postcode",
+            "type": "VARCHAR(10)",
+            "nullable": true,
             "default": null,
+            "foreign_key": "postcodes.code",
             "primary_key": false
           },
           {
