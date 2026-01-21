@@ -24,6 +24,7 @@ const ADMIN_AUTH_PARAMS = {
 };
 
 const CONDITION_OPTIONS = [
+  { value: "U", label: "Unknown" },
   { value: "G", label: "Good" },
   { value: "S", label: "Slightly damaged" },
   { value: "C", label: "Converted" },
@@ -221,9 +222,9 @@ export default function TrigEdit() {
       );
 
       setSaveSuccess(true);
-      // Redirect back to list after short delay
+      // Redirect to trigpoint detail page after short delay
       setTimeout(() => {
-        navigate("/admin/needs-attention");
+        navigate(`/trigs/${trigId}`);
       }, 1500);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "Failed to save changes");
@@ -400,7 +401,7 @@ export default function TrigEdit() {
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Current Use
+                  Recent Use
                 </label>
                 <select
                   value={currentUse}
@@ -463,7 +464,7 @@ export default function TrigEdit() {
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Station Number (Deprecated)
+                  Station Number
                 </label>
                 <input
                   type="text"
@@ -662,11 +663,9 @@ export default function TrigEdit() {
                 "Update"
               )}
             </Button>
-            <Link to="/admin/needs-attention">
-              <Button type="button" variant="secondary">
-                Back to Admin
-              </Button>
-            </Link>
+            <Button type="button" variant="secondary" onClick={() => navigate(-1)}>
+              Cancel
+            </Button>
           </div>
         </form>
       </div>
