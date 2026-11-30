@@ -2,7 +2,9 @@
 # Includes custom TUK branding (logo, green theme) and Auth0 SSO integration
 # Pin the PHP patch release: 8.2.35 fixes CVE-2026-109618/109619 ("PHP2Shell")
 FROM php:8.2.35-apache
-ARG PHPBB_VERSION=3.3.15
+ARG PHPBB_VERSION=3.3.19
+# From phpBB-${PHPBB_VERSION}.tar.bz2.sha256 on download.phpbb.com - update alongside PHPBB_VERSION
+ARG PHPBB_SHA256=66f35fa3d9bf3b90269205bbb281e1156727a0014eea344fe15f9c7376b78c66
 
 WORKDIR /var/www/html
 
@@ -20,6 +22,7 @@ RUN set -eux; \
 base="https://download.phpbb.com/pub/release/3.3/${PHPBB_VERSION}"; \
 mkdir -p /tmp/phpBB3; \
 curl -fSL "$base/phpBB-${PHPBB_VERSION}.tar.bz2" -o /tmp/phpbb.tar.bz2; \
+echo "${PHPBB_SHA256}  /tmp/phpbb.tar.bz2" | sha256sum -c -; \
 tar -xjf /tmp/phpbb.tar.bz2 -C /tmp; \
 mv /tmp/phpBB3/* /var/www/html/; \
 rm -rf /tmp/phpbb.zip /tmp/phpbb.tar.bz2 /tmp/phpBB3; \
