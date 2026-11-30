@@ -32,7 +32,7 @@ types-requests==2.33.0.20261006
 redis==8.2.0
 
 # Image processing
-Pillow==12.3.0
+Pillow==13.0.0
 numpy==2.5.4
 onnxruntime==1.32.0
 
