@@ -161,6 +161,9 @@ module "auth0" {
 
   # Forum Callbacks
   forum_callback_urls = [
+    # phpBB >= 3.3.17 routes the OAuth callback through the app.php controller
+    "https://forum.trigpointing.uk/app.php/oauth/authenticate/auth.provider.oauth.service.auth0",
+    # phpBB <= 3.3.16 callback - remove once 3.3.19 is live
     "https://forum.trigpointing.uk/ucp.php?mode=login&login=external&oauth_service=auth.provider.oauth.service.auth0",
   ]
   forum_logout_urls = [
