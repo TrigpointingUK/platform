@@ -18,7 +18,7 @@ export const option = (page: Page, chipLabel: string, text: string) =>
 
 /** Chevron that expands a Type category to show its sub-types. */
 export const expandCategory = (page: Page, category: string) =>
-  option(page, "Type", category).locator("xpath=ancestor::div[1]/button");
+  popover(page, "Type").getByRole("button", { name: `Expand ${category} types` });
 
 export const resultCards = (page: Page) =>
   page.getByRole("main").getByRole("link").filter({ has: page.getByRole("heading", { level: 3 }) });

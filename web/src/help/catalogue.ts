@@ -65,4 +65,15 @@ export const HELP_CATALOGUE: HelpEntry[] = [
       "list by **Nearest** puts the areas around you at the top.",
     tryIt: "/experiment/trigs-v2?types=PILLAR,HOTINE,VANESSA,STONE_PILLAR&conditions=D&areas=965",
   },
+  {
+    id: "filtering-buried-blocks-by-detector-material",
+    section: "data-mining",
+    question: "How do I filter buried blocks by detector material?",
+    answer:
+      "Remove all types from the selection, then add *Buried Block* (and/or *Bolt*) to the selection. " +
+      "A new **Detector Material** filter appears. " +
+      "Many buried blocks either have no detector material recorded, or have no detector ring. " +
+      "Where the detector material is recorded, it can be searched for. ",
+    tryIt: "/experiment/trigs-v2?types=BURIED_BLOCK&variants=CONCRETE_RING",
+  },
 ];
