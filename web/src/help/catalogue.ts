@@ -37,12 +37,12 @@ export const HELP_CATALOGUE: HelpEntry[] = [
     question: "How do I find the nearest trigpoint?",
     answer:
       "Open the trigpoints page and allow your location when asked: the list is centred on you, " +
-      "nearest first. The very nearest is often a church spire or mast you can't visit, so open " +
-      "**Type** and choose **Pillar** (or whichever types you're after). Tap a trigpoint for " +
-      "directions, photos and logs.\n\n" +
+      "nearest first. It starts with pillars and FBMs (or the types in your *Default Trigpoint " +
+      "Types* preference); use **Type** to include church spires, survey marks and the rest. " +
+      "Tap a trigpoint for directions, photos and logs.\n\n" +
       "On a phone, tap any empty space in the filter panel to fold it away and see the list; " +
       "tap the results bar to bring it back.",
-    tryIt: "/experiment/trigs-v2?types=PILLAR,HOTINE,VANESSA,STONE_PILLAR",
+    tryIt: "/experiment/trigs-v2",
   },
   {
     id: "log-a-trigpoint",
@@ -64,5 +64,16 @@ export const HELP_CATALOGUE: HelpEntry[] = [
       "Damaged, and **Area** → choose *Ceremonial County*, then West Yorkshire. Sorting the area " +
       "list by **Nearest** puts the areas around you at the top.",
     tryIt: "/experiment/trigs-v2?types=PILLAR,HOTINE,VANESSA,STONE_PILLAR&conditions=D&areas=965",
+  },
+  {
+    id: "filtering-buried-blocks-by-detector-material",
+    section: "data-mining",
+    question: "How do I filter buried blocks by detector material?",
+    answer:
+      "Remove all types from the selection, then add *Buried Block* (and/or *Bolt*) to the selection. " +
+      "A new **Detector Material** filter appears. " +
+      "Many buried blocks either have no detector material recorded, or have no detector ring. " +
+      "Where the detector material is recorded, it can be searched for. ",
+    tryIt: "/experiment/trigs-v2?types=BURIED_BLOCK&variants=CONCRETE_RING",
   },
 ];
