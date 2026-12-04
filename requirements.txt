@@ -1,6 +1,6 @@
 fastapi==0.165.0
 starlette>=1.7.0  # CVE-2025-62727 fix (DoS via Range header in FileResponse)
-uvicorn[standard]==0.54.0
+uvicorn[standard]==0.55.0
 sqlalchemy==2.0.55
 psycopg2-binary==2.9.13
 geoalchemy2==0.21.0
@@ -19,7 +19,7 @@ alembic==1.20.0
 pytest==9.2.0
 pytest-asyncio==1.5.0
 pytest-xdist==3.8.0
-httpx==0.28.1
+httpx==0.29.0
 pytest-cov==7.1.0
 factory-boy==3.3.3
 
