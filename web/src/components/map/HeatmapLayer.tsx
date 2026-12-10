@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useMap } from "react-leaflet";
-import L from "leaflet";
-import "leaflet.heat";
+import type { Layer } from "leaflet";
+import { HeatLayer } from "leaflet.heat";
 
 interface TrigPoint {
   wgs_lat: string | number;
@@ -45,16 +45,11 @@ export default function HeatmapLayer({
     
     console.log(`HeatmapLayer: Created ${heatmapPoints.length} heatmap points`);
     
-    // Verify leaflet.heat is available
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    if (!(L as any).heatLayer) {
-      console.error('HeatmapLayer: leaflet.heat plugin not loaded!');
-      return;
-    }
-    
-    // Create heatmap layer with tuned parameters
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const heatLayer = (L as any).heatLayer(heatmapPoints, {
+    // Create heatmap layer with tuned parameters.
+    // leaflet.heat's bundled types extend Leaflet 2's generic Layer<Options>,
+    // which @types/leaflet 1.9 doesn't have, so TypeScript loses the Layer
+    // methods. At runtime it extends Leaflet 1.9's Layer, hence the cast.
+    const heatLayer = new HeatLayer(heatmapPoints, {
       // Smaller radius for better definition of coastlines and boundaries
       radius: 15,
       // Less blur for more granular detail
@@ -73,7 +68,7 @@ export default function HeatmapLayer({
         0.8: 'rgba(255, 200, 0, 0.7)',  // Amber
         1.0: 'rgba(255, 100, 0, 0.8)',  // Orange (not aggressive red)
       },
-    });
+    }) as unknown as Layer;
     
     console.log('HeatmapLayer: Adding layer to map');
     
