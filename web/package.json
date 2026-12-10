@@ -40,7 +40,7 @@
     "date-fns": "^4.4.0",
     "js-yaml": "^5.5.1",
     "leaflet": "^1.9.4",
-    "leaflet.heat": "^0.2.0",
+    "leaflet.heat": "^1.0.1",
     "lucide-react": "^1.85.0",
     "photoswipe": "^5.4.4",
     "proj4": "^2.23.0",
