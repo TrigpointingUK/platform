@@ -26,7 +26,7 @@ factory-boy==3.3.3
 # Auth0 dependencies
 requests==2.34.2
 boto3==1.44.10
-types-requests==2.33.0.20261006
+types-requests==2.33.0.20261030
 
 # Redis/ElastiCache for token caching
 redis==8.2.0
