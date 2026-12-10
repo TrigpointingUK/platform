@@ -41,7 +41,7 @@
     "js-yaml": "^5.5.0",
     "leaflet": "^1.9.4",
     "leaflet.heat": "^0.2.0",
-    "lucide-react": "^1.79.0",
+    "lucide-react": "^1.85.0",
     "photoswipe": "^5.4.4",
     "proj4": "^2.23.0",
     "proj4leaflet": "^1.0.2",
