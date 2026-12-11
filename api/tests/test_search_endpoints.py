@@ -323,6 +323,10 @@ class TestLogSearchRegexEndpoint:
 
         # Should return 400 or 500 with error message, not crash
         assert response.status_code in [400, 500]
+        # The raw database error (including the SQL) must not be echoed back
+        detail = response.json()["detail"]
+        assert detail in ("Invalid regex pattern", "Search failed")
+        assert "SQL" not in detail
 
 
 class TestUnifiedSearchEndpoint:
