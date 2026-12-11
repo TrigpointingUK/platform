@@ -48,21 +48,25 @@ export default function UserProfile() {
   const [tokenScopes, setTokenScopes] = useState<string[]>([]);
   const [uploadedAvatarUrl, setUploadedAvatarUrl] = useState<string | null>(null);
   
-  // If no userId in URL, fetch "me", otherwise fetch the specified user
-  const targetUserId = userId || "me";
-  const { data: user, isLoading, error } = useUserProfile(targetUserId);
-  
-  // Get current user's UI preferences (always fetch "me" for the viewer's prefs)
+  // Always fetch "me" for the viewer's own prefs and identity
   const { data: currentUserProfile } = useUserProfile("me");
+
+  // Own profile if: no userId param, or userId is the logged-in member's numeric ID
+  const isOwnProfile =
+    !userId ||
+    (currentUserProfile !== undefined && String(currentUserProfile.id) === userId);
+
+  // Own profile comes from /users/me, which carries the private fields
+  // (email, Auth0 ID, roles); anyone else's comes from the public route.
+  const targetUserId = isOwnProfile || !userId ? "me" : userId;
+  const { data: user, isLoading, error } = useUserProfile(targetUserId);
+
   const showTrigCondition = currentUserProfile?.prefs?.ui_prefs?.show_trig_condition ?? false;
 
   // Update document title when user data loads
   useDocumentTitle(user ? `${user.name}'s Profile` : null);
   useCanonical(userId ? `/profile/${userId}` : null);
   useNoIndex(!!error);
-
-  // Own profile if: no userId param, or userId matches the logged-in user's ID
-  const isOwnProfile = !userId || (authUser && userId === authUser.sub);
 
   // Use uploaded avatar if set (for immediate feedback), otherwise fall back to Auth0 picture
   const avatarUrl = uploadedAvatarUrl ?? authUser?.picture ?? null;
@@ -263,7 +267,7 @@ export default function UserProfile() {
                     maxLength={61}
                   />
                 )}
-                {!userId && (
+                {isOwnProfile && (
                   <EditableField
                     label="Email"
                     value={user.prefs?.email || ""}

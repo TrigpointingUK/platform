@@ -10,8 +10,8 @@ from typing import Any, Dict, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
-class UserResponse(BaseModel):
-    """Dynamic user response that adapts fields based on permissions."""
+class PublicUserResponse(BaseModel):
+    """User fields that anyone may see on another member's profile."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -24,6 +24,11 @@ class UserResponse(BaseModel):
     about: Optional[str] = Field(None, description="About/description text")
     has_avatar: bool = Field(False, description="Whether the user has a custom avatar")
     member_since: Optional[date] = Field(None, description="Date user joined")
+
+
+class UserResponse(PublicUserResponse):
+    """The member's own profile, as returned by /users/me."""
+
     auth0_user_id: Optional[str] = Field(
         None, description="Auth0 user ID (own profile only)"
     )
@@ -226,6 +231,11 @@ class UserUpdate(BaseModel):
             raise ValueError("Invalid email address format")
 
         return v
+
+
+class PublicUserWithIncludes(PublicUserResponse):
+    stats: Optional[UserStats] = None
+    breakdown: Optional[UserBreakdown] = None
 
 
 class UserWithIncludes(UserResponse):
