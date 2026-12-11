@@ -68,12 +68,19 @@ from api.schemas.user import (
     UserWithIncludes,
 )
 from api.services.badge_service import BadgeService
+from api.services.cache_invalidator import invalidate_user_caches
+from api.services.email_verification import ensure_email_verified
 from api.utils.cache_decorator import cached
 from api.utils.condition_mapping import get_condition_counts_by_description
 from api.utils.geocalibrate import CalibrationResult
 from api.utils.url import join_url
 
 # from api.core.security import auth0_validator
+
+EMAIL_NOT_VERIFIED_DETAIL = (
+    "Your email address has not been verified yet. Follow the link in the "
+    "verification email we sent you, then try again."
+)
 
 
 router = APIRouter()
@@ -164,7 +171,6 @@ def create_user_from_auth0(
     - auth0_user_id
 
     Firstname and surname remain empty until user updates profile.
-    Sets cryptpw to random string for legacy cookie compatibility.
 
     Returns:
         UserCreateResponse: Created user with id, name, email, auth0_user_id
@@ -189,6 +195,7 @@ def create_user_from_auth0(
             username=user_data.username,
             email=user_data.email,
             auth0_user_id=user_data.auth0_user_id,
+            email_verified=user_data.email_verified,
         )
 
         logger.info(
@@ -599,8 +606,12 @@ def update_current_user_profile(
 
     if email_changed:
         new_email = update_data["email"]
-        existing_user = user_crud.get_user_by_email(db, new_email)
-        if existing_user and existing_user.id != current_user.id:
+        clash = [
+            u
+            for u in user_crud.get_users_by_email(db, new_email)
+            if u.id != current_user.id
+        ]
+        if clash:
             raise HTTPException(
                 status_code=409,
                 detail=f"Email '{new_email}' is already in use",
@@ -618,7 +629,8 @@ def update_current_user_profile(
     for field, value in update_data.items():
         setattr(current_user, field, value)
 
-    # If email is changing, mark as unvalidated until Auth0 sync succeeds
+    # A new address stays unvalidated until Auth0 reports the member has
+    # followed the verification link (see api/services/email_verification.py).
     if email_changed:
         current_user.email_valid = "N"  # type: ignore
 
@@ -639,6 +651,10 @@ def update_current_user_profile(
             extra={"user_id": current_user.id, "error": str(e)},
         )
         raise HTTPException(status_code=500, detail=f"Failed to update user: {str(e)}")
+
+    # The public profile (GET /users/{id}) and user lists are cached for hours;
+    # drop them so removed names, homepage or about text stop being served.
+    invalidate_user_caches(user_id=int(current_user.id))
 
     # Sync to Auth0 if needed (only if user has auth0_user_id)
     if current_user.auth0_user_id:
@@ -684,10 +700,8 @@ def update_current_user_profile(
                     email=str(current_user.email),
                 )
                 if success:
-                    # Update email_valid to 'Y' on successful sync
-                    current_user.email_valid = "Y"  # type: ignore
-                    db.commit()
-                    db.refresh(current_user)
+                    # email_valid stays 'N': Auth0 has only sent the verification
+                    # email, the member has not yet proved they own the address.
                     logger.info(
                         "Auth0 email sync successful",
                         extra={
@@ -784,6 +798,9 @@ def send_archive_now(
             status_code=400,
             detail="No email address on your account. Update your email in settings first.",
         )
+
+    if not ensure_email_verified(db, current_user):
+        raise HTTPException(status_code=403, detail=EMAIL_NOT_VERIFIED_DETAIL)
 
     archive_format = str(current_user.archive_format or "R")
 
@@ -932,6 +949,8 @@ def account_deletion_email_backup_me(
             status_code=400,
             detail="No email address on your account. Add one before requesting a copy.",
         )
+    if not ensure_email_verified(db, current_user):
+        raise HTTPException(status_code=403, detail=EMAIL_NOT_VERIFIED_DETAIL)
     if not ads.deletion_backup_is_allowed(db, user_id, is_admin=is_admin):
         raise HTTPException(
             status_code=429,
@@ -1155,6 +1174,7 @@ def upload_avatar(
     if not current_user.has_avatar:
         current_user.has_avatar = True  # type: ignore[assignment]
         db.commit()
+        invalidate_user_caches(user_id=int(current_user.id))
 
     auth0_user_id = getattr(current_user, "auth0_user_id", None)
     if auth0_user_id:

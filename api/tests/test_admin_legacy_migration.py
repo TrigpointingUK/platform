@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
-from passlib.hash import des_crypt
 from sqlalchemy.orm import Session
 
 import api.api.v1.endpoints.admin as admin_endpoints
@@ -30,7 +29,6 @@ def _create_user(
         surname="User",
         email=email,
         email_valid=email_valid,
-        cryptpw=des_crypt.hash("password123"),
         public_ind="N",
         homepage="",
         about="",
@@ -190,7 +188,8 @@ def test_migrate_user_email_conflict_in_database(
 
     response = client.post(
         "/v1/admin/legacy-migration/migrate",
-        json={"user_id": target_user.id, "email": other_user.email},
+        # Differs only in case from the other member's address
+        json={"user_id": target_user.id, "email": other_user.email.upper()},
         headers=_admin_headers(admin_user),
     )
 

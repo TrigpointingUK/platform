@@ -26,7 +26,6 @@ def _create_user(db: Session) -> User:
     u = User(
         name=f"fk_test_user_{suffix}",
         email=f"fk_test_user_{suffix}@example.invalid",
-        cryptpw="",
         email_valid="Y",
         public_ind="Y",
         crt_date=date(2023, 1, 1),

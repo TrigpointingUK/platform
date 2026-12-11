@@ -56,7 +56,15 @@ class subscriber implements EventSubscriberInterface
             'core.auth_oauth_link_after' => 'on_oauth_link_after',
             // Force SSO in templates and hide username/password forms
             'core.page_header' => 'on_page_header',
+            // Load this extension's strings (e.g. the unverified-email login error)
+            'core.user_setup' => 'on_user_setup',
         ];
+    }
+    public function on_user_setup($event)
+    {
+        $lang_set_ext = $event['lang_set_ext'];
+        $lang_set_ext[] = ['ext_name' => 'teasel/auth0', 'lang_set' => 'common'];
+        $event['lang_set_ext'] = $lang_set_ext;
     }
     public function on_oauth_remote_data_after($event)
     {
@@ -153,6 +161,12 @@ class subscriber implements EventSubscriberInterface
         $row = $this->db->sql_fetchrow($res);
         $this->db->sql_freeresult($res);
         if ($row && (int)$row['user_id'] > 0) { $this->flog('[auth0] mapping exists'); return true; } // Mapping exists - success!
+
+        // Never link by, or create an account holding, an email Auth0 has not verified
+        if (!\teasel\auth0\service\provider::claims_email_verified($claims)) {
+            $this->flog('[auth0] email not verified; refusing to link or create');
+            return false;
+        }
 
         // Try to link by email if present
         $email = isset($claims['email']) ? (string)$claims['email'] : '';

@@ -3,10 +3,11 @@
 Database Schema Documentation Generator
 Generates comprehensive schema documentation for AI assistant reference.
 """
+
 import json
 import os
 import sys
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 import yaml
 
@@ -18,7 +19,11 @@ except ImportError:
 
 
 class DatabaseSchemaExporter:
-    """Export database schema and sample data for AI reference."""
+    """Export database schema (no row data) for AI reference.
+
+    Sample rows are deliberately not exported: this repository is public, and
+    real rows from the user, tlog and photo tables carry members' personal data.
+    """
 
     def __init__(self, database_url: str):
         self.engine = create_engine(database_url)
@@ -63,18 +68,6 @@ class DatabaseSchemaExporter:
             ],
         }
 
-    def get_sample_data(self, table_name: str, limit: int = 10) -> List[Dict[str, Any]]:
-        """Get sample data from a table."""
-        try:
-            with self.engine.connect() as conn:
-                result = conn.execute(
-                    text(f"SELECT * FROM `{table_name}` LIMIT {limit}")
-                )
-                return [dict(row._mapping) for row in result]
-        except Exception as e:
-            print(f"Warning: Could not fetch sample data from {table_name}: {e}")
-            return []
-
     def get_table_count(self, table_name: str) -> int:
         """Get total row count for a table."""
         try:
@@ -108,13 +101,11 @@ class DatabaseSchemaExporter:
             print(f"Processing table: {table_name}")
 
             schema = self.get_table_schema(table_name)
-            sample_data = self.get_sample_data(table_name, 10)
             row_count = self.get_table_count(table_name)
 
             database_info["tables"][table_name] = {
                 "schema": schema,
                 "row_count": row_count,
-                "sample_data": sample_data,
             }
 
         # Export as JSON (for AI assistant)
@@ -159,7 +150,6 @@ class DatabaseSchemaExporter:
         # Detailed schemas
         for table_name, table_info in database_info["tables"].items():
             schema = table_info["schema"]
-            sample_data = table_info["sample_data"]
 
             md_content.extend(
                 [
@@ -195,12 +185,6 @@ class DatabaseSchemaExporter:
                     cols = ", ".join(fk["columns"])
                     refs = f"{fk['references_table']}.{', '.join(fk['references_columns'])}"
                     md_content.append(f"| {cols} | {refs} |")
-
-            # Sample data
-            if sample_data:
-                md_content.extend(["", "#### Sample Data", "```json"])
-                md_content.append(json.dumps(sample_data[:3], indent=2, default=str))
-                md_content.extend(["```", ""])
 
         with open(f"{output_dir}/schema_documentation.md", "w") as f:
             f.write("\n".join(md_content))

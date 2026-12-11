@@ -62,7 +62,6 @@ def _create_test_user(db: Session) -> User:
         name=username,
         email=f"{username}@example.com",
         email_valid="Y",
-        cryptpw="test",
         about="",
         public_ind="Y",
         crt_date=date(2020, 1, 1),

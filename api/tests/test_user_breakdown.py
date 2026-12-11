@@ -39,7 +39,6 @@ def seed_user_with_logs_and_types(db: Session):
         name=unique_name,
         firstname="Test",
         surname="User",
-        cryptpw="test",
         email=f"{unique_name}@example.com",
         email_valid="Y",
         public_ind="Y",

@@ -12,8 +12,6 @@ import pytest
 from api.core.security import (
     Auth0TokenValidator,
     extract_scopes,
-    get_password_hash,
-    verify_password,
 )
 
 
@@ -27,16 +25,6 @@ def _make_rsa_key():
 
 def _encode_int_b64url(value: int, length: int) -> str:
     return base64.urlsafe_b64encode(value.to_bytes(length, "big")).rstrip(b"=").decode()
-
-
-class TestPasswordFunctions:
-    def test_hash_and_verify(self):
-        hashed = get_password_hash("testpassword")
-        assert verify_password("testpassword", hashed) is True
-
-    def test_wrong_password_fails(self):
-        hashed = get_password_hash("correct")
-        assert verify_password("wrong", hashed) is False
 
 
 class TestExtractScopes:

@@ -1,18 +1,15 @@
 """
-CRUD operations for users with Unix crypt authentication.
+CRUD operations for users.
 """
 
-import secrets
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-import crypt_r as unix_crypt  # Drop-in replacement for removed crypt module
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from api.core.logging import get_logger
 from api.models.user import TLog, User
-from api.services.auth0_service import auth0_service
 from api.services.cache_invalidator import invalidate_user_caches
 
 logger = get_logger(__name__)
@@ -58,171 +55,6 @@ def get_user_by_name(db: Session, name: str) -> Optional[User]:
         User object or None if not found
     """
     return db.query(User).filter(User.name == name).first()
-
-
-def verify_password(plain_password: str, cryptpw: str) -> bool:
-    """
-    Verify a password against Unix crypt hash.
-
-    This matches the PHP logic: crypt($_POST['loginpw'], $cryptpw) == $cryptpw
-
-    Args:
-        plain_password: Plain text password
-        cryptpw: Unix crypt hash from database
-
-    Returns:
-        True if password matches, False otherwise
-    """
-    try:
-        if not cryptpw:
-            return False
-        # Use legacy Unix crypt verification: crypt(input, stored) == stored
-        computed = unix_crypt.crypt(plain_password, cryptpw)
-        return computed == cryptpw
-    except Exception:
-        return False
-
-
-def authenticate_user(db: Session, email: str, password: str) -> Optional[User]:
-    """
-    Authenticate a user with email and password (legacy function for compatibility).
-
-    Args:
-        db: Database session
-        email: Email address
-        password: Plain text password
-
-    Returns:
-        User object if authentication successful, None otherwise
-    """
-    user = get_user_by_email(db, email)
-    if not user:
-        return None
-    if not verify_password(password, str(user.cryptpw)):
-        return None
-    return user
-
-
-def authenticate_user_flexible(
-    db: Session, identifier: str, password: str
-) -> Optional[User]:
-    """
-    Authenticate a user with either email or username.
-
-    Auto-detects the identifier type:
-    - Contains '@' -> treated as email
-    - No '@' -> treated as username
-    - Falls back to alternate method if first fails
-
-    After successful authentication, syncs the user to Auth0 if enabled.
-
-    Args:
-        db: Database session
-        identifier: Email address or username
-        password: Plain text password
-
-    Returns:
-        User object if authentication successful, None otherwise
-    """
-    logger.info(
-        "authenticate_user_flexible called",
-        extra={
-            "identifier": identifier,
-            "password_provided": bool(password),
-            "password_length": len(password) if password else 0,
-        },
-    )
-    user = None
-
-    # Primary detection: email vs username
-    if "@" in identifier:
-        # Looks like email - try email first, then username fallback
-        user = get_user_by_email(db, identifier)
-        if not user:
-            # Fallback: maybe it's a username that contains @
-            user = get_user_by_name(db, identifier)
-    else:
-        # Looks like username - try username first, then email fallback
-        user = get_user_by_name(db, identifier)
-        if not user:
-            # Fallback: maybe it's an email without obvious @ structure
-            user = get_user_by_email(db, identifier)
-
-    # Verify password if user found
-    if not user:
-        logger.info(
-            "User not found in database",
-            extra={"identifier": identifier},
-        )
-        return None
-    if not verify_password(password, str(user.cryptpw)):
-        logger.info(
-            "Password verification failed",
-            extra={"identifier": identifier, "user_id": user.id},
-        )
-        return None
-
-    logger.info(
-        "User authentication successful",
-        extra={
-            "identifier": identifier,
-            "user_id": user.id,
-            "username": user.name,
-            "email": user.email,
-        },
-    )
-
-    # Always sync user to Auth0 after successful authentication
-    try:
-        logger.info(
-            "Starting Auth0 sync for user",
-            extra={
-                "user_id": user.id,
-                "username": user.name,
-                "email": user.email,
-                "has_auth0_user_id": bool(user.auth0_user_id),
-            },
-        )
-        auth0_user = auth0_service.sync_user_to_auth0(
-            username=str(user.name),
-            email=str(user.email) if user.email else None,
-            name=str(user.name),
-            password=password,  # Use the plaintext password from the login request
-            user_id=int(user.id),
-            firstname=str(user.firstname) if user.firstname else None,
-            surname=str(user.surname) if user.surname else None,
-        )
-
-        # Store/update the Auth0 mapping if sync succeeded
-        if auth0_user and auth0_user.get("user_id"):
-            auth0_user_id_str = str(auth0_user.get("user_id"))
-            update_user_auth0_mapping(
-                db=db,
-                user_id=int(user.id),
-                auth0_user_id=auth0_user_id_str,
-            )
-            # Update the user object to reflect the database change
-            user.auth0_user_id = auth0_user_id_str  # type: ignore
-            logger.info(
-                "Auth0 sync completed and mapping stored",
-                extra={
-                    "user_id": user.id,
-                    "auth0_user_id": auth0_user_id_str,
-                },
-            )
-    except Exception as e:
-        # Log the error but don't fail authentication
-        logger.error(
-            "Auth0 sync failed during authentication",
-            extra={
-                "user_id": user.id,
-                "username": user.name,
-                "email": user.email,
-                "error": str(e),
-            },
-        )
-
-    return user
 
 
 def is_admin(user: User) -> bool:
@@ -461,12 +293,17 @@ def get_user_by_auth0_id(db: Session, auth0_user_id: str) -> Optional[User]:
     return db.query(User).filter(User.auth0_user_id == auth0_user_id).first()
 
 
-def create_user(db: Session, username: str, email: str, auth0_user_id: str) -> User:
+def create_user(
+    db: Session,
+    username: str,
+    email: str,
+    auth0_user_id: str,
+    email_verified: bool = False,
+) -> User:
     """
     Create a new user in the database (called from Auth0 webhook).
 
     This function creates a user with Auth0 as the authentication provider.
-    The cryptpw field is set to a random string for legacy cookie compatibility.
     Firstname and surname are left empty for the user to fill in later.
 
     Args:
@@ -474,6 +311,8 @@ def create_user(db: Session, username: str, email: str, auth0_user_id: str) -> U
         username: Username/nickname from Auth0
         email: Email address from Auth0
         auth0_user_id: Auth0 user ID
+        email_verified: Auth0's email_verified flag at registration. Database
+            sign-ups are unverified until the member follows Auth0's link.
 
     Returns:
         Created User object
@@ -485,15 +324,11 @@ def create_user(db: Session, username: str, email: str, auth0_user_id: str) -> U
     if get_user_by_name(db, username):
         raise ValueError(f"Username '{username}' already exists")
 
-    if get_user_by_email(db, email):
+    if get_users_by_email(db, email):
         raise ValueError(f"Email '{email}' already exists")
 
     if get_user_by_auth0_id(db, auth0_user_id):
         raise ValueError(f"Auth0 user ID '{auth0_user_id}' already exists")
-
-    # Generate random cryptpw for legacy cookie compatibility
-    # User cannot log in with this via legacy auth
-    random_cryptpw = secrets.token_urlsafe(32)
 
     # Get current date and time
     now = datetime.now()
@@ -505,10 +340,9 @@ def create_user(db: Session, username: str, email: str, auth0_user_id: str) -> U
         name=username,
         email=email,
         auth0_user_id=auth0_user_id,
-        cryptpw=random_cryptpw,
         firstname="",  # Database-only field, user sets later
         surname="",  # Database-only field, user sets later
-        email_valid="Y",  # Auth0 has verified the email
+        email_valid="Y" if email_verified else "N",
         email_ind="N",  # Default: don't send emails
         public_ind="N",  # Default: profile not public
         homepage="",
@@ -560,36 +394,6 @@ def update_user_auth0_id(db: Session, user_id: int, auth0_user_id: str) -> bool:
     return True
 
 
-def update_user_auth0_mapping(db: Session, user_id: int, auth0_user_id: str) -> bool:
-    """
-    Update user's Auth0 mapping with user ID.
-
-    Args:
-        db: Database session
-        user_id: Legacy database user ID
-        auth0_user_id: Auth0 user ID (e.g. "auth0|abc123")
-
-    Returns:
-        True if update succeeded, False otherwise.
-    """
-    user = get_user_by_id(db, user_id=user_id)
-    if not user:
-        return False
-
-    # Try to set the Auth0 user ID
-    try:
-        user.auth0_user_id = auth0_user_id  # type: ignore
-        db.commit()
-        return True
-    except Exception as e:
-        db.rollback()
-        logger.error(  # pragma: no cover
-            "Auth0 mapping update failed",
-            extra={"user_id": user_id, "error": str(e)},
-        )
-        return False  # pragma: no cover
-
-
 def get_user_auth0_id(db: Session, user_id: int) -> Optional[str]:
     """
     Get Auth0 user ID for a database user.
@@ -605,45 +409,6 @@ def get_user_auth0_id(db: Session, user_id: int) -> Optional[str]:
     if not user:
         return None
     return user.auth0_user_id  # type: ignore
-
-
-def update_user_email(db: Session, user_id: int, email: str) -> bool:
-    """
-    Update user's email address in the database and set email_valid to 'Y'.
-
-    Args:
-        db: Database session
-        user_id: Database user ID
-        email: New email address
-
-    Returns:
-        True if successful, False otherwise
-    """
-    user = get_user_by_id(db, user_id=user_id)
-    if not user:
-        return False
-
-    try:
-        user.email = email  # type: ignore
-        user.email_valid = "Y"  # type: ignore
-        db.commit()
-        db.refresh(user)
-        logger.info(
-            "User email updated in database",
-            extra={
-                "user_id": user_id,
-                "email": email,
-                "email_valid": "Y",
-            },
-        )
-        return True
-    except Exception as e:
-        db.rollback()
-        logger.error(
-            "Failed to update user email",
-            extra={"user_id": user_id, "email": email, "error": str(e)},
-        )
-        return False
 
 
 def get_users_for_migration(db: Session, limit: int) -> List[Dict[str, Any]]:

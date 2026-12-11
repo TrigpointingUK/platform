@@ -85,7 +85,6 @@ def test_get_log_timeline_empty(client: TestClient, db: Session):
         firstname="Empty",
         surname="User",
         email=f"{unique_name}@example.com",
-        cryptpw="$1$test$hash",
         email_valid="Y",
         public_ind="Y",
     )
@@ -109,7 +108,6 @@ def test_get_log_timeline_success(
         firstname="Timeline",
         surname="User",
         email=f"{unique_name}@example.com",
-        cryptpw="$1$test$hash",
         email_valid="Y",
         public_ind="Y",
     )
@@ -190,7 +188,6 @@ def test_get_log_timeline_null_condition_is_grey(
         firstname="Grey",
         surname="User",
         email=f"{unique_name}@example.com",
-        cryptpw="$1$test$hash",
         email_valid="Y",
         public_ind="Y",
     )
@@ -232,7 +229,6 @@ def test_get_log_timeline_multiple_logs_same_date(
         firstname="SameDate",
         surname="User",
         email=f"{unique_name}@example.com",
-        cryptpw="$1$test$hash",
         email_valid="Y",
         public_ind="Y",
     )
@@ -293,7 +289,6 @@ def test_get_log_timeline_handles_null_date(
         firstname="NullDate",
         surname="User",
         email=f"{unique_name}@example.com",
-        cryptpw="$1$test$hash",
         email_valid="Y",
         public_ind="Y",
     )

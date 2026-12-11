@@ -15,14 +15,12 @@ from api.services.archive_service import generate_archive_zip
 
 def _make_user(db, **overrides):
     """Helper to create a user with defaults."""
-    from passlib.hash import des_crypt
 
     user = User(
         name=overrides.get("name", "archiveuser"),
         firstname="Archive",
         surname="User",
         email=overrides.get("email", "archive@example.com"),
-        cryptpw=des_crypt.hash("testpassword"),
         email_valid="Y",
         public_ind="Y",
         archive_frequency="N",

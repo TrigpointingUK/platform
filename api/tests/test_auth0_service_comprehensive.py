@@ -481,18 +481,6 @@ class TestAuth0ServiceComprehensive:
         #             service = Auth0Service()
         #             result = service.update_user_profile("auth0|123", "John", "Doe", "johndoe")
         #             assert result is False
-        #
-        #     def test_sync_user_to_auth0_disabled(self):
-        """Test sync_user_to_auth0 when service is disabled."""
-        mock_settings = MagicMock()
-        # Auth0 is now always enabled
-
-        with patch("api.services.auth0_service.settings", mock_settings):
-            service = Auth0Service()
-            result = service.sync_user_to_auth0(
-                "testuser", "test@example.com", "Test User", "password", 1
-            )
-            assert result is None
 
     def test_update_user_profile_no_fields(self):
         """Test update_user_profile with no fields to update."""

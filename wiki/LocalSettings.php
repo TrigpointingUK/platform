@@ -131,8 +131,16 @@ $redirectURI   = getenv('OIDC_REDIRECT_URI') ?: ($wgServer . '/wiki/Special:Plug
 
 $wgOpenIDConnect_ForceReauth                  = true;   // Reauthenticate users with auth0 every time
 $wgOpenIDConnect_SingleLogout                 = false;  // Log out of all Auth0 applications
+// Link a first Auth0 login to an existing local wiki account only by an email
+// Auth0 has verified. The nickname is member-chosen, so never migrate by name.
 $wgOpenIDConnect_MigrateUsersByEmail          = true;
-$wgOpenIDConnect_MigrateUsersByUsername       = true;
+$wgOpenIDConnect_MigrateUsersByUsername       = false;
+// The extension does not check email_verified itself. Blanking an unverified
+// email stops it being used for migration and keeps it off new accounts;
+// PluggableAuth fills it in on a later login once it is verified.
+$wgOpenIDConnect_EmailProcessor = static function ( ?string $email, array $attributes ): ?string {
+  return ( ( $attributes['email_verified'] ?? null ) === true ) ? $email : '';
+};
 
 $wgGroupPermissions['*']['autocreateaccount'] = true;
 $wgGroupPermissions['*']['createaccount']     = false;  // Hide "Create account" link

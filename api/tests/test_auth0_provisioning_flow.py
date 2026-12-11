@@ -50,8 +50,6 @@ def test_full_provisioning_flow(db: Session, mock_webhook_secret):
     assert user.email == auth0_payload["email"]
     assert user.firstname == ""  # Empty as expected
     assert user.surname == ""  # Empty as expected
-    assert user.cryptpw != ""  # Random string
-    assert len(user.cryptpw) > 20  # Random token
 
 
 def test_username_collision_retry_flow(db: Session, mock_webhook_secret):
@@ -162,80 +160,6 @@ def test_provisioning_then_profile_update(db: Session, mock_webhook_secret):
 
             # Verify Auth0 sync was called for name change
             mock_service.update_user_profile.assert_called_once()
-
-
-def test_cryptpw_is_not_empty(db: Session, mock_webhook_secret):
-    """Test that cryptpw is set to a non-empty random string."""
-    import uuid
-
-    unique_suffix = uuid.uuid4().hex[:8]
-
-    auth0_payload = {
-        "username": f"crypttest_{unique_suffix}",
-        "email": f"crypttest_{unique_suffix}@example.com",
-        "auth0_user_id": f"auth0|crypttest_{unique_suffix}",
-    }
-
-    response = client.post(
-        "/v1/users",
-        json=auth0_payload,
-        headers={"X-Webhook-Secret": mock_webhook_secret},
-    )
-
-    assert response.status_code == 201
-
-    # Verify cryptpw is not empty
-    user = get_user_by_auth0_id(db, auth0_payload["auth0_user_id"])
-    assert user is not None
-    assert user.cryptpw != ""
-    assert len(user.cryptpw) > 20  # Should be a reasonably long random string
-
-
-@pytest.mark.skip(reason="Orphaned user sync not yet implemented - test needs fixing")
-def test_orphaned_user_sync_on_login(db: Session):
-    """Test that if webhook fails, user can still be synced on first login."""
-    # Simulate webhook failure - user created in Auth0 but not in database
-    # Then user logs in and gets synced via get_current_user dependency
-    import uuid
-
-    unique_suffix = uuid.uuid4().hex[:8]
-
-    auth0_user_id = f"auth0|orphaned_{unique_suffix}"
-    email = f"orphaned_{unique_suffix}@example.com"
-    username = f"orphaneduser_{unique_suffix}"
-
-    # User doesn't exist in database yet
-    user = get_user_by_auth0_id(db, auth0_user_id)
-    assert user is None
-
-    # Simulate Auth0 returning user details
-    with patch("api.services.auth0_service.auth0_service") as mock_service:
-        mock_service.find_user_by_auth0_id.return_value = {
-            "user_id": auth0_user_id,
-            "email": email,
-            "nickname": username,
-        }
-
-        # Mock token validation
-        with patch("api.api.deps.auth0_validator.validate_auth0_token") as mock_token:
-            mock_token.return_value = {
-                "token_type": "auth0",
-                "auth0_user_id": auth0_user_id,
-                "email": email,
-                "nickname": username,
-            }
-
-            # Try to access protected endpoint - should trigger user sync
-            # Note: This will fail because we haven't created the user via webhook
-            # In real scenario, this would be handled by existing legacy migration logic
-            _ = client.get(
-                "/v1/users/me",
-                headers={"Authorization": "Bearer user_token"},
-            )
-
-            # This demonstrates the fallback mechanism exists
-            # (actual sync would happen in get_current_user dependency)
-    # Note: user would need to be retrieved from DB to verify cryptpw format
 
 
 def test_profile_sync_resilience(db: Session, mock_webhook_secret):

@@ -29,7 +29,6 @@ def location_search_data(db):
         firstname="Search",
         surname="Test",
         email=f"search_{unique_suffix}@example.invalid",
-        cryptpw="",
         email_valid="Y",
         public_ind="Y",
     )

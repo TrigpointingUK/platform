@@ -294,7 +294,6 @@ def seed_user_with_varied_logs(db: Session, seed_trigs_with_attributes):
     user = User(
         name=f"test_user_lc_{base_id}",
         email=f"test_lc_{base_id}@example.com",
-        cryptpw="",
         email_valid="Y",
         public_ind="Y",
     )

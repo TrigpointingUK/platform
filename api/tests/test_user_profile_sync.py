@@ -100,6 +100,8 @@ def test_update_email_syncs_to_auth0(
     import uuid
 
     new_email = f"newemail_{uuid.uuid4().hex[:8]}@example.com"
+    test_user_with_auth0.email_valid = "Y"
+    db.commit()
 
     with patch("api.services.auth0_service.auth0_service") as mock_service:
         mock_service.update_user_email.return_value = True
@@ -120,6 +122,9 @@ def test_update_email_syncs_to_auth0(
             user_id=test_user_with_auth0.auth0_user_id,
             email=new_email,
         )
+        # Auth0 only sent the verification email; ownership is not yet proven
+        db.refresh(test_user_with_auth0)
+        assert test_user_with_auth0.email_valid == "N"
 
 
 def test_update_name_duplicate_validation(
@@ -187,6 +192,29 @@ def test_update_email_duplicate_validation(
     assert "email" in response.json()["detail"].lower()
 
 
+def test_update_email_duplicate_differs_only_in_case(
+    db: Session, test_user_with_auth0, mock_auth0_token
+):
+    """Another member's address in different letter case is still taken."""
+    import uuid
+
+    unique_suffix = uuid.uuid4().hex[:8]
+    create_user(
+        db=db,
+        username=f"caseuser_{unique_suffix}",
+        email=f"case_{unique_suffix}@example.com",
+        auth0_user_id=f"auth0|case_{unique_suffix}",
+    )
+
+    response = client.patch(
+        "/v1/users/me",
+        json={"email": f"Case_{unique_suffix}@Example.COM"},
+        headers={"Authorization": "Bearer mock_token"},
+    )
+
+    assert response.status_code == 409
+
+
 def test_auth0_sync_failure_doesnt_fail_update(
     db: Session, test_user_with_auth0, mock_auth0_token
 ):
@@ -248,7 +276,6 @@ def test_combined_updates_work(db: Session, test_user_with_auth0, mock_auth0_tok
 def test_update_no_auth0_id_skips_sync(db: Session, mock_auth0_token):
     """Test that users without auth0_user_id skip Auth0 sync."""
     # Create user without auth0_user_id
-    import secrets
     import uuid
     from datetime import date, datetime, time
 
@@ -259,7 +286,6 @@ def test_update_no_auth0_id_skips_sync(db: Session, mock_auth0_token):
         name=f"legacyuser_{unique_suffix}",
         email=f"legacy_{unique_suffix}@example.com",
         auth0_user_id=None,
-        cryptpw=secrets.token_urlsafe(32),
         firstname="",
         surname="",
         email_valid="Y",
@@ -340,3 +366,35 @@ def test_auth0_sync_exception_doesnt_fail_update(
         user = get_user_by_auth0_id(db, test_user_with_auth0.auth0_user_id)
         assert user is not None
         assert user.email == new_email
+
+
+def test_profile_update_invalidates_user_caches(
+    db: Session, test_user_with_auth0, mock_auth0_token
+):
+    """Clearing profile text must drop the cached public profile at once."""
+    with patch(
+        "api.api.v1.endpoints.users.invalidate_user_caches"
+    ) as mock_invalidate, patch("api.services.auth0_service.auth0_service"):
+        response = client.patch(
+            "/v1/users/me",
+            json={"firstname": "", "surname": "", "homepage": "", "about": ""},
+            headers={"Authorization": "Bearer mock_token"},
+        )
+
+    assert response.status_code == 200
+    mock_invalidate.assert_called_once_with(user_id=int(test_user_with_auth0.id))
+
+
+def test_empty_profile_update_does_not_invalidate(
+    db: Session, test_user_with_auth0, mock_auth0_token
+):
+    """A no-op PATCH changes nothing, so there is nothing to invalidate."""
+    with patch("api.api.v1.endpoints.users.invalidate_user_caches") as mock_invalidate:
+        response = client.patch(
+            "/v1/users/me",
+            json={},
+            headers={"Authorization": "Bearer mock_token"},
+        )
+
+    assert response.status_code == 200
+    mock_invalidate.assert_not_called()

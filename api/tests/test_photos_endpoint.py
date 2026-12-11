@@ -18,6 +18,8 @@ from api.models.tphoto import TPhoto
 from api.models.trig import Trig
 from api.models.user import TLog, User
 
+ADMIN_HEADERS = {"Authorization": "Bearer auth0_admin"}
+
 
 def create_test_image(width: int = 100, height: int = 100, color: str = "red") -> bytes:
     """Create a valid JPEG image for testing."""
@@ -39,7 +41,6 @@ def photo_test_data(db):
         firstname="Photo",
         surname="Owner",
         email=f"photo_owner_{unique_suffix}@example.invalid",
-        cryptpw="",
         email_valid="Y",
         public_ind="Y",
     )
@@ -52,7 +53,6 @@ def photo_test_data(db):
         firstname="Other",
         surname="User",
         email=f"photo_other_{unique_suffix}@example.invalid",
-        cryptpw="",
         email_valid="Y",
         public_ind="Y",
     )
@@ -348,7 +348,6 @@ class TestDeletePhoto:
             firstname="Admin",
             surname="Delete",
             email=f"admin_delete_{unique_suffix}@example.invalid",
-            cryptpw="",
             email_valid="Y",
             public_ind="Y",
         )
@@ -427,6 +426,34 @@ class TestDeletePhoto:
 class TestEvaluatePhoto:
     """Tests for GET /v1/photos/{photo_id}/evaluate."""
 
+    @pytest.mark.parametrize(
+        "token, expected_status",
+        [(None, 401), ("auth0_user_{owner_id}", 403)],
+    )
+    @patch("api.api.v1.endpoints.photos.requests.get")
+    @patch("api.api.v1.endpoints.photos.RekognitionService")
+    def test_evaluate_photo_requires_admin(
+        self,
+        mock_rekognition_class,
+        mock_requests_get,
+        token,
+        expected_status,
+        client: TestClient,
+        photo_test_data,
+    ):
+        """Anonymous and non-admin callers must not trigger any analysis."""
+        photo = photo_test_data["photo"]
+        headers = {}
+        if token:
+            owner_id = photo_test_data["owner"].id
+            headers["Authorization"] = f"Bearer {token.format(owner_id=owner_id)}"
+
+        response = client.get(f"/v1/photos/{photo.id}/evaluate", headers=headers)
+
+        assert response.status_code == expected_status
+        mock_requests_get.assert_not_called()
+        mock_rekognition_class.assert_not_called()
+
     @patch("api.api.v1.endpoints.photos.requests.get")
     @patch("api.api.v1.endpoints.photos.RekognitionService")
     def test_evaluate_photo_success(
@@ -461,7 +488,7 @@ class TestEvaluatePhoto:
         }
         mock_rekognition_class.return_value = mock_rekognition
 
-        response = client.get(f"/v1/photos/{photo.id}/evaluate")
+        response = client.get(f"/v1/photos/{photo.id}/evaluate", headers=ADMIN_HEADERS)
 
         assert response.status_code == 200
         data = response.json()
@@ -471,9 +498,9 @@ class TestEvaluatePhoto:
         assert "icon_accessible" in data
         assert "errors" in data
 
-    def test_evaluate_photo_not_found(self, client: TestClient, db):
+    def test_evaluate_photo_not_found(self, client: TestClient, photo_test_data):
         """Test 404 for evaluating non-existent photo."""
-        response = client.get("/v1/photos/999999999/evaluate")
+        response = client.get("/v1/photos/999999999/evaluate", headers=ADMIN_HEADERS)
 
         assert response.status_code == 404
 
@@ -491,7 +518,7 @@ class TestEvaluatePhoto:
             "Connection failed"
         )
 
-        response = client.get(f"/v1/photos/{photo.id}/evaluate")
+        response = client.get(f"/v1/photos/{photo.id}/evaluate", headers=ADMIN_HEADERS)
 
         assert response.status_code == 200
         data = response.json()
@@ -688,7 +715,7 @@ class TestPhotoResponseStructure:
         mock_rekognition.moderate_content.return_value = None
         mock_rekognition_class.return_value = mock_rekognition
 
-        response = client.get(f"/v1/photos/{photo.id}/evaluate")
+        response = client.get(f"/v1/photos/{photo.id}/evaluate", headers=ADMIN_HEADERS)
 
         assert response.status_code == 200
         data = response.json()

@@ -114,7 +114,6 @@ class TestUserEndpointStats:
             firstname="Test",
             surname="User",
             email=f"{unique_name}@example.com",
-            cryptpw="test",
             about="Test user",
             email_valid="Y",
             public_ind="Y",

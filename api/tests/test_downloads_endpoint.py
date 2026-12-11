@@ -49,7 +49,6 @@ def download_test_data(db):
         firstname="Download",
         surname="Test",
         email=f"download_{unique_suffix}@example.invalid",
-        cryptpw="",
         email_valid="Y",
         public_ind="Y",
     )

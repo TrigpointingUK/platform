@@ -123,7 +123,7 @@ Both `user.public_ind` (default for new uploads) and `tphoto.public_ind` (per-ph
 
 ### Auth
 
-Auth0 with PKCE everywhere. SPA holds tokens in memory (no localStorage, no cookies) and sends `Authorization: Bearer …` to the API. CORS allows the SPA origin without credentials.
+Auth0 with PKCE everywhere. SPA caches tokens, including refresh tokens, in `localStorage` (`cacheLocation="localstorage"` in [web/src/main.tsx](web/src/main.tsx)), uses no cookies, and sends `Authorization: Bearer …` to the API. CORS allows the SPA origin without credentials.
 
 ## Reference docs in this repo
 

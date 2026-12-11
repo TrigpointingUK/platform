@@ -28,7 +28,6 @@ def create_test_data(db: Session) -> tuple[User, TLog, TPhoto, TPhoto]:
         surname="User",
         email=f"photo_{unique_suffix}@example.com",
         auth0_user_id=f"auth0|{unique_suffix}",
-        cryptpw="test",  # Required for legacy endpoint
         about="",  # Required field
         email_valid="Y",  # Required field
         public_ind="Y",  # Required field

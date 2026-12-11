@@ -9,14 +9,12 @@ from api.models.user import User
 
 
 def _create_user(db, auth0_user_id="auth0|9002"):
-    from passlib.hash import des_crypt
 
     user = User(
         name="connectedappstest",
         firstname="Connected",
         surname="Apps",
         email="connectedapps@example.com",
-        cryptpw=des_crypt.hash("testpassword"),
         email_valid="Y",
         public_ind="Y",
         auth0_user_id=auth0_user_id,

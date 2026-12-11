@@ -317,7 +317,6 @@ class TestListTrigsExcludeFoundAuthenticated:
         user = User(
             name=f"api_test_user_{data['base_id']}",
             email=f"apitest_{data['base_id']}@example.com",
-            cryptpw="",
             email_valid="Y",
             public_ind="Y",
         )
@@ -420,7 +419,6 @@ class TestListTrigsOnlyFoundAuthenticated:
         user = User(
             name=f"only_test_user_{data['base_id']}",
             email=f"onlytest_{data['base_id']}@example.com",
-            cryptpw="",
             email_valid="Y",
             public_ind="Y",
         )

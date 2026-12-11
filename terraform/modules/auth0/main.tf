@@ -637,6 +637,12 @@ resource "auth0_action" "post_login" {
 
   code = templatefile("${path.module}/actions/post-login.js.tpl", {
     namespace = var.custom_claims_namespace
+    # Only TUK's own apps get the member's email in their access tokens
+    first_party_api_client_ids = jsonencode([
+      auth0_client.web_spa.client_id,
+      auth0_client.android.client_id,
+      auth0_client.swagger.client_id,
+    ])
   })
 }
 

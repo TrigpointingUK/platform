@@ -71,13 +71,8 @@ class User(Base):
         JSONB, nullable=True, default=dict
     )  # Nullable for PostgreSQL compatibility
 
-    # Legacy authentication - increased size for modern password hashes
-    cryptpw = Column(
-        String(100), nullable=True, default=""
-    )  # Nullable for PostgreSQL compatibility
-
     # Auth0 integration
-    auth0_user_id = Column(String(50), nullable=True, index=True)
+    auth0_user_id = Column(String(50), nullable=True, unique=True, index=True)
 
     # Avatar tracking
     has_avatar = Column(Boolean, nullable=False, server_default="false")

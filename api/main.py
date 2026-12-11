@@ -146,7 +146,6 @@ def custom_openapi() -> dict:
         f"{settings.API_V1_STR}/trigs/waypoint/{{waypoint}}",
         f"{settings.API_V1_STR}/photos",
         f"{settings.API_V1_STR}/photos/{{photo_id}}",
-        f"{settings.API_V1_STR}/photos/{{photo_id}}/evaluate",
         f"{settings.API_V1_STR}/users",
         f"{settings.API_V1_STR}/users/{{user_id}}",
         f"{settings.API_V1_STR}/users/{{user_id}}/badge",
@@ -167,9 +166,7 @@ def custom_openapi() -> dict:
 
     # Define endpoints that are public regardless of HTTP method
     # Used for special cases like migration/onboarding endpoints
-    fully_public_endpoints = {
-        f"{settings.API_V1_STR}/legacy/login",
-    }
+    fully_public_endpoints: set[str] = set()
 
     # Define endpoints with optional auth (should not have required security)
     optional_auth_endpoints: set[str] = {
@@ -182,6 +179,7 @@ def custom_openapi() -> dict:
         f"{settings.API_V1_STR}/legacy/migrate_users",
         f"{settings.API_V1_STR}/admin/cache/stats",
         f"{settings.API_V1_STR}/admin/cache",
+        f"{settings.API_V1_STR}/photos/{{photo_id}}/evaluate",
     }
 
     # Add security requirement to protected endpoints only

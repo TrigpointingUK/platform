@@ -6,12 +6,12 @@ import json
 import logging
 import time
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from api.api.deps import get_current_user
+from api.api.deps import require_admin
 from api.core.config import settings
 from api.db.database import get_db
 from api.models.user import User
@@ -31,15 +31,8 @@ class ChatRequest(BaseModel):
     messages: list[ChatMessage]
 
 
-def _rate_limit_key(request: Request) -> str:
-    """Extract an identifier for basic rate limiting."""
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
-
-
-# Simple in-memory rate limiter: max requests per IP per minute
+# Simple in-memory rate limiter: max requests per user per minute.
+# Keyed on the authenticated user, not X-Forwarded-For, which clients can set.
 _rate_limits: dict[str, list[float]] = {}
 MAX_REQUESTS_PER_MINUTE = 10
 
@@ -58,11 +51,13 @@ def _check_rate_limit(key: str) -> bool:
 @router.post("")
 async def chat(
     body: ChatRequest,
-    request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin()),
     db: Session = Depends(get_db),
 ):
-    """Stream a chat response as Server-Sent Events."""
+    """Stream a chat response as Server-Sent Events.
+
+    Admin only: the Text-to-SQL tool can reach tables holding personal data.
+    """
     if not settings.OPENAI_API_KEY:
         return StreamingResponse(
             iter(
@@ -74,8 +69,7 @@ async def chat(
             status_code=503,
         )
 
-    ip = _rate_limit_key(request)
-    if not _check_rate_limit(ip):
+    if not _check_rate_limit(f"user:{current_user.id}"):
         return StreamingResponse(
             iter(
                 [

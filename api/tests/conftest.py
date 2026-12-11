@@ -442,18 +442,15 @@ def make_user(db):
     """Factory for creating users with unique fields by default."""
 
     def _make_user(**overrides):
-        from passlib.hash import des_crypt
 
         unique_suffix = overrides.pop("unique_suffix", uuid.uuid4().hex[:8])
-        test_password = overrides.pop("test_password", "testpassword123")
-        cryptpw = overrides.pop("cryptpw", des_crypt.hash(test_password))
+        overrides.pop("test_password", None)
 
         user = User(
             name=overrides.pop("name", f"testuser_{unique_suffix}"),
             firstname=overrides.pop("firstname", "Test"),
             surname=overrides.pop("surname", "User"),
             email=overrides.pop("email", f"{unique_suffix}@example.com"),
-            cryptpw=cryptpw,
             about=overrides.pop("about", "Test user for unit tests"),
             email_valid=overrides.pop("email_valid", "Y"),
             public_ind=overrides.pop("public_ind", "Y"),

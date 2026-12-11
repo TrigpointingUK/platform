@@ -26,7 +26,6 @@ def seed_test_data(db: Session) -> tuple[User, TLog, TPhoto]:
         surname="User",
         email=f"test_{unique_suffix}@example.com",
         auth0_user_id=f"auth0|{unique_suffix}",
-        cryptpw="test",  # Required field
         about="",  # Required field
         email_valid="Y",  # Required field
         public_ind="Y",  # Required field
