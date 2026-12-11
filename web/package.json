@@ -28,7 +28,7 @@
     "@floating-ui/react": "^0.27.20",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
-    "@tanstack/react-query": "^5.108.6",
+    "@tanstack/react-query": "^5.108.7",
     "@tiptap/extension-color": "^3.35.2",
     "@tiptap/extension-link": "^3.35.2",
     "@tiptap/extension-text-style": "^3.23.4",
