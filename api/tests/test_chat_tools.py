@@ -5,12 +5,14 @@ Tests for services/chat/tools.py — SQL validation, result formatting, trig loo
 from unittest.mock import MagicMock, patch
 
 import pytest
+from sqlalchemy import text
 
 from api.services.chat.tools import (
     _format_results,
     _trig_to_dict,
     _validate_sql,
     lookup_trig,
+    query_database,
 )
 
 
@@ -178,3 +180,36 @@ class TestLookupTrig:
         results = lookup_trig("Leith Hill", db)
         assert len(results) == 1
         assert results[0]["name"] == "Leith Hill"
+
+
+class TestQueryDatabaseReadOnly:
+    """Generated SQL runs read-only with a timeout, against the real test DB."""
+
+    def _run(self, db, sql):
+        with patch("api.services.chat.tools._generate_sql", return_value=sql):
+            return query_database("question", db)
+
+    def test_plain_select_still_works(self, db):
+        result = self._run(db, "SELECT 1 AS one")
+        assert "one" in result
+        assert "Query failed" not in result
+
+    def test_writing_function_is_refused(self, db):
+        db.execute(text("CREATE SEQUENCE chat_read_only_test_seq"))
+        result = self._run(db, "SELECT nextval('chat_read_only_test_seq')")
+        assert "Query failed" in result
+        assert "read-only transaction" in result
+
+    def test_long_query_times_out(self, db, monkeypatch):
+        monkeypatch.setattr("api.services.chat.tools.SQL_STATEMENT_TIMEOUT_MS", 100)
+        result = self._run(db, "SELECT pg_sleep(2)")
+        assert "Query failed" in result
+        assert "statement timeout" in result
+
+    def test_settings_do_not_leak_into_session(self, db):
+        timeout_before = db.execute(text("SHOW statement_timeout")).scalar()
+        self._run(db, "SELECT 1")
+        read_only = db.execute(text("SHOW transaction_read_only")).scalar()
+        timeout_after = db.execute(text("SHOW statement_timeout")).scalar()
+        assert read_only == "off"
+        assert timeout_after == timeout_before
