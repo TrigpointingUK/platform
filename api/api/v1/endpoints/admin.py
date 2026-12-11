@@ -120,7 +120,7 @@ def refresh_user_stats_view(
     openapi_extra=openapi_lifecycle("beta", note="Get cache statistics"),
 )
 def get_cache_stats(
-    admin_user: User = Depends(require_admin), db: Session = Depends(get_db)
+    admin_user: User = Depends(ADMIN_SCOPE_DEPENDENCY), db: Session = Depends(get_db)
 ):
     """
     Get statistics about the Redis cache for this application and environment.
@@ -248,7 +248,7 @@ def flush_cache(
     openapi_extra=openapi_lifecycle("beta"),
 )
 def clear_export_cache(
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(ADMIN_SCOPE_DEPENDENCY),
 ):
     """
     Clear the trigs export cache (admin only).
