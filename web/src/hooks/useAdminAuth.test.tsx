@@ -58,6 +58,34 @@ describe("useAdminAuth", () => {
     expect(result.current.hasAdminScope).toBe(true);
   });
 
+  it("ignores api:admin in the permissions claim and requests the step-up", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const token = makeJwt({
+      scope: "openid profile email api:write api:read-pii",
+      permissions: ["api:admin", "api:read-pii", "api:write"],
+    });
+    const loginWithRedirect = vi.fn().mockResolvedValue(undefined);
+
+    vi.mocked(useAuth0).mockReturnValue({
+      user: { "https://trigpointing.uk/roles": ["api-admin"] },
+      isAuthenticated: true,
+      isLoading: false,
+      getAccessTokenSilently: vi.fn().mockResolvedValue(token),
+      loginWithRedirect,
+    } as unknown as ReturnType<typeof useAuth0>);
+
+    const { result } = renderHook(() => useAdminAuth());
+
+    await waitFor(() => expect(result.current.hasAdminScope).toBe(false));
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(loginWithRedirect).toHaveBeenCalledTimes(1);
+    expect(
+      loginWithRedirect.mock.calls[0][0].authorizationParams.scope,
+    ).toContain("api:admin");
+  });
+
   it("does not get stuck in StrictMode when the first effect run is cancelled", async () => {
     const token = makeJwt({
       scope: "openid profile email api:write api:read-pii api:admin",

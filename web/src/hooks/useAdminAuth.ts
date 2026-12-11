@@ -125,12 +125,10 @@ export function useAdminAuth(): UseAdminAuthResult {
         // Decode the token to check scopes
         const payload = decodeJwtPayload(currentToken);
         const scopes = typeof payload.scope === "string" ? payload.scope.split(" ") : [];
-        const permissions = Array.isArray(payload.permissions)
-          ? payload.permissions.filter((permission): permission is string => typeof permission === "string")
-          : [];
-        
-        // Check if we have api:admin in either scope or permissions
-        const hasScope = scopes.includes("api:admin") || permissions.includes("api:admin");
+
+        // Only the scope claim counts. The RBAC permissions claim lists
+        // api:admin for every admin token, step-up or not, and the API ignores it.
+        const hasScope = scopes.includes("api:admin");
         
         if (hasScope) {
           setHasAdminScope(true);

@@ -522,10 +522,23 @@ auth0_validator = Auth0TokenValidator()
 
 
 def extract_scopes(token_payload: Dict[str, Any]) -> set[str]:
-    """Extract scopes from Auth0 token payload supporting 'scope' string or 'permissions' list."""
+    """Return the scopes granted to this token, from the ``scope`` claim only.
+
+    The RBAC ``permissions`` claim is deliberately ignored. Auth0 lists every
+    permission the user's roles hold there, whatever scopes the client asked
+    for and the user consented to. So an admin's ordinary SPA token, or a token
+    issued to a third-party app, carries ``api:admin`` in ``permissions``
+    without the admin step-up. With RBAC enforced on the API, Auth0 already
+    limits ``scope`` to the requested scopes the user's roles allow, so
+    ``scope`` alone is the grant to trust.
+    """
     scopes: set[str] = set()
     if not token_payload:
         return scopes
+    scope_claim = token_payload.get("scope")
+    if isinstance(scope_claim, str):
+        scopes.update(s for s in scope_claim.split() if s)
+    return scopes
     if "scope" in token_payload and isinstance(token_payload["scope"], str):
         scopes.update(s for s in token_payload["scope"].split() if s)
     if "permissions" in token_payload and isinstance(

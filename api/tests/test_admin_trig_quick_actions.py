@@ -166,7 +166,7 @@ class TestMoveTrigToLogLocation:
             mock.return_value = {
                 "token_type": "auth0",
                 "auth0_user_id": admin_user.auth0_user_id,
-                "permissions": ["api:admin"],
+                "scope": "api:admin",
             }
 
             response = client.post(
@@ -192,6 +192,36 @@ class TestMoveTrigToLogLocation:
             # Check needs_attention was NOT changed
             assert data["needs_attention"] == 0
 
+    def test_move_trig_rejects_admin_permission_without_scope(
+        self,
+        client: TestClient,
+        db: Session,
+        test_trig,
+        test_log_with_location,
+        admin_user,
+    ):
+        """An admin's ordinary token (or one issued to a third-party app) has
+        api:admin in the RBAC permissions claim but not in scope. It must not
+        pass the admin gate without the step-up."""
+        with patch("api.api.deps.auth0_validator.validate_auth0_token") as mock:
+            mock.return_value = {
+                "token_type": "auth0",
+                "auth0_user_id": admin_user.auth0_user_id,
+                "scope": "openid profile offline_access api:write",
+                "permissions": ["api:admin", "api:read-pii", "api:write"],
+            }
+
+            response = client.post(
+                f"/v1/admin/trigs/{test_trig.id}/move-to-log/{test_log_with_location.id}",
+                headers={"Authorization": "Bearer mock_token"},
+            )
+
+            assert response.status_code == 403
+            assert "api:admin" in response.json()["detail"]
+
+        db.refresh(test_trig)
+        assert test_trig.condition != "M"
+
     def test_move_trig_to_log_location_not_found_trig(
         self, client: TestClient, db: Session, admin_user
     ):
@@ -200,7 +230,7 @@ class TestMoveTrigToLogLocation:
             mock.return_value = {
                 "token_type": "auth0",
                 "auth0_user_id": admin_user.auth0_user_id,
-                "permissions": ["api:admin"],
+                "scope": "api:admin",
             }
 
             response = client.post(
@@ -219,7 +249,7 @@ class TestMoveTrigToLogLocation:
             mock.return_value = {
                 "token_type": "auth0",
                 "auth0_user_id": admin_user.auth0_user_id,
-                "permissions": ["api:admin"],
+                "scope": "api:admin",
             }
 
             response = client.post(
@@ -283,7 +313,7 @@ class TestMoveTrigToLogLocation:
             mock.return_value = {
                 "token_type": "auth0",
                 "auth0_user_id": admin_user.auth0_user_id,
-                "permissions": ["api:admin"],
+                "scope": "api:admin",
             }
 
             # Try to move test_trig using other_log (which belongs to other_trig)
@@ -308,7 +338,7 @@ class TestMoveTrigToLogLocation:
             mock.return_value = {
                 "token_type": "auth0",
                 "auth0_user_id": admin_user.auth0_user_id,
-                "permissions": ["api:admin"],
+                "scope": "api:admin",
             }
 
             response = client.post(
@@ -341,7 +371,7 @@ class TestSetTrigConditionFromLog:
             mock.return_value = {
                 "token_type": "auth0",
                 "auth0_user_id": admin_user.auth0_user_id,
-                "permissions": ["api:admin"],
+                "scope": "api:admin",
             }
 
             # Trig starts with 'G', log has 'D'
@@ -375,7 +405,7 @@ class TestSetTrigConditionFromLog:
             mock.return_value = {
                 "token_type": "auth0",
                 "auth0_user_id": admin_user.auth0_user_id,
-                "permissions": ["api:admin"],
+                "scope": "api:admin",
             }
 
             response = client.post(
@@ -394,7 +424,7 @@ class TestSetTrigConditionFromLog:
             mock.return_value = {
                 "token_type": "auth0",
                 "auth0_user_id": admin_user.auth0_user_id,
-                "permissions": ["api:admin"],
+                "scope": "api:admin",
             }
 
             response = client.post(
@@ -455,7 +485,7 @@ class TestSetTrigConditionFromLog:
             mock.return_value = {
                 "token_type": "auth0",
                 "auth0_user_id": admin_user.auth0_user_id,
-                "permissions": ["api:admin"],
+                "scope": "api:admin",
             }
 
             # Try to set test_trig condition using other_log
@@ -480,7 +510,7 @@ class TestSetTrigConditionFromLog:
             mock.return_value = {
                 "token_type": "auth0",
                 "auth0_user_id": admin_user.auth0_user_id,
-                "permissions": ["api:admin"],
+                "scope": "api:admin",
             }
 
             response = client.post(

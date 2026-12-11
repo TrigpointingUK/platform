@@ -33,20 +33,19 @@ class TestExtractScopes:
         assert "api:admin" in scopes
         assert "openid" in scopes
 
-    def test_extracts_from_permissions_list(self):
-        scopes = extract_scopes({"permissions": ["api:admin", "api:write"]})
-        assert "api:admin" in scopes
-        assert "api:write" in scopes
+    def test_ignores_permissions_list(self):
+        # The RBAC permissions claim lists every permission the user's roles
+        # hold, whatever the client requested, so it must not grant scopes.
+        assert extract_scopes({"permissions": ["api:admin", "api:write"]}) == set()
 
-    def test_combines_scope_and_permissions(self):
+    def test_permissions_do_not_add_to_scope(self):
         scopes = extract_scopes(
             {
-                "scope": "openid",
+                "scope": "openid api:write",
                 "permissions": ["api:admin"],
             }
         )
-        assert "openid" in scopes
-        assert "api:admin" in scopes
+        assert scopes == {"openid", "api:write"}
 
     def test_returns_empty_for_empty_payload(self):
         assert extract_scopes({}) == set()
