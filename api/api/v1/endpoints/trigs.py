@@ -1137,6 +1137,8 @@ async def get_trig_map(
     style: str = Query(
         "stretched53_default",
         description="Style name (base filename without extension) from res/ directory",
+        pattern=r"^[A-Za-z0-9_-]+$",
+        max_length=64,
     ),
     dot_colour: str = Query("#0000ff", description="Hex #RRGGBB for the trig dot"),
     dot_diameter: int = Query(
@@ -1195,15 +1197,9 @@ async def get_trig_map(
     map_path = os.path.join(res_dir, f"{style}.png")
     calib_path = os.path.join(res_dir, f"{style}.json")
 
-    # Validate files exist
-    if not os.path.isfile(map_path):
-        raise HTTPException(
-            status_code=404, detail=f"Map style '{style}' not found (missing PNG)"
-        )
-    if not os.path.isfile(calib_path):
-        raise HTTPException(
-            status_code=404, detail=f"Map style '{style}' not found (missing JSON)"
-        )
+    # Validate files exist (style is pattern-checked, so it cannot leave res/)
+    if not (os.path.isfile(map_path) and os.path.isfile(calib_path)):
+        raise HTTPException(status_code=404, detail="Map style not found")
 
     # Load image and calibration
     base = Image.open(map_path).convert("RGBA")
