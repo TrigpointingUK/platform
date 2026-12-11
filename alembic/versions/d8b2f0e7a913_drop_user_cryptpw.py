@@ -36,6 +36,32 @@ logger = logging.getLogger("alembic.runtime.migration")
 
 def upgrade() -> None:
     conn = op.get_bind()
+
+    # A view that was built on `select * from "user"` (dbt's stg_users was)
+    # depends on every column, so the DROP would fail. Name such views and stop:
+    # they belong to the dbt user, so rebuild them with dbt (stg_users now
+    # selects explicit columns) instead of dropping them here.
+    dependents = conn.execute(sa.text("""
+            SELECT DISTINCT n.nspname || '.' || c.relname AS view_name
+            FROM pg_depend d
+            JOIN pg_rewrite r ON r.oid = d.objid
+            JOIN pg_class c ON c.oid = r.ev_class
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            JOIN pg_attribute a
+              ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+            WHERE d.refobjid = '"user"'::regclass
+              AND a.attname = 'cryptpw'
+              AND c.oid <> d.refobjid
+            ORDER BY 1
+            """)).fetchall()
+    if dependents:
+        names = ", ".join(row.view_name for row in dependents)
+        raise RuntimeError(
+            f"Views still depend on user.cryptpw: {names}. Rebuild them with "
+            "dbt first (e.g. `dbt run --select stg_users --target <env>`), "
+            "then rerun the migration."
+        )
+
     with_hash = conn.execute(
         sa.text("""SELECT count(*) FROM "user" WHERE coalesce(cryptpw, '') <> ''""")
     ).scalar()
