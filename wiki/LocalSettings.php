@@ -256,6 +256,14 @@ $wgSitemapApiConfig['enabled'] = true;
 # Usage on the main page content: <trigvideo /> or <trigvideo src=".../master.m3u8" poster="...jpg" />
 $wgTrigHomeVideoHlsUrl = getenv('MW_HOME_HLS_URL') ?: 'https://trigpointinguk-videos.s3.eu-west-1.amazonaws.com/hls/hotine/v1/master.m3u8';
 $wgTrigHomeVideoPosterUrl = getenv('MW_HOME_HLS_POSTER_URL') ?: '';
+# Hosts that a <trigvideo> src or poster may point at, so page editors can't make
+# every main-page visitor fetch media from a server of their choosing. The hosts
+# of the configured video, poster and wiki are always allowed; add others with
+# MW_HOME_VIDEO_HOSTS (comma-separated host names).
+$wgTrigHomeVideoAllowedHosts = array_values( array_filter( array_map(
+    static fn ( $host ) => strtolower( trim( $host ) ),
+    explode( ',', getenv('MW_HOME_VIDEO_HOSTS') ?: '' )
+) ) );
 
 $wgHooks['ParserFirstCallInit'][] = static function ( $parser ) {
     $parser->setHook( 'trigvideo', 'wfTrigpointingRenderHomeVideoTag' );
@@ -296,6 +304,9 @@ function wfTrigpointingRenderHomeVideoTag( $input, array $args, $parser, $frame 
     $hlsUrlValue = $wgTrigHomeVideoHlsUrl;
     if ( isset( $args['src'] ) && trim( $args['src'] ) !== '' ) {
         $hlsUrlValue = trim( $args['src'] );
+        if ( !wfTrigpointingHomeVideoUrlAllowed( $hlsUrlValue ) ) {
+            return '';
+        }
     }
 
     if ( $hlsUrlValue === '' ) {
@@ -305,6 +316,9 @@ function wfTrigpointingRenderHomeVideoTag( $input, array $args, $parser, $frame 
     $posterUrlValue = $wgTrigHomeVideoPosterUrl;
     if ( isset( $args['poster'] ) && trim( $args['poster'] ) !== '' ) {
         $posterUrlValue = trim( $args['poster'] );
+        if ( !wfTrigpointingHomeVideoUrlAllowed( $posterUrlValue ) ) {
+            $posterUrlValue = '';
+        }
     }
 
     $hlsUrl = htmlspecialchars( $hlsUrlValue, ENT_QUOTES );
@@ -314,4 +328,27 @@ function wfTrigpointingRenderHomeVideoTag( $input, array $args, $parser, $frame 
     }
 
     return '<div class="trig-home-video" data-hls-src="' . $hlsUrl . '"' . $posterAttr . '></div>';
+}
+
+# True if $url is an https URL, without credentials, on an allowed host (see
+# $wgTrigHomeVideoAllowedHosts). Used for the src and poster a page supplies.
+function wfTrigpointingHomeVideoUrlAllowed( string $url ): bool {
+    global $wgTrigHomeVideoAllowedHosts, $wgTrigHomeVideoHlsUrl, $wgTrigHomeVideoPosterUrl, $wgServer;
+
+    $parts = parse_url( $url );
+    if ( !is_array( $parts ) || strtolower( $parts['scheme'] ?? '' ) !== 'https'
+        || !isset( $parts['host'] ) || isset( $parts['user'] ) || isset( $parts['pass'] )
+        || preg_match( '/[\\\\\s]/', $url ) ) {
+        return false;
+    }
+
+    $allowed = $wgTrigHomeVideoAllowedHosts;
+    foreach ( [ $wgTrigHomeVideoHlsUrl, $wgTrigHomeVideoPosterUrl, $wgServer ] as $configured ) {
+        $host = parse_url( $configured, PHP_URL_HOST );
+        if ( is_string( $host ) && $host !== '' ) {
+            $allowed[] = strtolower( $host );
+        }
+    }
+
+    return in_array( strtolower( $parts['host'] ), $allowed, true );
 }
