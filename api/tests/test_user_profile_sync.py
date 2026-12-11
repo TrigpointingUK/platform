@@ -100,6 +100,8 @@ def test_update_email_syncs_to_auth0(
     import uuid
 
     new_email = f"newemail_{uuid.uuid4().hex[:8]}@example.com"
+    test_user_with_auth0.email_valid = "Y"
+    db.commit()
 
     with patch("api.services.auth0_service.auth0_service") as mock_service:
         mock_service.update_user_email.return_value = True
@@ -120,6 +122,9 @@ def test_update_email_syncs_to_auth0(
             user_id=test_user_with_auth0.auth0_user_id,
             email=new_email,
         )
+        # Auth0 only sent the verification email; ownership is not yet proven
+        db.refresh(test_user_with_auth0)
+        assert test_user_with_auth0.email_valid == "N"
 
 
 def test_update_name_duplicate_validation(
@@ -185,6 +190,29 @@ def test_update_email_duplicate_validation(
 
     assert response.status_code == 409
     assert "email" in response.json()["detail"].lower()
+
+
+def test_update_email_duplicate_differs_only_in_case(
+    db: Session, test_user_with_auth0, mock_auth0_token
+):
+    """Another member's address in different letter case is still taken."""
+    import uuid
+
+    unique_suffix = uuid.uuid4().hex[:8]
+    create_user(
+        db=db,
+        username=f"caseuser_{unique_suffix}",
+        email=f"case_{unique_suffix}@example.com",
+        auth0_user_id=f"auth0|case_{unique_suffix}",
+    )
+
+    response = client.patch(
+        "/v1/users/me",
+        json={"email": f"Case_{unique_suffix}@Example.COM"},
+        headers={"Authorization": "Bearer mock_token"},
+    )
+
+    assert response.status_code == 409
 
 
 def test_auth0_sync_failure_doesnt_fail_update(

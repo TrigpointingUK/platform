@@ -816,8 +816,9 @@ class Auth0Service:
         Steps:
             - Ensure the email is not already present in Auth0 (connection filtered)
             - Generate a temporary 20 character alphanumeric password
-            - Create the Auth0 user with email_verified=false
-            - Trigger a verification email via Management API
+            - Create the Auth0 user with email_verified=true: an admin has
+              confirmed the address with the member, so no verification email
+              is sent. The member sets a password through the reset flow.
 
         Args:
             username: Legacy username (will be used for name and nickname fields)
@@ -858,7 +859,7 @@ class Auth0Service:
             "name": username,
             "email": email,
             "password": password,
-            "email_verified": False,
+            "email_verified": True,
             "verify_email": False,
             "app_metadata": {
                 "database_user_id": legacy_user_id,
@@ -926,22 +927,6 @@ class Auth0Service:
                 }
             )
         )
-
-        # Trigger verification email; warn if it fails but do not abort the migration
-        if auth0_user_id:
-            verification_success = self.send_verification_email(auth0_user_id)
-            if not verification_success:
-                logger.warning(
-                    json.dumps(
-                        {
-                            "event": "auth0_admin_migration_verification_email_failed",
-                            "username": username,
-                            "email": email,
-                            "auth0_user_id": auth0_user_id,
-                            "timestamp": datetime.now(timezone.utc).isoformat() + "Z",
-                        }
-                    )
-                )
 
         return response
 

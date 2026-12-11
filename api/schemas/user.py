@@ -283,6 +283,9 @@ class UserCreate(BaseModel):
     auth0_user_id: str = Field(
         ..., min_length=1, max_length=50, description="Auth0 user ID"
     )
+    email_verified: bool = Field(
+        False, description="Auth0 email_verified flag at registration"
+    )
 
 
 class UserCreateResponse(BaseModel):

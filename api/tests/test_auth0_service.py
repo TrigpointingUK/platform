@@ -438,3 +438,27 @@ class TestAuth0Service:
 
         service = Auth0Service()
         assert service.get_client_names() == {}
+
+
+@patch("api.services.auth0_service.Auth0Service.find_user_by_email", return_value=None)
+@patch("api.services.auth0_service.Auth0Service._make_auth0_request")
+@patch("api.services.auth0_service.settings")
+def test_admin_migration_creates_verified_user_without_verification_email(
+    mock_settings, mock_request, _mock_find
+):
+    """An admin has confirmed the address, so Auth0 should treat it as verified."""
+    mock_settings.AUTH0_TENANT_DOMAIN = "test-domain.auth0.com"
+    mock_settings.AUTH0_SECRET_NAME = "test-secret"
+    mock_settings.AUTH0_CONNECTION = "Username-Password-Authentication"
+    mock_request.return_value = {"user_id": "auth0|new123"}
+
+    service = Auth0Service()
+    service.create_user_for_admin_migration(
+        username="member", email="member@example.com", legacy_user_id=42
+    )
+
+    assert mock_request.call_count == 1
+    method, endpoint, body = mock_request.call_args.args
+    assert (method, endpoint) == ("POST", "users")
+    assert body["email_verified"] is True
+    assert body["verify_email"] is False

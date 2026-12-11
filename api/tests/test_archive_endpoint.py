@@ -11,7 +11,7 @@ from api.models.user import TLog, User, UserArchive
 from api.services import email_service as email_service_module
 
 
-def _create_user_with_log(db):
+def _create_user_with_log(db, email_valid="Y"):
     """Helper: create a user with one published log."""
 
     user = User(
@@ -19,7 +19,7 @@ def _create_user_with_log(db):
         firstname="Archive",
         surname="Test",
         email="archivetest@example.com",
-        email_valid="Y",
+        email_valid=email_valid,
         public_ind="Y",
         archive_frequency="N",
         archive_format="R",
@@ -142,6 +142,63 @@ class TestSendArchiveNow:
             headers={"Authorization": f"Bearer auth0_user_{user.id}"},
         )
         assert resp3.status_code == 202
+
+    @patch("api.services.email_service.email_service.send_archive_email")
+    def test_unverified_email_refused(self, mock_send, client, db):
+        """Auth0 has not verified the address (lookup returns nothing)."""
+        user = _create_user_with_log(db, email_valid="N")
+
+        response = client.post(
+            "/v1/users/me/archive",
+            headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+        )
+
+        assert response.status_code == 403
+        assert "verif" in response.json()["detail"].lower()
+        assert not mock_send.called
+
+    @patch("api.services.email_service.email_service.send_archive_email")
+    def test_unverified_email_confirmed_by_auth0(
+        self, mock_send, client, db, monkeypatch
+    ):
+        """Auth0 reports the same address as verified, so TUK records it and sends."""
+        mock_send.return_value = True
+        user = _create_user_with_log(db, email_valid="N")
+        monkeypatch.setattr(
+            "api.services.auth0_service.auth0_service.find_user_by_auth0_id",
+            lambda _id: {"email": "ArchiveTest@example.com", "email_verified": True},
+        )
+
+        response = client.post(
+            "/v1/users/me/archive",
+            headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+        )
+
+        assert response.status_code == 202
+        assert mock_send.called
+        db.refresh(user)
+        assert user.email_valid == "Y"
+
+    @patch("api.services.email_service.email_service.send_archive_email")
+    def test_auth0_verified_a_different_address(
+        self, mock_send, client, db, monkeypatch
+    ):
+        """A verified old address in Auth0 does not vouch for the new TUK one."""
+        user = _create_user_with_log(db, email_valid="N")
+        monkeypatch.setattr(
+            "api.services.auth0_service.auth0_service.find_user_by_auth0_id",
+            lambda _id: {"email": "old@example.com", "email_verified": True},
+        )
+
+        response = client.post(
+            "/v1/users/me/archive",
+            headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+        )
+
+        assert response.status_code == 403
+        assert not mock_send.called
+        db.refresh(user)
+        assert user.email_valid == "N"
 
     def test_no_email_address(self, client, db):
 

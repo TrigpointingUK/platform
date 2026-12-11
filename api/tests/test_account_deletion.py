@@ -313,3 +313,29 @@ def test_me_deletion_email_backup(
         headers={"Authorization": f"Bearer auth0_user_{user.id}"},
     )
     assert r.status_code == 200
+
+
+@patch("api.services.archive_service.generate_archive_zip", return_value=b"ZIP")
+@patch(
+    "api.services.email_service.email_service.send_deletion_backup_email",
+    return_value=True,
+)
+def test_me_deletion_email_backup_refuses_unverified_email(
+    mock_send,
+    _mock_zip,
+    client: TestClient,
+    db: Session,
+    make_user,
+    test_trig,
+):
+    user = _make_mapped_user(db, make_user)
+    user.email_valid = "N"  # type: ignore[assignment]
+    db.commit()
+    _add_log(db, user, test_trig)
+
+    r = client.post(
+        "/v1/users/me/account-deletion/email-backup",
+        headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+    )
+    assert r.status_code == 403
+    assert not mock_send.called

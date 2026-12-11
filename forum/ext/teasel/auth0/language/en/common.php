@@ -20,4 +20,5 @@ if (empty($lang) || !is_array($lang))
 // OAuth service names
 $lang = array_merge($lang, [
     'AUTH_PROVIDER_OAUTH_SERVICE_AUTH0' => 'Login with Auth0',
+    'AUTH0_EMAIL_NOT_VERIFIED' => 'Please verify your email address before signing in to the forum. Check your inbox for the verification email from TrigpointingUK, then try again.',
 ]);

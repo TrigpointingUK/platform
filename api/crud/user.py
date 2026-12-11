@@ -293,7 +293,13 @@ def get_user_by_auth0_id(db: Session, auth0_user_id: str) -> Optional[User]:
     return db.query(User).filter(User.auth0_user_id == auth0_user_id).first()
 
 
-def create_user(db: Session, username: str, email: str, auth0_user_id: str) -> User:
+def create_user(
+    db: Session,
+    username: str,
+    email: str,
+    auth0_user_id: str,
+    email_verified: bool = False,
+) -> User:
     """
     Create a new user in the database (called from Auth0 webhook).
 
@@ -305,6 +311,8 @@ def create_user(db: Session, username: str, email: str, auth0_user_id: str) -> U
         username: Username/nickname from Auth0
         email: Email address from Auth0
         auth0_user_id: Auth0 user ID
+        email_verified: Auth0's email_verified flag at registration. Database
+            sign-ups are unverified until the member follows Auth0's link.
 
     Returns:
         Created User object
@@ -316,7 +324,7 @@ def create_user(db: Session, username: str, email: str, auth0_user_id: str) -> U
     if get_user_by_name(db, username):
         raise ValueError(f"Username '{username}' already exists")
 
-    if get_user_by_email(db, email):
+    if get_users_by_email(db, email):
         raise ValueError(f"Email '{email}' already exists")
 
     if get_user_by_auth0_id(db, auth0_user_id):
@@ -334,7 +342,7 @@ def create_user(db: Session, username: str, email: str, auth0_user_id: str) -> U
         auth0_user_id=auth0_user_id,
         firstname="",  # Database-only field, user sets later
         surname="",  # Database-only field, user sets later
-        email_valid="Y",  # Auth0 has verified the email
+        email_valid="Y" if email_verified else "N",
         email_ind="N",  # Default: don't send emails
         public_ind="N",  # Default: profile not public
         homepage="",
@@ -401,45 +409,6 @@ def get_user_auth0_id(db: Session, user_id: int) -> Optional[str]:
     if not user:
         return None
     return user.auth0_user_id  # type: ignore
-
-
-def update_user_email(db: Session, user_id: int, email: str) -> bool:
-    """
-    Update user's email address in the database and set email_valid to 'Y'.
-
-    Args:
-        db: Database session
-        user_id: Database user ID
-        email: New email address
-
-    Returns:
-        True if successful, False otherwise
-    """
-    user = get_user_by_id(db, user_id=user_id)
-    if not user:
-        return False
-
-    try:
-        user.email = email  # type: ignore
-        user.email_valid = "Y"  # type: ignore
-        db.commit()
-        db.refresh(user)
-        logger.info(
-            "User email updated in database",
-            extra={
-                "user_id": user_id,
-                "email": email,
-                "email_valid": "Y",
-            },
-        )
-        return True
-    except Exception as e:
-        db.rollback()
-        logger.error(
-            "Failed to update user email",
-            extra={"user_id": user_id, "email": email, "error": str(e)},
-        )
-        return False
 
 
 def get_users_for_migration(db: Session, limit: int) -> List[Dict[str, Any]]:

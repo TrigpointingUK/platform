@@ -188,7 +188,8 @@ def test_migrate_user_email_conflict_in_database(
 
     response = client.post(
         "/v1/admin/legacy-migration/migrate",
-        json={"user_id": target_user.id, "email": other_user.email},
+        # Differs only in case from the other member's address
+        json={"user_id": target_user.id, "email": other_user.email.upper()},
         headers=_admin_headers(admin_user),
     )
 

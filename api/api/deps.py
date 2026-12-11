@@ -16,6 +16,7 @@ from api.core.security import auth0_validator, extract_scopes
 from api.crud.user import get_user_by_auth0_id
 from api.db.database import get_db
 from api.models.user import User
+from api.services.email_verification import sync_email_verified_from_token
 
 security = HTTPBearer(auto_error=False)
 
@@ -70,6 +71,7 @@ def get_current_user(
                 extra={"auth0_user_id": auth0_user_id},
             )
             raise credentials_exception
+        sync_email_verified_from_token(db, user, token_payload)
         setattr(user, "_token_payload", token_payload)
         return user
 

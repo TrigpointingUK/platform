@@ -55,6 +55,7 @@ exports.onExecutePostUserRegistration = async (event, api) => {
     const payload = {
       username: nickname,  // Maps to user.name (nickname/display name)
       email: event.user.email,
+      email_verified: event.user.email_verified === true,
       auth0_user_id: event.user.user_id
     };
     

@@ -439,8 +439,11 @@ def migrate_user_to_auth0(
 
     email = request.email.strip()
 
-    existing = user_crud.get_user_by_email(db, email)
-    if existing and int(existing.id) != int(user.id):
+    existing = next(
+        (u for u in user_crud.get_users_by_email(db, email) if int(u.id) != user_id),
+        None,
+    )
+    if existing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"The email address {email} is already in use by another user.",
@@ -655,8 +658,15 @@ def reissue_legacy_user_email(
             detail="New email must differ from the current address.",
         )
 
-    existing = user_crud.get_user_by_email(db, new_email)
-    if existing and int(existing.id) != user_id:
+    existing = next(
+        (
+            u
+            for u in user_crud.get_users_by_email(db, new_email)
+            if int(u.id) != user_id
+        ),
+        None,
+    )
+    if existing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"The email address {new_email} is already in use by another user.",

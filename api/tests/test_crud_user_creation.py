@@ -35,7 +35,7 @@ def test_create_user_success(db: Session):
     assert user.auth0_user_id == auth0_user_id
     assert user.firstname == ""
     assert user.surname == ""
-    assert user.email_valid == "Y"
+    assert user.email_valid == "N"  # unverified until Auth0 says otherwise
     assert user.public_ind == "N"
     assert user.crt_date is not None
     assert user.crt_time is not None
@@ -128,12 +128,49 @@ def test_create_user_default_values(db: Session):
         auth0_user_id=f"auth0|default_{unique_suffix}",
     )
 
-    assert user.email_valid == "Y"  # Auth0 verified
+    assert user.email_valid == "N"  # Not verified unless Auth0 says so
     assert user.email_ind == "N"  # Don't send emails by default
     assert user.public_ind == "N"  # Profile not public by default
     assert user.distance_ind == "K"  # Kilometres by default
     assert user.homepage == ""
     assert user.about == ""
+
+
+def test_create_user_verified_email_is_valid(db: Session):
+    """A sign-up Auth0 has already verified (e.g. Google) starts as valid."""
+    import uuid
+
+    unique_suffix = uuid.uuid4().hex[:8]
+    user = create_user(
+        db=db,
+        username=f"verified_{unique_suffix}",
+        email=f"verified_{unique_suffix}@example.com",
+        auth0_user_id=f"google-oauth2|{unique_suffix}",
+        email_verified=True,
+    )
+
+    assert user.email_valid == "Y"
+
+
+def test_create_user_duplicate_email_differs_only_in_case(db: Session):
+    """An email that matches an existing member apart from case is a duplicate."""
+    import uuid
+
+    unique_suffix = uuid.uuid4().hex[:8]
+    create_user(
+        db=db,
+        username=f"lower_{unique_suffix}",
+        email=f"victim_{unique_suffix}@example.com",
+        auth0_user_id=f"auth0|lower_{unique_suffix}",
+    )
+
+    with pytest.raises(ValueError, match="Email .* already exists"):
+        create_user(
+            db=db,
+            username=f"upper_{unique_suffix}",
+            email=f"Victim_{unique_suffix}@EXAMPLE.com",
+            auth0_user_id=f"auth0|upper_{unique_suffix}",
+        )
 
 
 def test_create_user_can_be_retrieved(db: Session):

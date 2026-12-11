@@ -21,6 +21,9 @@ class provider extends base
     /** @var request_interface */
     protected $request;
 
+    /** @var string Why the last ensure_oauth_mapping() call failed, if it did */
+    protected $mapping_failure = '';
+
     /**
      * Constructor
      *
@@ -81,7 +84,12 @@ class provider extends base
         // Proactively create/link before phpBB presents link/register
         $success = $this->ensure_oauth_mapping();
         $this->flog('[auth0] provider.perform_auth_login() ensure_oauth_mapping result=' . ($success ? 'true' : 'false'));
-        
+
+        if (!$success && $this->mapping_failure === 'email_not_verified') {
+            // phpBB's oauth login() catches this and shows the message on the login page
+            throw new \phpbb\auth\provider\oauth\service\exception('AUTH0_EMAIL_NOT_VERIFIED');
+        }
+
         // If mapping was created/exists, try to complete the login immediately
         if ($success && isset($GLOBALS['phpbb_container'])) {
             $this->complete_login_if_mapped();
@@ -224,6 +232,7 @@ class provider extends base
     protected function ensure_oauth_mapping()
     {
         $this->flog('[auth0] provider.ensure_oauth_mapping() start');
+        $this->mapping_failure = '';
         // Access services lazily to avoid hard dependency in constructor
         if (!isset($GLOBALS['phpbb_container'])) {
             $this->flog('[auth0] provider.ensure_oauth_mapping() no container');
@@ -255,6 +264,15 @@ class provider extends base
         if ($row && (int)$row['user_id'] > 0) {
             $this->flog('[auth0] provider.ensure_oauth_mapping() mapping exists user_id=' . (int)$row['user_id']);
             return true; // Mapping exists - success!
+        }
+
+        // Linking by email, or creating an account that holds this email, is only
+        // safe once Auth0 says the person owns the address. Anyone can sign up to
+        // Auth0 with someone else's email and log in before verifying it.
+        if (!self::claims_email_verified($claims)) {
+            $this->flog('[auth0] provider.ensure_oauth_mapping() email not verified; refusing to link or create sub=' . $external);
+            $this->mapping_failure = 'email_not_verified';
+            return false;
         }
 
         $email = isset($claims['email']) ? (string)$claims['email'] : '';
@@ -383,13 +401,27 @@ class provider extends base
     }
 
     /**
-     * Allow auto-linking accounts by email
+     * True only when the identity provider asserts the email is verified.
+     *
+     * Auth0 /userinfo returns email_verified as a JSON boolean; a missing claim
+     * or any other value counts as unverified.
+     *
+     * @param array $claims
+     * @return bool
+     */
+    public static function claims_email_verified(array $claims)
+    {
+        return isset($claims['email_verified']) && $claims['email_verified'] === true;
+    }
+
+    /**
+     * Whether the Auth0 email may be trusted for linking accounts
      */
     public function is_email_verified()
     {
-        // Auth0 verifies emails, so we trust them
-        $this->flog('[auth0] provider.is_email_verified() called - returning true');
-        return true;
+        $verified = self::claims_email_verified($this->get_user_identity());
+        $this->flog('[auth0] provider.is_email_verified() returning ' . ($verified ? 'true' : 'false'));
+        return $verified;
     }
 
     /**
