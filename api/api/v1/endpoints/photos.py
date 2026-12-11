@@ -20,7 +20,12 @@ from fastapi import (
 from PIL import Image
 from sqlalchemy.orm import Session
 
-from api.api.deps import get_current_user, get_current_user_optional, get_db
+from api.api.deps import (
+    get_current_user,
+    get_current_user_optional,
+    get_db,
+    require_admin,
+)
 from api.api.lifecycle import openapi_lifecycle
 from api.core.config import settings
 from api.core.metrics import get_metrics_collector
@@ -652,11 +657,14 @@ def delete_photo(
 @router.get(
     "/{photo_id}/evaluate",
     response_model=TPhotoEvaluationResponse,
+    dependencies=[Depends(require_admin())],
     openapi_extra=openapi_lifecycle("alpha"),
 )
 def evaluate_photo(photo_id: int, db: Session = Depends(get_db)):
     """
     Evaluate a photo by downloading it and running AWS Rekognition analysis.
+
+    Requires the api:admin scope, as each call incurs Rekognition charges.
 
     Checks:
     - Photo and icon accessibility
