@@ -83,11 +83,9 @@ resource "aws_ecs_task_definition" "phpbb" {
         {
           name      = "AUTH0_GROUPS_CLAIM"
           valueFrom = "${var.phpbb_secrets_arn}:AUTH0_GROUPS_CLAIM::"
-        },
-        {
-          name      = "AUTH0_GROUP_MAP_JSON"
-          valueFrom = "${var.phpbb_secrets_arn}:AUTH0_GROUP_MAP_JSON::"
         }
+        # The Auth0 role to forum group map is in the extension
+        # (forum/ext/teasel/auth0/service/group_sync.php), not configuration
       ]
       mountPoints = [
         {

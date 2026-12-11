@@ -118,12 +118,18 @@ class Settings(BaseSettings):
     PHOTOS_S3_BUCKET: str = "trigpointinguk-photos"
     MAX_IMAGE_SIZE: int = 20 * 1024 * 1024  # 20MB
     MAX_IMAGE_DIMENSION: int = 4000
+    # Reject photo uploads whose header declares more pixels than this, before
+    # decoding. Allows 50MP phone cameras (e.g. 8160x6144) with headroom.
+    MAX_IMAGE_PIXELS: int = 64_000_000
     THUMBNAIL_SIZE: int = 120
 
     # Avatar upload configuration
     AVATARS_S3_BUCKET: str = "trigpointinguk-avatars"
     AVATAR_MAX_SIZE: int = 2 * 1024 * 1024  # 2MB
     AVATAR_DIMENSION: int = 200  # Output as 200x200 square
+    # Reject images whose header declares more pixels than this, before decoding.
+    # Bounds per-request memory (a 2MB PNG can otherwise decode to ~179M pixels).
+    AVATAR_MAX_PIXELS: int = 40_000_000
 
     # Open Graph image configuration
     OPENGRAPH_S3_BUCKET: str = "trigpointinguk-opengraph"

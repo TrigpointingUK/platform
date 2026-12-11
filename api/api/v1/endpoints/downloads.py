@@ -29,30 +29,10 @@ from api.services.export_formats import (
     trigs_to_kml,
     trigs_to_kmz,
 )
+from api.utils.ip_address import get_client_ip
 
 router = APIRouter()
 logger = get_logger(__name__)
-
-
-def _get_client_ip(request: Request) -> str:
-    """
-    Extract client IP address from request, considering proxy headers.
-
-    Cloudflare and ALB set X-Forwarded-For headers.
-    """
-    # Check X-Forwarded-For header (set by Cloudflare/ALB)
-    forwarded_for = request.headers.get("X-Forwarded-For")
-    if forwarded_for:
-        # First IP in the list is the original client
-        return forwarded_for.split(",")[0].strip()
-
-    # Check CF-Connecting-IP (Cloudflare specific)
-    cf_ip = request.headers.get("CF-Connecting-IP")
-    if cf_ip:
-        return cf_ip
-
-    # Fallback to direct connection IP
-    return request.client.host if request.client else "127.0.0.1"
 
 
 # Maximum trigs for immediate download (configurable threshold)
@@ -135,7 +115,7 @@ def download_trigs(
     **Rate limits:** This endpoint is rate-limited to prevent abuse.
     """
     # Get client IP for rate limiting
-    client_ip = _get_client_ip(request)
+    client_ip = get_client_ip(request)
     user_id = int(current_user.id)
 
     # Check rate limits
@@ -430,19 +410,8 @@ def download_my_data(
     **Rate limits:** This endpoint is rate-limited to prevent abuse.
     """
     # Get client IP for rate limiting
-    client_ip = _get_client_ip(request)
+    client_ip = get_client_ip(request)
     user_id = int(current_user.id)
-
-    # Check rate limits
-    limiter = get_download_rate_limiter()
-    allowed, error_message = limiter.check_limit(
-        "my_logs", user_id=user_id, client_ip=client_ip
-    )
-    if not allowed:
-        logger.warning(
-            f"My-data download blocked: {error_message} (user={user_id}, ip={client_ip})"
-        )
-        raise HTTPException(status_code=429, detail=error_message)
 
     # Parse include options
     include_set = {i.strip().lower() for i in include.split(",") if i.strip()}
@@ -460,6 +429,24 @@ def download_my_data(
         include_set = {"logs"}
 
     include_photos = "photos_metadata" in include_set
+
+    # Check rate limits. Including photo metadata also counts against its own
+    # (lower) limit, as that export runs extra queries per log.
+    limit_types = ["my_logs"]
+    if include_photos:
+        limit_types.append("my_photos_metadata")
+
+    limiter = get_download_rate_limiter()
+    for limit_type in limit_types:
+        allowed, error_message = limiter.check_limit(
+            limit_type, user_id=user_id, client_ip=client_ip
+        )
+        if not allowed:
+            logger.warning(
+                f"My-data download blocked: {error_message} "
+                f"(type={limit_type}, user={user_id}, ip={client_ip})"
+            )
+            raise HTTPException(status_code=429, detail=error_message)
 
     # Fetch all user's logs (no pagination for full export)
     logs = (
@@ -501,7 +488,8 @@ def download_my_data(
         raise HTTPException(status_code=400, detail=f"Unsupported format: {format}")
 
     # Record the download for rate limiting
-    limiter.record_download("my_logs", user_id=user_id, client_ip=client_ip)
+    for limit_type in limit_types:
+        limiter.record_download(limit_type, user_id=user_id, client_ip=client_ip)
 
     return Response(
         content=content,

@@ -6,6 +6,7 @@ import io
 from datetime import UTC, date, datetime, time
 from unittest.mock import Mock, patch
 
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy.orm import Session
@@ -14,6 +15,16 @@ from api.core.config import settings
 from api.models.tphoto import TPhoto
 from api.models.trig import Trig
 from api.models.user import TLog, User
+from api.services import rate_limiter
+
+
+@pytest.fixture(autouse=True)
+def _in_process_rate_limits(monkeypatch):
+    """Keep rotate rate-limit counts in-process and fresh for each test."""
+    monkeypatch.setattr(rate_limiter, "get_redis_client", lambda: None)
+    rate_limiter._local_counts.clear()
+    yield
+    rate_limiter._local_counts.clear()
 
 
 def seed_user_and_tlog(db: Session) -> tuple[User, TLog]:
@@ -344,38 +355,45 @@ class TestPhotoRotate:
             assert resp.json()["id"] == photo.id  # Same ID
 
     def test_rotate_photo_no_auth(self, client: TestClient, db: Session):
-        """Test rotation without authentication - no auth required now."""
+        """Rotation requires a signed-in user and does no work without one."""
         user, tlog = seed_user_and_tlog(db)
         photo = create_sample_photo(db, tlog_id=int(tlog.id))
 
-        test_image_bytes = create_test_image()
-
-        with patch("requests.get") as mock_get, patch(
-            "api.services.image_processor.ImageProcessor.process_image"
-        ) as mock_process, patch(
-            "api.services.s3_service.S3Service.upload_photo_and_thumbnail_with_keys"
-        ) as mock_s3_upload:
-
-            mock_response = Mock()
-            mock_response.content = test_image_bytes
-            mock_response.raise_for_status.return_value = None
-            mock_get.return_value = mock_response
-
-            mock_process.return_value = (
-                b"processed_photo",
-                b"processed_thumbnail",
-                (150, 200),
-                (75, 100),
-            )
-            mock_s3_upload.return_value = ("000/P00001_r1.jpg", "000/I00001_r1.jpg")
-
+        with patch("requests.get") as mock_get:
             resp = client.post(
                 f"{settings.API_V1_STR}/photos/{photo.id}/rotate",
                 json={"angle": 90},
             )
 
-            # No auth required for open trust model
-            assert resp.status_code == 200
+            assert resp.status_code == 401
+            mock_get.assert_not_called()
+
+        db.refresh(photo)
+        assert photo.filename == "000/P00001.jpg"
+        assert photo.source == "W"
+
+    def test_rotate_photo_rate_limited_per_user(
+        self, client: TestClient, db: Session, monkeypatch
+    ):
+        """Over the per-minute limit, a user gets 429; other users are unaffected."""
+        monkeypatch.setattr("api.api.v1.endpoints.photos.ROTATE_LIMIT_PER_MINUTE", 2)
+        user, _ = seed_user_and_tlog(db)
+        other_user, _ = seed_user_and_tlog(db)
+        url = f"{settings.API_V1_STR}/photos/99999/rotate"
+        headers = {"Authorization": f"Bearer auth0_user_{user.id}"}
+
+        # Within the limit the request proceeds (to a 404 for a missing photo)
+        for _ in range(2):
+            resp = client.post(url, json={"angle": 90}, headers=headers)
+            assert resp.status_code == 404
+
+        resp = client.post(url, json={"angle": 90}, headers=headers)
+        assert resp.status_code == 429
+        assert 1 <= int(resp.headers["Retry-After"]) <= 60
+
+        other_headers = {"Authorization": f"Bearer auth0_user_{other_user.id}"}
+        resp = client.post(url, json={"angle": 90}, headers=other_headers)
+        assert resp.status_code == 404
 
     def test_rotate_photo_download_failure(self, client: TestClient, db: Session):
         """Test rotation when photo download fails."""

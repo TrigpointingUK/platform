@@ -92,3 +92,12 @@ def test_get_trig_map_extreme_dot_sizes(client: TestClient, db: Session):
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/png"
+
+
+def test_get_trig_map_rejects_path_traversal_style(client: TestClient, db: Session):
+    """style must be a bare name; paths outside res/ are rejected."""
+    test_trig = create_test_trig(db, name="Test Trigpoint 102")
+
+    for style in ("../res/stretched53_default", "/etc/passwd", "a.b", "a/b"):
+        response = client.get(f"/v1/trigs/{test_trig.id}/map", params={"style": style})
+        assert response.status_code == 422, style

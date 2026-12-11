@@ -1,142 +1,329 @@
 <link href="./styles/prosilver/theme/colours_green.css" rel="stylesheet" type="text/css" />
 <link rel="icon" type="image/x-icon" href="./favicon.ico" />
 <style>
-/* Auth0 SSO Enforcement: Hide username/password login forms */
-{% if not AUTH0_LOCAL_LOGIN %}
-/* Hide the quick login form on homepage */
-.headerspace form[action*="mode=login"],
-form.quick-login,
-.quick-login,
-fieldset.quick-login { display: none !important; }
-
-/* Hide username/password fields on login page */
-#login_box,
-.login-form fieldset.fields1 { display: none !important; }
-
-/* Hide login panel on index */
-.panel.login { display: none !important; }
+{% if not S_AUTH0_PASSWORD_FORM %}
+/* Members sign in with Auth0. Hide phpBB's username and password rows but
+   not the fieldset itself, which also holds the login error message. The
+   server refuses password sign-in for everyone but founders regardless. */
+form#login fieldset.fields1 > dl,
+form#login fieldset.fields2 > dl,
+form.headerspace fieldset.quick-login { display: none !important; }
 {% endif %}
 
-/* Always hide register and password reset links */
+/* No local registration or password reset on this board */
 a[href*="mode=register"],
 a[href*="mode=sendpassword"] { display: none !important; }
+
+.tuk-draft-notice { margin: 0 0 8px; padding: 6px 10px; border: 1px solid #b5d2b5; background: #eef6ee; border-radius: 4px; }
+.tuk-draft-notice a { margin-left: 6px; }
 </style>
 
 <script>
-(function() {
-    // Detect local=1 from URL directly since template variables may not be available in template events
-    var isLocalLogin = window.location.search.indexOf('local=1') !== -1;
+(function () {
+    'use strict';
 
-    // Wait for DOM
-    if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", init);
+    var PASSWORD_FORM = {% if S_AUTH0_PASSWORD_FORM %}true{% else %}false{% endif %};
+    var AUTH0_LOGIN = '/ucp.php?mode=login&login=external&oauth_service=auth.provider.oauth.service.auth0';
+    var DRAFT_RESTORED = '{{ lang('AUTH0_DRAFT_RESTORED')|e('js') }}';
+    var DRAFT_DISCARD = '{{ lang('AUTH0_DRAFT_DISCARD')|e('js') }}';
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
     } else {
         init();
     }
 
     function init() {
-        rewriteLoginLinks();
-        rewriteProfileLinks();
-        rewriteLogoLink();
-        if (isLocalLogin) {
-            preserveLocalParam();
-        }
-        enforceAuth0OnProtectedPages();
-    }
-
-    function preserveLocalParam() {
-        // Add local=1 to all login form actions
-        document.querySelectorAll('form[action*="mode=login"]').forEach(function(form) {
-            var action = form.getAttribute("action") || form.action;
-            if (action && action.indexOf("local=1") === -1) {
-                var separator = action.indexOf("?") !== -1 ? "&" : "?";
-                form.action = action + separator + "local=1";
+        var steps = PASSWORD_FORM
+            ? [keepPasswordFormOnPost, rewriteLogoLink, draftBackup]
+            : [rewriteLoginLinks, rewriteProfileLinks, rewriteLogoLink, draftBackup, autoSignIn];
+        // One failing step must not stop the others
+        steps.forEach(function (step) {
+            try {
+                step();
+            } catch (e) {
+                if (window.console) {
+                    window.console.error(e);
+                }
             }
         });
     }
 
-    function isLoggedIn() {
-        return !!document.querySelector('a[href*="mode=logout"], a.logout');
-    }
-
-    function toRedirectTarget(originalHref) {
+    function storage(kind) {
         try {
-            // Handle absolute and relative hrefs
-            var url = new URL(originalHref, window.location.origin);
-            var pathAndQuery = url.pathname.replace(/^\//, '') + (url.search || '');
-            return encodeURIComponent(pathAndQuery);
+            var s = window[kind];
+            var probe = '__tuk_probe__';
+            s.setItem(probe, probe);
+            s.removeItem(probe);
+            return s;
         } catch (e) {
-            return encodeURIComponent(String(originalHref || ''));
+            return null;
         }
     }
 
-    function rewriteProfileLinks() {
-        if (isLocalLogin) return; // allow break-glass
-        if (isLoggedIn()) return; // logged-in users go directly
+    function isLoggedIn() {
+        return !!document.querySelector('a[href*="mode=logout"]');
+    }
 
-        document.querySelectorAll('a[href*="memberlist.php?mode=viewprofile&u="]').forEach(function(link) {
-            var href = link.getAttribute('href');
-            if (!href) return;
-            // Skip if already pointing to external login
-            if (href.indexOf('login=external') !== -1) return;
+    // Page to come back to after signing in: this path without a leading slash or sid
+    function returnTarget(href) {
+        try {
+            var url = new URL(href, window.location.href);
+            url.searchParams.delete('sid');
+            return url.pathname.replace(/^\//, '') + url.search + url.hash;
+        } catch (e) {
+            return '';
+        }
+    }
 
-            var redirect = toRedirectTarget(href);
-            var newHref = '/ucp.php?mode=login&login=external&oauth_service=auth.provider.oauth.service.auth0&redirect=' + redirect;
-            link.setAttribute('href', newHref);
+    function auth0LoginUrl(target) {
+        return target ? AUTH0_LOGIN + '&redirect=' + encodeURIComponent(target) : AUTH0_LOGIN;
+    }
+
+    // Break-glass page: keep ?local=1 when the form is posted, so an error
+    // message reappears with the form instead of a redirect to Auth0
+    function keepPasswordFormOnPost() {
+        if (window.location.search.indexOf('local=1') === -1) {
+            return;
+        }
+        document.querySelectorAll('form[action*="mode=login"]').forEach(function (form) {
+            var action = form.getAttribute('action') || '';
+            if (action.indexOf('local=1') === -1) {
+                form.setAttribute('action', action + (action.indexOf('?') === -1 ? '?' : '&') + 'local=1');
+            }
         });
     }
 
     function rewriteLoginLinks() {
-        if (isLocalLogin) return; // Don't rewrite in local mode
-
-        // Find all login links and rewrite to Auth0
-        document.querySelectorAll('a[href*="mode=login"]').forEach(function(link) {
-            var href = link.getAttribute("href");
-            if (!href || href.indexOf("login=external") !== -1 || href.indexOf("local=1") !== -1) {
+        document.querySelectorAll('a[href*="mode=login"]').forEach(function (link) {
+            var href = link.getAttribute('href') || '';
+            if (href.indexOf('login=external') !== -1 || href.indexOf('local=1') !== -1) {
                 return;
             }
-
-            var redirectMatch = href.match(/[?&]redirect=([^&]*)/);
-            var redirect = redirectMatch ? redirectMatch[1] : "";
-
-            // Do not rewrite ACP re-auth flows; let them remain local
-            if (/[?&]redirect=(adm\/|adm%2F)/i.test(href)) {
+            var match = href.match(/[?&]redirect=([^&#]*)/);
+            var target = '';
+            if (match) {
+                try {
+                    target = decodeURIComponent(match[1].replace(/\+/g, ' '));
+                } catch (e) {
+                    target = '';
+                }
+            }
+            // Signing in to reach the ACP keeps phpBB's own form
+            if (/^(\.\/)?adm\//.test(target)) {
                 return;
             }
-
-            var newHref = "/ucp.php?mode=login&login=external&oauth_service=auth.provider.oauth.service.auth0";
-            if (redirect) {
-                newHref += "&redirect=" + redirect;
-            }
-
-            link.setAttribute("href", newHref);
+            link.setAttribute('href', auth0LoginUrl(returnTarget(target || window.location.href)));
         });
     }
 
-    function enforceAuth0OnProtectedPages() {
-        if (isLocalLogin) return; // allow break-glass
-        // Do not enforce SSO on ACP pages
-        if ((window.location.pathname || '').indexOf('/adm/') === 0) return;
-
-        // If a protected page shows a login form, auto-redirect to Auth0 preserving destination
-        var loginForm = document.querySelector('form[action*="mode=login"], form#login, .login-form form');
-        var protectedNotice = document.body && (document.body.textContent || '').indexOf('requires you to be registered and logged in') !== -1;
-        if (!loginForm && !protectedNotice) return;
-
-        // Compute redirect back to current path
-        var path = window.location.pathname + (window.location.search || '');
-        var redirect = encodeURIComponent(path.replace(/^\//, ''));
-        var auth0Url = "/ucp.php?mode=login&login=external&oauth_service=auth.provider.oauth.service.auth0&redirect=" + redirect;
-        window.location.replace(auth0Url);
+    // Guests cannot see profiles, so go via Auth0 and come back to the profile
+    function rewriteProfileLinks() {
+        if (isLoggedIn()) {
+            return;
+        }
+        document.querySelectorAll('a[href*="memberlist.php?mode=viewprofile"]').forEach(function (link) {
+            var href = link.getAttribute('href') || '';
+            if (href.indexOf('login=external') === -1) {
+                link.setAttribute('href', auth0LoginUrl(returnTarget(href)));
+            }
+        });
     }
 
     function rewriteLogoLink() {
-        try {
-            var logo = document.querySelector('#logo, a.logo');
-            if (logo && logo.setAttribute) {
-                logo.setAttribute('href', 'https://forum.trigpointing.uk/');
+        var logo = document.querySelector('#logo, a.logo');
+        if (logo) {
+            logo.setAttribute('href', 'https://forum.trigpointing.uk/');
+        }
+    }
+
+    // A page that needs signing in shows phpBB's login form: go to Auth0
+    // and come back here. Not when the form shows an error, which the
+    // member needs to read, and at most twice in two minutes, so a sign-in
+    // that keeps failing cannot loop.
+    function autoSignIn() {
+        if (PASSWORD_FORM || isLoggedIn() || window.location.pathname.indexOf('/adm/') === 0) {
+            return;
+        }
+        var form = document.getElementById('login');
+        if (!form) {
+            return;
+        }
+        var error = form.querySelector('.error');
+        if ((error && error.textContent.trim() !== '') || window.location.search.indexOf('login=external') !== -1) {
+            return;
+        }
+
+        var session = storage('sessionStorage');
+        if (session) {
+            var now = Date.now();
+            var recent = [];
+            try {
+                recent = JSON.parse(session.getItem('tukAuth0Auto') || '[]').filter(function (t) {
+                    return now - t < 120000;
+                });
+            } catch (e) {
+                recent = [];
             }
-        } catch (e) { /* no-op */ }
+            if (recent.length >= 2) {
+                return;
+            }
+            recent.push(now);
+            session.setItem('tukAuth0Auto', JSON.stringify(recent));
+        }
+
+        window.location.replace(auth0LoginUrl(returnTarget(window.location.href)));
+    }
+
+    // Keep a copy of an unsent post in this browser, so it survives a lost
+    // session, a failed submit or a closed tab. It is put back into an empty
+    // editor for the same topic, and dropped once the post goes through,
+    // after a week, or when the member logs out.
+    function draftBackup() {
+        var local = storage('localStorage');
+        var session = storage('sessionStorage');
+        if (!local) {
+            return;
+        }
+
+        var PREFIX = 'tukDraft:';
+        var WEEK = 7 * 24 * 3600 * 1000;
+        var now = Date.now();
+
+        for (var i = local.length - 1; i >= 0; i--) {
+            var name = local.key(i);
+            if (name && name.indexOf(PREFIX) === 0) {
+                var old = read(name);
+                if (!old || now - old.saved > WEEK) {
+                    local.removeItem(name);
+                }
+            }
+        }
+
+        document.querySelectorAll('a[href*="mode=logout"]').forEach(function (link) {
+            link.addEventListener('click', function () {
+                for (var j = local.length - 1; j >= 0; j--) {
+                    var k = local.key(j);
+                    if (k && k.indexOf(PREFIX) === 0) {
+                        local.removeItem(k);
+                    }
+                }
+            });
+        });
+
+        var editor = document.getElementById('postform');
+        var path = window.location.pathname;
+
+        // First page after a submit: phpBB goes to the topic once the post is
+        // saved, or shows a timed notice when it waits for approval. Anything
+        // else (the editor again, a login form, an error) keeps the copy.
+        if (session) {
+            var submitted = session.getItem('tukDraftSubmitted');
+            if (submitted) {
+                session.removeItem('tukDraftSubmitted');
+                var queued = document.querySelector('meta[http-equiv="refresh"]') && !document.getElementById('login');
+                if (!editor && (/viewtopic\.php$/.test(path) || queued)) {
+                    local.removeItem(submitted);
+                }
+            }
+        }
+
+        var form = (/posting\.php$/.test(path) && editor) || document.getElementById('qr_postform');
+        var textarea = form && form.querySelector('textarea[name="message"]');
+        if (!textarea) {
+            return;
+        }
+        var subject = form.querySelector('input[name="subject"]');
+        var key = PREFIX + draftKey(form.getAttribute('action') || '');
+
+        if (textarea.value.trim() === '') {
+            var saved = read(key);
+            if (saved && saved.message) {
+                textarea.value = saved.message;
+                if (subject && !subject.value && saved.subject) {
+                    subject.value = saved.subject;
+                }
+                showRestoredNotice(textarea, saved.saved, function () {
+                    local.removeItem(key);
+                    textarea.value = '';
+                });
+            }
+        }
+
+        var timer = null;
+        function save() {
+            var message = textarea.value;
+            try {
+                if (message.trim() === '') {
+                    local.removeItem(key);
+                } else {
+                    local.setItem(key, JSON.stringify({
+                        message: message,
+                        subject: subject ? subject.value : '',
+                        saved: Date.now()
+                    }));
+                }
+            } catch (e) {
+                // Storage full or blocked: nothing more we can do
+            }
+        }
+        function saveSoon() {
+            window.clearTimeout(timer);
+            timer = window.setTimeout(save, 800);
+        }
+
+        textarea.addEventListener('input', saveSoon);
+        if (subject) {
+            subject.addEventListener('input', saveSoon);
+        }
+        form.addEventListener('submit', function () {
+            save();
+            if (session) {
+                session.setItem('tukDraftSubmitted', key);
+            }
+        });
+
+        function read(name) {
+            try {
+                var value = JSON.parse(local.getItem(name));
+                return (value && typeof value.message === 'string' && typeof value.saved === 'number') ? value : null;
+            } catch (e) {
+                return null;
+            }
+        }
+    }
+
+    // One copy per topic, post or forum, whichever editor it was typed in
+    function draftKey(action) {
+        try {
+            var url = new URL(action, window.location.href);
+            var parts = [];
+            ['mode', 'f', 't', 'p'].forEach(function (param) {
+                if (url.searchParams.has(param)) {
+                    parts.push(param + '=' + url.searchParams.get(param));
+                }
+            });
+            return 'posting.php?' + parts.join('&');
+        } catch (e) {
+            return 'posting.php';
+        }
+    }
+
+    function showRestoredNotice(textarea, saved, onDiscard) {
+        var notice = document.createElement('div');
+        notice.className = 'tuk-draft-notice';
+        var when = new Date(saved).toLocaleString();
+        notice.appendChild(document.createTextNode(DRAFT_RESTORED.replace('%s', when)));
+        var discard = document.createElement('a');
+        discard.href = '#';
+        discard.textContent = DRAFT_DISCARD;
+        discard.addEventListener('click', function (event) {
+            event.preventDefault();
+            onDiscard();
+            notice.parentNode.removeChild(notice);
+        });
+        notice.appendChild(discard);
+        textarea.parentNode.insertBefore(notice, textarea);
     }
 })();
 </script>

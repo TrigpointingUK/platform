@@ -14,10 +14,11 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
-from api.api.deps import get_current_user_optional
+from api.api.deps import get_current_user_optional, require_admin
 from api.core.config import settings
 from api.core.logging import get_logger
 from api.services.tile_usage import get_tile_usage_tracker, is_premium_tile
+from api.utils.ip_address import get_client_ip
 
 logger = get_logger(__name__)
 
@@ -47,28 +48,6 @@ def get_http_client() -> httpx.AsyncClient:
             ),
         )
     return _http_client
-
-
-def get_client_ip(request: Request) -> str:
-    """
-    Get client IP address from request.
-
-    Handles X-Forwarded-For header from load balancer.
-
-    Args:
-        request: FastAPI request
-
-    Returns:
-        Client IP address
-    """
-    # Check X-Forwarded-For header (from ALB/Cloudflare)
-    forwarded_for = request.headers.get("x-forwarded-for")
-    if forwarded_for:
-        # Take first IP in chain
-        return forwarded_for.split(",")[0].strip()
-
-    # Fall back to direct connection IP
-    return request.client.host if request.client else "unknown"
 
 
 @router.get("/{layer}/{z}/{x}/{y}.png")
@@ -226,14 +205,14 @@ async def proxy_os_tile(
 @router.get("/usage")
 async def get_tile_usage(
     request: Request,
-    current_user=Depends(get_current_user_optional),
+    _admin=Depends(require_admin()),
 ):
     """
     Get tile usage statistics (admin-only).
 
     Returns current week's usage across all tracked dimensions.
 
-    Requires authentication and admin privileges.
+    Requires the api:admin scope.
 
     Returns:
         Usage statistics with counts and limits
@@ -241,16 +220,6 @@ async def get_tile_usage(
     Raises:
         HTTPException: 401 if not authenticated, 403 if not admin
     """
-    # Require authentication
-    if not current_user:
-        raise HTTPException(status_code=401, detail="Authentication required")
-
-    # Check if user is admin (adjust this based on your admin check logic)
-    # For now, allowing any authenticated user to view stats
-    # TODO: Add proper admin role check
-    # if not current_user.is_admin:
-    #     raise HTTPException(status_code=403, detail="Admin access required")
-
     client_ip = get_client_ip(request)
 
     tracker = get_tile_usage_tracker()

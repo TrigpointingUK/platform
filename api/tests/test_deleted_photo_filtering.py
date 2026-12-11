@@ -4,7 +4,6 @@ Tests to verify that deleted photos are properly filtered from all API endpoints
 
 from datetime import UTC, datetime
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -216,24 +215,6 @@ class TestDeletedPhotoFiltering:
             assert "stats" in body
             # Should count only 1 photo (the active one)
             assert body["stats"]["total_photos"] == 1
-
-    @pytest.mark.skip(
-        reason="Legacy endpoint has complex user lookup - fix confirmed manually"
-    )
-    def test_legacy_user_stats_exclude_deleted_photos(
-        self, client: TestClient, db: Session
-    ):
-        """Test that legacy user endpoint excludes deleted photos from stats."""
-        user, tlog, active_photo, deleted_photo = create_test_data(db)
-
-        resp = client.get(
-            f"{settings.API_V1_STR}/legacy/users/{user.name}?include=stats"
-        )
-        assert resp.status_code == 200
-        body = resp.json()
-        assert "stats" in body
-        # Should count only 1 photo (the active one)
-        assert body["stats"]["total_photos"] == 1
 
     def test_list_users_stats_exclude_deleted_photos(
         self, client: TestClient, db: Session

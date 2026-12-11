@@ -29,6 +29,28 @@ class MockRateLimiter:
         pass
 
 
+class RecordingRateLimiter:
+    """Rate limiter that records calls and denies chosen download types."""
+
+    def __init__(self, deny: tuple[str, ...] = ()):
+        self.deny = set(deny)
+        self.checked: list[str] = []
+        self.recorded: list[str] = []
+
+    def check_limit(
+        self, format: str, user_id: int | None = None, client_ip: str | None = None
+    ):
+        self.checked.append(format)
+        if format in self.deny:
+            return False, "Daily download limit exceeded (10/day)."
+        return True, None
+
+    def record_download(
+        self, format: str, user_id: int | None = None, client_ip: str | None = None
+    ):
+        self.recorded.append(format)
+
+
 @pytest.fixture
 def mock_rate_limiter(monkeypatch):
     """Mock the download rate limiter to always allow."""
@@ -635,6 +657,85 @@ class TestDownloadMyData:
             ]
             for field in expected_fields:
                 assert field in log, f"Missing field: {field}"
+
+
+class TestMyDataRateLimits:
+    """/my-data applies the my_logs limit, plus my_photos_metadata when
+    photo metadata is included."""
+
+    def _install(self, monkeypatch, limiter: RecordingRateLimiter) -> None:
+        monkeypatch.setattr(
+            "api.api.v1.endpoints.downloads.get_download_rate_limiter",
+            lambda: limiter,
+        )
+
+    def test_logs_only_uses_my_logs_limit(
+        self, client: TestClient, download_test_data, monkeypatch, db
+    ):
+        limiter = RecordingRateLimiter()
+        self._install(monkeypatch, limiter)
+        user = download_test_data["user"]
+
+        response = client.get(
+            "/v1/downloads/my-data?format=csv",
+            headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+        )
+
+        assert response.status_code == 200
+        assert limiter.checked == ["my_logs"]
+        assert limiter.recorded == ["my_logs"]
+
+    def test_photos_metadata_also_uses_its_own_limit(
+        self, client: TestClient, download_test_data, monkeypatch, db
+    ):
+        limiter = RecordingRateLimiter()
+        self._install(monkeypatch, limiter)
+        user = download_test_data["user"]
+
+        response = client.get(
+            "/v1/downloads/my-data?format=json&include=logs,photos_metadata",
+            headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+        )
+
+        assert response.status_code == 200
+        assert limiter.checked == ["my_logs", "my_photos_metadata"]
+        assert limiter.recorded == ["my_logs", "my_photos_metadata"]
+
+    def test_photos_metadata_limit_blocks_and_records_nothing(
+        self, client: TestClient, download_test_data, monkeypatch, db
+    ):
+        limiter = RecordingRateLimiter(deny=("my_photos_metadata",))
+        self._install(monkeypatch, limiter)
+        user = download_test_data["user"]
+        headers = {"Authorization": f"Bearer auth0_user_{user.id}"}
+
+        response = client.get(
+            "/v1/downloads/my-data?format=json&include=photos_metadata",
+            headers=headers,
+        )
+        assert response.status_code == 429
+        assert limiter.recorded == []
+
+        # A logs-only export is still allowed.
+        response = client.get("/v1/downloads/my-data?format=json", headers=headers)
+        assert response.status_code == 200
+        assert limiter.recorded == ["my_logs"]
+
+    def test_invalid_include_rejected_before_limits(
+        self, client: TestClient, download_test_data, monkeypatch, db
+    ):
+        limiter = RecordingRateLimiter()
+        self._install(monkeypatch, limiter)
+        user = download_test_data["user"]
+
+        response = client.get(
+            "/v1/downloads/my-data?format=csv&include=nope",
+            headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+        )
+
+        assert response.status_code == 400
+        assert limiter.checked == []
+        assert limiter.recorded == []
 
 
 class TestRateLimiting:

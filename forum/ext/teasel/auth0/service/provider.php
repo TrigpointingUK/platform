@@ -1,516 +1,363 @@
 <?php
 namespace teasel\auth0\service;
 
-use OAuth\Common\Http\Uri\UriInterface;
+use OAuth\Common\Consumer\Credentials;
+use OAuth\ServiceFactory;
 use phpbb\auth\provider\oauth\service\base;
-use phpbb\config\config;
+use phpbb\auth\provider\oauth\service\exception;
+use phpbb\auth\provider\oauth\token_storage;
+use phpbb\db\driver\driver_interface;
+use phpbb\log\log_interface;
 use phpbb\request\request_interface;
+use phpbb\user;
 
 /**
- * Auth0 OAuth provider that reads settings from environment variables:
- *  AUTH0_DOMAIN (e.g. your-tenant.eu.auth0.com)
- *  AUTH0_CLIENT_ID
- *  AUTH0_CLIENT_SECRET
- *  AUTH0_SCOPE (optional, default 'openid email profile')
+ * Auth0 sign-in for phpBB's OAuth authentication provider.
+ *
+ * phpBB's OAuth provider sends the visitor to Auth0 and, on the way back,
+ * calls perform_auth_login(). That checks the state, exchanges the code,
+ * validates the ID token, finds or creates the forum account, refuses
+ * deactivated accounts and syncs the Auth0 roles to forum groups. It then
+ * returns the Auth0 subject and phpBB finishes the sign-in itself: ban check,
+ * session, redirect. The event subscriber makes that session persistent, or
+ * an admin session after an ACP re-authentication.
+ *
+ * Settings come from the environment:
+ *   AUTH0_DOMAIN         custom domain of the Auth0 tenant
+ *   AUTH0_CLIENT_ID      the forum application in Auth0
+ *   AUTH0_CLIENT_SECRET
+ *   AUTH0_GROUPS_CLAIM   ID token claim holding the roles
  */
 class provider extends base
 {
-    /** @var config */
-    protected $config;
+    const NAME = auth0::SERVICE_NAME;
+
+    const SCOPES = ['openid', 'email', 'profile'];
+
+    const DEFAULT_ROLES_CLAIM = 'https://trigpointing.uk/roles';
 
     /** @var request_interface */
     protected $request;
 
-    /** @var string Why the last ensure_oauth_mapping() call failed, if it did */
-    protected $mapping_failure = '';
+    /** @var user */
+    protected $user;
 
-    /**
-     * Constructor
-     *
-     * @param config $config
-     * @param request_interface $request
-     */
-    public function __construct(config $config, request_interface $request)
-    {
-        $this->config = $config;
+    /** @var driver_interface */
+    protected $db;
+
+    /** @var log_interface */
+    protected $log;
+
+    /** @var user_resolver */
+    protected $resolver;
+
+    /** @var group_sync */
+    protected $groups;
+
+    /** @var string */
+    protected $oauth_tokens_table;
+
+    /** @var string */
+    protected $oauth_states_table;
+
+    /** @var string */
+    protected $sessions_table;
+
+    /** @var int Forum user this request signed in through Auth0, or 0 */
+    protected $signed_in_user_id = 0;
+
+    /** @var int Forum user this request re-authenticated for the ACP, or 0 */
+    protected $reauth_user_id = 0;
+
+    public function __construct(
+        request_interface $request,
+        user $user,
+        driver_interface $db,
+        log_interface $log,
+        user_resolver $resolver,
+        group_sync $groups,
+        $oauth_tokens_table,
+        $oauth_states_table,
+        $sessions_table
+    ) {
         $this->request = $request;
+        $this->user = $user;
+        $this->db = $db;
+        $this->log = $log;
+        $this->resolver = $resolver;
+        $this->groups = $groups;
+        $this->oauth_tokens_table = $oauth_tokens_table;
+        $this->oauth_states_table = $oauth_states_table;
+        $this->sessions_table = $sessions_table;
     }
 
-    /**
-     * {@inheritdoc}
-     */
     public function get_service_credentials()
     {
-        $client_id = getenv('AUTH0_CLIENT_ID') ?: '';
-        $client_secret = getenv('AUTH0_CLIENT_SECRET') ?: '';
-
         return [
-            'key'    => $client_id,
-            'secret' => $client_secret,
+            'key'    => (string) getenv('AUTH0_CLIENT_ID'),
+            'secret' => (string) getenv('AUTH0_CLIENT_SECRET'),
         ];
     }
 
-    /**
-     * {@inheritdoc}
-     */
     public function get_auth_scope()
     {
-        $scope = getenv('AUTH0_SCOPE') ?: 'openid email profile';
-        return explode(' ', $scope);
+        return self::SCOPES;
     }
 
-    /**
-     * {@inheritdoc}
-     */
     public function get_external_service_class()
     {
         return '\\teasel\\auth0\\service\\auth0';
     }
 
     /**
-     * {@inheritdoc}
+     * Forum user this request signed in through Auth0, or 0.
+     */
+    public function get_signed_in_user_id()
+    {
+        return $this->signed_in_user_id;
+    }
+
+    /**
+     * Forum user who just re-authenticated with Auth0 to open the ACP, or 0.
+     */
+    public function get_reauth_user_id()
+    {
+        return $this->reauth_user_id;
+    }
+
+    /**
+     * Whether this forum account signs in through Auth0.
+     */
+    public function is_linked($user_id)
+    {
+        return $this->resolver->is_linked(self::NAME, $user_id);
+    }
+
+    /**
+     * Complete the Auth0 callback.
+     *
+     * @return string The Auth0 subject, which phpBB looks up in its OAuth links
+     * @throws exception With a language key, shown on the login page
      */
     public function perform_auth_login()
     {
-        if (!($this->service_provider instanceof \OAuth\OAuth2\Service\AbstractService))
-        {
-            throw new \phpbb\auth\provider\oauth\service\exception('AUTH_PROVIDER_OAUTH_ERROR_INVALID_SERVICE_TYPE');
+        if (!($this->service_provider instanceof auth0)) {
+            throw new exception('AUTH_PROVIDER_OAUTH_ERROR_INVALID_SERVICE_TYPE');
+        }
+
+        // phpBB also calls this when a signed-in member links an extra
+        // account from the UCP. Members sign in only through Auth0, so that
+        // is not offered.
+        if ($this->request->variable('mode', '') !== 'login') {
+            throw new exception('AUTH0_LINKING_DISABLED');
+        }
+
+        $state = $this->consume_state();
+
+        if ($this->request->variable('error', '') !== '') {
+            throw new exception('AUTH0_LOGIN_CANCELLED');
         }
 
         $code = $this->request->variable('code', '');
-        $this->flog('[auth0] provider.perform_auth_login() code=' . ($code !== '' ? 'present' : 'missing'));
-        $this->service_provider->requestAccessToken($code);
-        
-        // Proactively create/link before phpBB presents link/register
-        $success = $this->ensure_oauth_mapping();
-        $this->flog('[auth0] provider.perform_auth_login() ensure_oauth_mapping result=' . ($success ? 'true' : 'false'));
-
-        if (!$success && $this->mapping_failure === 'email_not_verified') {
-            // phpBB's oauth login() catches this and shows the message on the login page
-            throw new \phpbb\auth\provider\oauth\service\exception('AUTH0_EMAIL_NOT_VERIFIED');
+        if ($code === '') {
+            throw new exception('AUTH0_LOGIN_FAILED');
         }
 
-        // If mapping was created/exists, try to complete the login immediately
-        if ($success && isset($GLOBALS['phpbb_container'])) {
-            $this->complete_login_if_mapped();
-        }
-    }
-    
-    /**
-     * Complete the login if a mapping exists
-     */
-    protected function complete_login_if_mapped()
-    {
         try {
-            $container = $GLOBALS['phpbb_container'];
-            $db = $container->get('dbal.conn');
-            $claims = $this->get_user_identity();
-            $external = isset($claims['sub']) ? (string)$claims['sub'] : '';
-            $provider = $this->get_service_name_safe();
-            $table_oauth = defined('OAUTH_ACCOUNTS_TABLE') ? OAUTH_ACCOUNTS_TABLE : 'phpbb_oauth_accounts';
-            
-            $sql = "SELECT user_id FROM $table_oauth WHERE provider='" . $db->sql_escape($provider) . "' AND oauth_provider_id='" . $db->sql_escape($external) . "'";
-            $res = $db->sql_query($sql);
-            $row = $db->sql_fetchrow($res);
-            $db->sql_freeresult($res);
-            
-            if ($row && (int)$row['user_id'] > 0) {
-                $user_id = (int)$row['user_id'];
-                $this->flog('[auth0] provider.complete_login_if_mapped() found user_id=' . $user_id . ', completing login');
-                
-                // Get user object if not already set
-                $user = $container->get('user');
-                
-                // Create session for the user
-                $user->session_begin(false);
-                $user->session_create($user_id, false, false, true);
-                
-                $this->flog('[auth0] provider.complete_login_if_mapped() session created, redirecting');
-                
-                // Redirect to index
-                global $phpbb_root_path, $phpEx;
-                if (!function_exists('redirect')) {
-                    include_once($phpbb_root_path . 'includes/functions.' . $phpEx);
-                }
-                $target = append_sid($phpbb_root_path . 'index.' . $phpEx);
-                redirect($target);
-            }
+            $token = $this->service_provider->requestAccessToken($code, $state);
+            $extra = $token->getExtraParams();
+            $client_id = $this->get_service_credentials()['key'];
+            $claims = id_token::claims($extra['id_token'] ?? null, auth0::issuer(), $client_id, time());
         } catch (\Exception $e) {
-            $this->flog('[auth0] provider.complete_login_if_mapped() error: ' . $e->getMessage());
+            error_log('[auth0] sign-in failed at the token step: ' . $e->getMessage());
+            throw new exception('AUTH0_LOGIN_FAILED');
         }
+
+        $reauth = login_state::parse_reauth($state);
+        if ($reauth !== null) {
+            return $this->complete_reauth($claims, $reauth[0], $reauth[1]);
+        }
+
+        $user_id = $this->resolver->mapped_user_id(self::NAME, $claims['sub']);
+        if (!$user_id) {
+            $user_id = $this->resolver->link_or_create(self::NAME, $claims);
+        }
+
+        $row = $this->check_can_sign_in($user_id);
+        $this->groups->sync($user_id, $row['user_type'], id_token::roles($claims, $this->roles_claim()));
+        $this->purge_stale_oauth_rows();
+
+        $this->signed_in_user_id = $user_id;
+
+        return $claims['sub'];
     }
 
     /**
-     * {@inheritdoc}
+     * phpBB uses this to re-check a stored token when linking accounts from
+     * the login page. This board neither stores tokens nor links that way.
      */
     public function perform_token_auth()
     {
-        $this->flog('[auth0] provider.perform_token_auth() called');
-        if (!($this->service_provider instanceof \OAuth\OAuth2\Service\AbstractService))
-        {
-            throw new \phpbb\auth\provider\oauth\service\exception('AUTH_PROVIDER_OAUTH_ERROR_INVALID_SERVICE_TYPE');
-        }
+        throw new exception('AUTH0_LINKING_DISABLED');
+    }
 
-        $service_name = $this->get_service_name_safe();
-        $this->service_provider->refreshAccessToken(
-            $this->service_provider->getStorage()->retrieveAccessToken($service_name)->getRefreshToken()
+    /**
+     * Auth0 URL that makes an admin type their credentials again before the ACP.
+     *
+     * The caller must already have ended the member's session: the callback
+     * is the normal sign-in URL, and phpBB sends signed-in visitors away
+     * from it.
+     */
+    public function reauth_url($user_id, $now)
+    {
+        $credentials = $this->get_service_credentials();
+        $callback = generate_board_url() . '/ucp.php?mode=login&login=external&oauth_service=' . self::NAME;
+        $storage = new token_storage($this->db, $this->user, $this->oauth_tokens_table, $this->oauth_states_table);
+
+        $factory = new ServiceFactory();
+        $factory->registerService('auth0', $this->get_external_service_class());
+        $service = $factory->createService(
+            'auth0',
+            new Credentials($credentials['key'], $credentials['secret'], $callback),
+            $storage,
+            self::SCOPES
         );
+
+        return $service->getAuthorizationUri([
+            'state'   => login_state::generate_reauth($user_id, $now),
+            'prompt'  => 'login',
+            'max_age' => '0',
+        ])->getAbsoluteUri();
     }
 
     /**
-     * {@inheritdoc}
+     * Admin re-authentication: the same member, having just typed their credentials.
      */
-    protected function get_user_identity()
+    protected function complete_reauth(array $claims, $expected_user_id, $started_at)
     {
-        $this->flog('[auth0] provider.get_user_identity() called');
-        $domain = getenv('AUTH0_DOMAIN') ?: '';
+        $now = time();
+        $user_id = $this->resolver->mapped_user_id(self::NAME, $claims['sub']);
 
-        // Request user info from Auth0
-        $uri = new \OAuth\Common\Http\Uri\Uri('https://' . $domain . '/userinfo');
-        $response = $this->service_provider->request($uri);
-
-        $data = json_decode($response, true);
-        if (!is_array($data)) {
-            $data = [];
+        if ($user_id !== $expected_user_id || $started_at < $now - login_state::REAUTH_TTL) {
+            $this->log_reauth_failure($expected_user_id);
+            throw new exception('AUTH0_REAUTH_FAILED');
+        }
+        if (!id_token::authenticated_since($claims, $started_at, $now)) {
+            $this->log_reauth_failure($expected_user_id);
+            throw new exception('AUTH0_REAUTH_FAILED');
         }
 
-        // Provide phpBB-friendly aliases but keep all original claims for subscribers
-        $data['user_id'] = $data['sub'] ?? '';
-        // Prefer nickname, then name, then email to avoid phpBB managing usernames
-        $data['username'] = $data['nickname'] ?? ($data['name'] ?? ($data['email'] ?? ''));
-        $data['email'] = $data['email'] ?? '';
-        $data['name'] = $data['name'] ?? '';
+        $row = $this->check_can_sign_in($user_id);
+        $this->groups->sync($user_id, $row['user_type'], id_token::roles($claims, $this->roles_claim()));
+        $this->signed_in_user_id = $user_id;
 
-        $this->flog('[auth0] provider.get_user_identity() returning sub=' . ($data['sub'] ?? 'none') . ' email=' . ($data['email'] ?? 'none'));
-        return $data;
+        // Roles are synced first, so an Auth0 role removed since the last
+        // sign-in already counts. Without admin rights this becomes an
+        // ordinary sign-in.
+        if ((int) $row['user_type'] !== USER_FOUNDER && $this->has_admin_permission($user_id)) {
+            $this->reauth_user_id = $user_id;
+        } else {
+            error_log('[auth0] re-authenticated user_id=' . $user_id . ' no longer has ACP access');
+        }
+
+        return $claims['sub'];
     }
 
     /**
-     * {@inheritdoc}
-     */
-    public function get_auth_user_id()
-    {
-        // Ensure a phpBB user and oauth mapping exist before phpBB decides to show link/register
-        $this->flog('[auth0] provider.get_auth_user_id() invoked');
-        $user_data = $this->get_user_identity();
-        $sub = $user_data['user_id'] ?? '';
-        
-        // Try to create/link the mapping
-        $success = $this->ensure_oauth_mapping();
-        $this->flog('[auth0] provider.get_auth_user_id() ensure_oauth_mapping result=' . ($success ? 'true' : 'false'));
-        
-        // Verify mapping was created successfully
-        if (isset($GLOBALS['phpbb_container'])) {
-            $container = $GLOBALS['phpbb_container'];
-            try {
-                $db = $container->get('dbal.conn');
-                $table_oauth = defined('OAUTH_ACCOUNTS_TABLE') ? OAUTH_ACCOUNTS_TABLE : 'phpbb_oauth_accounts';
-                $provider = $this->get_service_name_safe();
-                
-                $sql = "SELECT user_id FROM $table_oauth WHERE provider='" . $db->sql_escape($provider) . "' AND oauth_provider_id='" . $db->sql_escape($sub) . "'";
-                $res = $db->sql_query($sql);
-                $row = $db->sql_fetchrow($res);
-                $db->sql_freeresult($res);
-                
-                if ($row && (int)$row['user_id'] > 0) {
-                    $this->flog('[auth0] provider.get_auth_user_id() verified mapping exists for user_id=' . (int)$row['user_id']);
-                } else {
-                    $this->flog('[auth0] provider.get_auth_user_id() WARNING: mapping not found after ensure_oauth_mapping');
-                }
-            } catch (\Exception $e) {
-                $this->flog('[auth0] provider.get_auth_user_id() verification failed: ' . $e->getMessage());
-            }
-        }
-        
-        $this->flog('[auth0] provider.get_auth_user_id() returning sub=' . $sub);
-        return $sub;
-    }
-
-    /**
-     * Ensure the oauth mapping exists; create/link user if needed
-     */
-    protected function ensure_oauth_mapping()
-    {
-        $this->flog('[auth0] provider.ensure_oauth_mapping() start');
-        $this->mapping_failure = '';
-        // Access services lazily to avoid hard dependency in constructor
-        if (!isset($GLOBALS['phpbb_container'])) {
-            $this->flog('[auth0] provider.ensure_oauth_mapping() no container');
-            return false;
-        }
-        $container = $GLOBALS['phpbb_container'];
-        try {
-            $db = $container->get('dbal.conn');
-        } catch (\Exception $e) {
-            $this->flog('[auth0] provider.ensure_oauth_mapping() failed get db: ' . $e->getMessage());
-            return false;
-        }
-
-        $claims = $this->get_user_identity();
-        $provider = $this->get_service_name_safe(); // Safe method with fallback
-        $external = isset($claims['sub']) ? (string)$claims['sub'] : '';
-        if ($external === '') {
-            $this->flog('[auth0] provider.ensure_oauth_mapping() missing sub');
-            return false;
-        }
-        $this->flog('[auth0] provider.ensure_oauth_mapping() provider=' . $provider . ' sub=' . $external);
-
-        // Already linked?
-        $table_oauth = defined('OAUTH_ACCOUNTS_TABLE') ? OAUTH_ACCOUNTS_TABLE : 'phpbb_oauth_accounts';
-        $sql = "SELECT user_id FROM $table_oauth WHERE provider='" . $db->sql_escape($provider) . "' AND oauth_provider_id='" . $db->sql_escape($external) . "'";
-        $res = $db->sql_query($sql);
-        $row = $db->sql_fetchrow($res);
-        $db->sql_freeresult($res);
-        if ($row && (int)$row['user_id'] > 0) {
-            $this->flog('[auth0] provider.ensure_oauth_mapping() mapping exists user_id=' . (int)$row['user_id']);
-            return true; // Mapping exists - success!
-        }
-
-        // Linking by email, or creating an account that holds this email, is only
-        // safe once Auth0 says the person owns the address. Anyone can sign up to
-        // Auth0 with someone else's email and log in before verifying it.
-        if (!self::claims_email_verified($claims)) {
-            $this->flog('[auth0] provider.ensure_oauth_mapping() email not verified; refusing to link or create sub=' . $external);
-            $this->mapping_failure = 'email_not_verified';
-            return false;
-        }
-
-        $email = isset($claims['email']) ? (string)$claims['email'] : '';
-        $user_id = 0;
-        if ($email !== '') {
-            $table_users = defined('USERS_TABLE') ? USERS_TABLE : 'phpbb_users';
-            $sql = "SELECT user_id FROM $table_users WHERE user_email='" . $db->sql_escape($email) . "' AND user_type <> 2"; // exclude anonymous
-            $res = $db->sql_query($sql);
-            $userRow = $db->sql_fetchrow($res);
-            $db->sql_freeresult($res);
-            if ($userRow && (int)$userRow['user_id'] > 0) {
-                $user_id = (int)$userRow['user_id'];
-                $this->flog('[auth0] provider.ensure_oauth_mapping() linked by email user_id=' . $user_id);
-            }
-        }
-
-        if ($user_id === 0) {
-            // Create a new phpBB user using nickname as username
-            global $phpbb_root_path, $phpEx;
-            if (!function_exists('user_add')) {
-                include_once($phpbb_root_path . 'includes/functions_user.' . $phpEx);
-            }
-            if (!function_exists('phpbb_hash')) {
-                include_once($phpbb_root_path . 'includes/functions_user.' . $phpEx);
-            }
-            
-            // Determine base username
-            $nickname = isset($claims['nickname']) ? (string)$claims['nickname'] : '';
-            $name = isset($claims['name']) ? (string)$claims['name'] : '';
-            $baseUsername = $nickname !== '' ? $nickname : ($name !== '' ? $name : $email);
-            if ($baseUsername === '') {
-                $baseUsername = 'user_' . substr(bin2hex(random_bytes(4)), 0, 8);
-            }
-            
-            // Ensure username is unique
-            $username = $this->get_unique_username($baseUsername, $db);
-            
-            // Generate random password and hash it properly
-            $randomPassword = bin2hex(random_bytes(32));
-            
-            $userData = [
-                'username'      => $username,
-                'user_password' => phpbb_hash($randomPassword),
-                'user_email'    => $email,
-                'group_id'      => 2, // REGISTERED
-                'user_type'     => 0, // NORMAL
-                'user_actkey'   => '', // No activation needed
-                'user_inactive_reason' => 0,
-                'user_inactive_time' => 0,
-                // user_add() defaults this to 0; ucp_register sets it explicitly, so must we,
-                // otherwise new users skip the Newly Registered Users group (post moderation)
-                'user_new' => ($this->config['new_member_post_limit']) ? 1 : 0,
-            ];
-            
-            $newId = user_add($userData, false); // false = suppress validation error array
-            
-            if (is_int($newId) && $newId > 0) {
-                $user_id = $newId;
-                $this->flog('[auth0] provider.ensure_oauth_mapping() created user_id=' . $user_id . ' username=' . $username);
-            } else {
-                $this->flog('[auth0] provider.ensure_oauth_mapping() user_add FAILED for username=' . $username . ' result=' . var_export($newId, true));
-                return false;
-            }
-        }
-
-        if ($user_id > 0) {
-            // Insert mapping (ignore duplicates)
-            $sql = "INSERT IGNORE INTO $table_oauth (user_id,provider,oauth_provider_id) VALUES (" . (int)$user_id . ", '" . $db->sql_escape($provider) . "', '" . $db->sql_escape($external) . "')";
-            $db->sql_query($sql);
-            $affected = $db->sql_affectedrows();
-            $this->flog('[auth0] provider.ensure_oauth_mapping() inserted mapping for user_id=' . (int)$user_id . ' affected_rows=' . $affected);
-        }
-        $this->flog('[auth0] provider.ensure_oauth_mapping() end success=' . ($user_id > 0 ? 'true' : 'false'));
-        return ($user_id > 0);
-    }
-
-    protected function flog($msg)
-    {
-        // Log to stdout for Docker/containerized environments
-        error_log('[auth0] ' . $msg);
-        // Also log to tmp as fallback
-        @file_put_contents('/tmp/auth0_debug.log', date('c') . ' ' . $msg . "\n", FILE_APPEND);
-    }
-
-    /**
-     * Get the service name safely with fallback
-     */
-    protected function get_service_name_safe()
-    {
-        // Try to call parent method if it exists
-        if (method_exists($this, 'get_service_name')) {
-            return $this->get_service_name();
-        }
-        // Fallback to the expected service name for Auth0
-        return 'auth.provider.oauth.service.auth0';
-    }
-
-    /**
-     * Get unique username by appending numbers if needed
-     */
-    protected function get_unique_username($base, $db)
-    {
-        $table_users = defined('USERS_TABLE') ? USERS_TABLE : 'phpbb_users';
-        $username = $base;
-        $counter = 0;
-        
-        while (true) {
-            $clean = utf8_clean_string($username);
-            $sql = "SELECT user_id FROM $table_users WHERE username_clean='" . $db->sql_escape($clean) . "'";
-            $res = $db->sql_query($sql);
-            $row = $db->sql_fetchrow($res);
-            $db->sql_freeresult($res);
-            
-            if (!$row) {
-                return $username; // Username is available
-            }
-            
-            $counter++;
-            $username = $base . $counter;
-            
-            if ($counter > 100) {
-                // Fallback to random
-                return 'user_' . substr(bin2hex(random_bytes(4)), 0, 8);
-            }
-        }
-    }
-
-    /**
-     * True only when the identity provider asserts the email is verified.
+     * Check and spend the state stored when this sign-in began.
      *
-     * Auth0 /userinfo returns email_verified as a JSON boolean; a missing claim
-     * or any other value counts as unverified.
+     * The state is removed before it is compared, so it can never be used
+     * twice, whatever the outcome.
      *
-     * @param array $claims
-     * @return bool
+     * @return string The verified state
+     * @throws exception When it is missing or does not match
      */
-    public static function claims_email_verified(array $claims)
+    protected function consume_state()
     {
-        return isset($claims['email_verified']) && $claims['email_verified'] === true;
-    }
+        $presented = $this->request->variable('state', '', false, request_interface::GET);
 
-    /**
-     * Whether the Auth0 email may be trusted for linking accounts
-     */
-    public function is_email_verified()
-    {
-        $verified = self::claims_email_verified($this->get_user_identity());
-        $this->flog('[auth0] provider.is_email_verified() returning ' . ($verified ? 'true' : 'false'));
-        return $verified;
-    }
+        $storage = $this->service_provider->getStorage();
+        $stored = $storage->retrieveAuthorizationState($this->service_provider->service());
+        $storage->clearAuthorizationState($this->service_provider->service());
 
-    /**
-     * {@inheritdoc}
-     */
-    public function get_auth_user_email()
-    {
-        $this->flog('[auth0] provider.get_auth_user_email() called');
-        $user_data = $this->get_user_identity();
-        $email = $user_data['email'] ?? '';
-        $this->flog('[auth0] provider.get_auth_user_email() returning ' . $email);
-        return $email;
-    }
-
-    /**
-     * {@inheritdoc}
-     */
-    public function perform_link()
-    {
-        // Auto-link account - this is called by phpBB when it wants to link an OAuth account
-        $this->flog('[auth0] provider.perform_link() called - ensuring mapping exists');
-        $success = $this->ensure_oauth_mapping();
-        $this->flog('[auth0] provider.perform_link() result=' . ($success ? 'true' : 'false'));
-        // Return an array with 'user_id' key to complete the link, or false to show UI
-        if ($success) {
-            // Get the mapping to return the user_id
-            if (!isset($GLOBALS['phpbb_container'])) {
-                return false;
-            }
-            $container = $GLOBALS['phpbb_container'];
-            try {
-                $db = $container->get('dbal.conn');
-                $claims = $this->get_user_identity();
-                $external = isset($claims['sub']) ? (string)$claims['sub'] : '';
-                $provider = $this->get_service_name_safe();
-                $table_oauth = defined('OAUTH_ACCOUNTS_TABLE') ? OAUTH_ACCOUNTS_TABLE : 'phpbb_oauth_accounts';
-                
-                $sql = "SELECT user_id FROM $table_oauth WHERE provider='" . $db->sql_escape($provider) . "' AND oauth_provider_id='" . $db->sql_escape($external) . "'";
-                $res = $db->sql_query($sql);
-                $row = $db->sql_fetchrow($res);
-                $db->sql_freeresult($res);
-                
-                if ($row && (int)$row['user_id'] > 0) {
-                    $this->flog('[auth0] provider.perform_link() returning user_id=' . (int)$row['user_id']);
-                    return ['user_id' => (int)$row['user_id']];
-                }
-            } catch (\Exception $e) {
-                $this->flog('[auth0] provider.perform_link() error: ' . $e->getMessage());
-            }
+        // phpBB's token storage hands back the database row, not the value
+        if (is_array($stored)) {
+            $stored = isset($stored['oauth_state']) ? (string) $stored['oauth_state'] : '';
+        } else if (!is_string($stored)) {
+            $stored = '';
         }
-        return false;
+
+        if ($presented === '' || $stored === '' || !hash_equals($stored, $presented)) {
+            error_log('[auth0] sign-in refused: state missing or does not match this session');
+            throw new exception('AUTH0_STATE_INVALID');
+        }
+
+        return $presented;
     }
 
     /**
-     * {@inheritdoc}
+     * @return array The user row
+     * @throws exception For a missing, deactivated or system account
      */
-    public function perform_register()
+    protected function check_can_sign_in($user_id)
     {
-        // Auto-register new users - this is called by phpBB when it wants to register a new user
-        $this->flog('[auth0] provider.perform_register() called - ensuring mapping exists');
-        $success = $this->ensure_oauth_mapping();
-        $this->flog('[auth0] provider.perform_register() result=' . ($success ? 'true' : 'false'));
-        // Return an array with 'user_id' key to complete registration, or false to show UI
-        if ($success) {
-            // Get the mapping to return the user_id
-            if (!isset($GLOBALS['phpbb_container'])) {
-                return false;
-            }
-            $container = $GLOBALS['phpbb_container'];
-            try {
-                $db = $container->get('dbal.conn');
-                $claims = $this->get_user_identity();
-                $external = isset($claims['sub']) ? (string)$claims['sub'] : '';
-                $provider = $this->get_service_name_safe();
-                $table_oauth = defined('OAUTH_ACCOUNTS_TABLE') ? OAUTH_ACCOUNTS_TABLE : 'phpbb_oauth_accounts';
-                
-                $sql = "SELECT user_id FROM $table_oauth WHERE provider='" . $db->sql_escape($provider) . "' AND oauth_provider_id='" . $db->sql_escape($external) . "'";
-                $res = $db->sql_query($sql);
-                $row = $db->sql_fetchrow($res);
-                $db->sql_freeresult($res);
-                
-                if ($row && (int)$row['user_id'] > 0) {
-                    $this->flog('[auth0] provider.perform_register() returning user_id=' . (int)$row['user_id']);
-                    return ['user_id' => (int)$row['user_id']];
-                }
-            } catch (\Exception $e) {
-                $this->flog('[auth0] provider.perform_register() error: ' . $e->getMessage());
-            }
+        $row = $this->resolver->load_user($user_id);
+
+        if ($row === null) {
+            error_log('[auth0] Auth0 identity is linked to missing forum user_id=' . (int) $user_id);
+            throw new exception('AUTH0_ACCOUNT_CONFLICT');
         }
-        return false;
+        if ((int) $row['user_type'] === USER_INACTIVE) {
+            error_log('[auth0] refused sign-in for deactivated user_id=' . (int) $user_id);
+            throw new exception('AUTH0_ACCOUNT_INACTIVE');
+        }
+        if ((int) $row['user_type'] === USER_IGNORE) {
+            error_log('[auth0] refused sign-in for system account user_id=' . (int) $user_id);
+            throw new exception('AUTH0_ACCOUNT_CONFLICT');
+        }
+
+        return $row;
+    }
+
+    protected function has_admin_permission($user_id)
+    {
+        $auth = new \phpbb\auth\auth();
+        $userdata = $auth->obtain_user_data($user_id);
+        if (!$userdata) {
+            return false;
+        }
+        $auth->acl($userdata);
+
+        return (bool) $auth->acl_get('a_');
+    }
+
+    protected function log_reauth_failure($user_id)
+    {
+        error_log('[auth0] ACP re-authentication failed for user_id=' . (int) $user_id);
+        $this->log->add('admin', (int) $user_id, $this->user->ip, 'LOG_ADMIN_AUTH_FAIL');
+    }
+
+    protected function roles_claim()
+    {
+        return getenv('AUTH0_GROUPS_CLAIM') ?: self::DEFAULT_ROLES_CLAIM;
+    }
+
+    /**
+     * Housekeeping phpBB itself never does.
+     *
+     * Tokens: this board no longer stores Auth0 tokens, so any left are old.
+     * States: those whose session has ended belong to abandoned sign-ins.
+     */
+    protected function purge_stale_oauth_rows()
+    {
+        $provider = "'" . $this->db->sql_escape(self::NAME) . "'";
+
+        $this->db->sql_query('DELETE FROM ' . $this->oauth_tokens_table . ' WHERE provider = ' . $provider);
+
+        $this->db->sql_query('DELETE st
+            FROM ' . $this->oauth_states_table . ' st
+            LEFT JOIN ' . $this->sessions_table . ' s ON s.session_id = st.session_id
+            WHERE st.provider = ' . $provider . '
+                AND s.session_id IS NULL');
     }
 }

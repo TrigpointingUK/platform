@@ -130,10 +130,48 @@ class TestDownloadRateLimiterWithRedis:
         assert allowed is False
         assert "Daily" in msg
 
-    def test_check_limit_allows_unknown_download_type(self):
+    def test_check_limit_denies_unknown_download_type(self):
         allowed, msg = self.limiter.check_limit("unknown_type", user_id=1)
-        assert allowed is True
-        assert msg is None
+        assert allowed is False
+        assert msg
+
+    def test_every_trig_export_format_has_limits(self):
+        """Each format the trigs endpoint accepts must map to a limits entry."""
+        import typing
+
+        from api.api.v1.endpoints.downloads import download_trigs
+
+        fmt_param = typing.get_type_hints(download_trigs)["format"]
+        for fmt in typing.get_args(fmt_param):
+            assert self.limiter._resolve_limit_key(fmt) == f"trigs_{fmt}"
+
+    def test_check_limit_blocks_kmz_at_hourly_limit(self):
+        self.limiter.redis_client.get.return_value = "10"
+        allowed, msg = self.limiter.check_limit("kmz", user_id=1)
+        assert allowed is False
+        assert "Hourly" in msg
+
+    def test_my_logs_resolves_to_unprefixed_key(self):
+        assert self.limiter._resolve_limit_key("my_logs") == "my_logs"
+
+    def test_check_limit_blocks_my_logs_at_daily_limit(self):
+        self.limiter.redis_client.get.return_value = "20"
+        allowed, msg = self.limiter.check_limit("my_logs", user_id=1)
+        assert allowed is False
+        assert "Daily" in msg
+
+    def test_check_limit_blocks_my_photos_metadata_at_daily_limit(self):
+        self.limiter.redis_client.get.return_value = "10"
+        allowed, msg = self.limiter.check_limit("my_photos_metadata", user_id=1)
+        assert allowed is False
+        assert "10/day" in msg
+
+    def test_record_download_counts_kmz(self):
+        self.limiter.redis_client.incr.return_value = 1
+        self.limiter.record_download("kmz", user_id=1)
+        assert self.limiter.redis_client.incr.call_count == 2  # hourly + daily
+        keys = [c[0][0] for c in self.limiter.redis_client.incr.call_args_list]
+        assert all(k.endswith(":trigs_kmz") for k in keys)
 
     def test_check_limit_blocks_weekly(self):
         self.limiter.redis_client.get.return_value = "1"

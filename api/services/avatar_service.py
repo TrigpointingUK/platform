@@ -11,6 +11,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from PIL import Image, ImageOps
 
 from api.core.config import settings
+from api.utils.image_limits import check_decode_limits
 
 logger = logging.getLogger(__name__)
 
@@ -44,12 +45,20 @@ class AvatarService:
 
         try:
             with Image.open(io.BytesIO(image_bytes)) as img:
-                img.load()
                 if img.format not in ("JPEG", "PNG", "WEBP", "MPO"):
                     return False, "Only JPEG, PNG, and WebP images are supported"
                 width, height = img.size
                 if width < 50 or height < 50:
                     return False, "Image must be at least 50x50 pixels"
+                reason = check_decode_limits(
+                    image_bytes, img, settings.AVATAR_MAX_PIXELS
+                )
+                if reason:
+                    return False, reason
+                # Decode fully to catch corrupt data; for JPEGs, decode at up
+                # to 1/8 scale (entropy data is still fully parsed).
+                img.draft(None, (1, 1))
+                img.load()
             return True, "Image is valid"
         except Exception as e:
             logger.error(f"Avatar image validation failed: {e}")
@@ -61,6 +70,19 @@ class AvatarService:
         """
         try:
             with Image.open(io.BytesIO(image_bytes)) as img:
+                reason = check_decode_limits(
+                    image_bytes, img, settings.AVATAR_MAX_PIXELS
+                )
+                if reason:
+                    logger.error(f"Avatar image rejected before processing: {reason}")
+                    return None
+
+                # For JPEGs, let the decoder downscale by up to 8x during
+                # decoding (never below the output size), so a large photo
+                # isn't held in memory at full resolution.
+                dim = settings.AVATAR_DIMENSION
+                img.draft(None, (dim, dim))
+
                 transposed = ImageOps.exif_transpose(img)
                 if transposed is None:
                     return None
@@ -68,7 +90,6 @@ class AvatarService:
                 if transposed.mode not in ("RGB", "RGBA"):
                     transposed = transposed.convert("RGB")
 
-                dim = settings.AVATAR_DIMENSION
                 resized = transposed.resize((dim, dim), Image.Resampling.LANCZOS)
 
                 if resized.mode == "RGBA":

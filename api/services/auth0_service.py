@@ -807,8 +807,6 @@ class Auth0Service:
         username: str,
         email: str,
         legacy_user_id: int,
-        firstname: Optional[str] = None,
-        surname: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Create a new Auth0 database user as part of an admin-triggered migration.
@@ -824,8 +822,6 @@ class Auth0Service:
             username: Legacy username (will be used for name and nickname fields)
             email: Email address to assign to the Auth0 user
             legacy_user_id: Database user ID for app_metadata linkage
-            firstname: Optional first name (unused but accepted for parity)
-            surname: Optional surname (unused but accepted for parity)
 
         Returns:
             Auth0 user dictionary returned by Management API
@@ -872,11 +868,8 @@ class Auth0Service:
             },
         }
 
-        if firstname:
-            user_data["given_name"] = firstname
-        if surname:
-            user_data["family_name"] = surname
-
+        # Real names are never stored in Auth0: they would be released to
+        # every client the member authorises with the profile scope.
         safe_user_data = user_data.copy()
         safe_user_data["password"] = _REDACTED
 
@@ -1053,101 +1046,6 @@ class Auth0Service:
             }
             logger.warning(json.dumps(log_data))
             return False
-
-    def create_user_for_migration(
-        self,
-        email: str,
-        name: str,
-        legacy_user_id: int,
-        original_username: str,
-        firstname: Optional[str] = None,
-        surname: Optional[str] = None,
-    ) -> Optional[Dict]:
-        """
-        Create a new user in Auth0 for migration purposes.
-
-        This creates a user without a password, with email_verified=false,
-        suitable for triggering a password reset flow.
-
-        Args:
-            email: Email address
-            name: Display name (username)
-            legacy_user_id: Database user ID to store in app_metadata
-            original_username: Original username to store in app_metadata
-            firstname: First name for given_name field (optional)
-            surname: Surname for family_name field (optional)
-
-        Returns:
-            Created user data dictionary or None if failed
-        """
-        # Generate a random password - user will need to reset it
-        import secrets
-
-        temp_password = secrets.token_urlsafe(32)
-
-        user_data = {
-            "connection": self.connection,
-            "nickname": name,
-            "name": name,
-            "email": email,
-            "password": temp_password,
-            "email_verified": False,
-            "verify_email": False,
-            "app_metadata": {
-                "legacy_user_id": legacy_user_id,
-                "original_username": original_username,
-                "migration_timestamp": datetime.now(timezone.utc).isoformat() + "Z",
-                "manual_migration": {
-                    "trigger": "admin",
-                    "timestamp": datetime.now(timezone.utc).isoformat() + "Z",
-                },
-            },
-        }
-
-        # Add profile fields if provided
-        if firstname:
-            user_data["given_name"] = firstname
-        if surname:
-            user_data["family_name"] = surname
-
-        # Create safe user_data for logging (redact password)
-        safe_user_data = user_data.copy()
-        safe_user_data["password"] = _REDACTED
-
-        log_data = {
-            "event": "auth0_migration_user_creation_started",
-            "email": email,
-            "name": name,
-            "legacy_user_id": legacy_user_id,
-            "connection": self.connection,
-            "user_data": safe_user_data,
-            "timestamp": datetime.now(timezone.utc).isoformat() + "Z",
-        }
-        logger.info(json.dumps(log_data))
-
-        response = self._make_auth0_request("POST", "users", user_data)
-
-        if response:
-            log_data = {
-                "event": "auth0_migration_user_created",
-                "email": email,
-                "name": name,
-                "legacy_user_id": legacy_user_id,
-                "auth0_user_id": response.get("user_id") or "",
-                "timestamp": datetime.now(timezone.utc).isoformat() + "Z",
-            }
-            logger.info(json.dumps(log_data))
-        else:
-            log_data = {
-                "event": "auth0_migration_user_creation_failed",
-                "email": email,
-                "name": name,
-                "legacy_user_id": legacy_user_id,
-                "timestamp": datetime.now(timezone.utc).isoformat() + "Z",
-            }
-            logger.error(json.dumps(log_data))
-
-        return response
 
     def update_user_app_metadata(self, user_id: str, metadata: Dict[str, Any]) -> bool:
         """

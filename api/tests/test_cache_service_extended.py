@@ -2,6 +2,7 @@
 Tests for services/cache_service.py — Redis cache operations.
 """
 
+import hashlib
 import json
 from unittest.mock import MagicMock, patch
 
@@ -41,6 +42,31 @@ class TestGenerateCacheKey:
         k1 = generate_cache_key("trig", params={"a": 1, "b": 2})
         k2 = generate_cache_key("trig", params={"b": 2, "a": 1})
         assert k1 == k2
+
+    def test_params_hash_is_full_sha256(self):
+        params = {"skip": 0, "limit": 10}
+        key = generate_cache_key("trig", params=params)
+        expected = hashlib.sha256(
+            json.dumps(params, sort_keys=True).encode()
+        ).hexdigest()
+        assert f":params_{expected}:" in key
+
+    def test_params_colliding_under_truncated_md5_get_distinct_keys(self):
+        # These two filters share the first 8 hex chars of their MD5 (c2452547),
+        # so the old 32-bit key put them in one cache entry.
+        p1 = {"name": "n9957"}
+        p2 = {"name": "n59034"}
+        md5_prefixes = {
+            hashlib.md5(
+                json.dumps(p, sort_keys=True).encode(), usedforsecurity=False
+            ).hexdigest()[:8]
+            for p in (p1, p2)
+        }
+        assert md5_prefixes == {"c2452547"}
+
+        assert generate_cache_key("trigs", params=p1) != generate_cache_key(
+            "trigs", params=p2
+        )
 
     def test_custom_version(self):
         key = generate_cache_key("trig", version="v2")

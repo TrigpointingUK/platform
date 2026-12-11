@@ -37,6 +37,7 @@ from api.services.ireland_import_service import (
     compare_ireland_csv_with_db,
     get_csv_row_by_index,
 )
+from api.utils.ip_address import get_client_ip_for_storage
 
 logger = get_logger(__name__)
 router = APIRouter()
@@ -204,7 +205,6 @@ def apply_csv_to_trig(
 
     Requires `api:admin` scope.
     """
-    from api.utils.ip_address import get_client_ip_normalized
 
     # Validate trig exists
     trig = trig_crud.get_trig_by_id(db, trig_id)
@@ -219,8 +219,7 @@ def apply_csv_to_trig(
             detail=f"CSV row index {apply_request.csv_row_index} not found",
         )
 
-    raw_ip = request.client.host if request.client else "unknown"
-    client_ip = get_client_ip_normalized(raw_ip)
+    client_ip = get_client_ip_for_storage(request)
 
     # Build trig data from CSV
     trig_data = build_trig_data_from_csv(csv_row)
@@ -319,7 +318,6 @@ def create_trig_from_csv(
 
     Requires `api:admin` scope.
     """
-    from api.utils.ip_address import get_client_ip_normalized
 
     # Get CSV row
     csv_row = get_csv_row_by_index(create_request.csv_row_index)
@@ -329,8 +327,7 @@ def create_trig_from_csv(
             detail=f"CSV row index {create_request.csv_row_index} not found",
         )
 
-    raw_ip = request.client.host if request.client else "unknown"
-    client_ip = get_client_ip_normalized(raw_ip)
+    client_ip = get_client_ip_for_storage(request)
 
     # Build trig data from CSV
     trig_data = build_trig_data_from_csv(csv_row)
@@ -409,10 +406,8 @@ def bulk_create_trigs_from_csv(
 
     Requires `api:admin` scope.
     """
-    from api.utils.ip_address import get_client_ip_normalized
 
-    raw_ip = request.client.host if request.client else "unknown"
-    client_ip = get_client_ip_normalized(raw_ip)
+    client_ip = get_client_ip_for_storage(request)
 
     result = compare_ireland_csv_with_db(db)
     new_items = [i for i in result.items if i.category == "new_in_csv" and i.csv_row]

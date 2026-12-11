@@ -8,6 +8,10 @@ as possible.
 
 import ipaddress
 
+from starlette.requests import Request
+
+CLOUDFLARE_CLIENT_IP_HEADER = "cf-connecting-ip"
+
 
 def normalize_ip_for_storage(ip_str: str, max_length: int = 15) -> str:
     """
@@ -82,13 +86,46 @@ def get_client_ip_normalized(ip_str: str) -> str:
     specifically for client IP addresses from requests.
 
     Args:
-        ip_str: IP address from request.client.host or similar
+        ip_str: IP address, usually from get_client_ip()
 
     Returns:
         Normalized IP address suitable for varchar(15) storage
 
-    Example:
-        >>> client_ip = request.client.host if request.client else "unknown"
-        >>> db_ip = get_client_ip_normalized(client_ip)
+    Prefer get_client_ip_for_storage(request) when you have the request.
     """
     return normalize_ip_for_storage(ip_str, max_length=15)
+
+
+def get_client_ip(request: Request) -> str:
+    """
+    Return the IP address of the client that made the request.
+
+    Behind Cloudflare this is CF-Connecting-IP, which Cloudflare sets to the
+    address that connected to it. The ALB accepts HTTPS only from
+    Cloudflare's ranges, so clients cannot forge the header. Without it (for
+    example in local development) the direct peer address is used.
+
+    X-Forwarded-For and X-Real-IP are deliberately ignored: their leftmost
+    values are client-supplied, so any limit keyed on them can be sidestepped
+    by sending a fresh value with each request.
+
+    Use this for every per-IP limit and every stored or logged client IP.
+    """
+    cf_ip = request.headers.get(CLOUDFLARE_CLIENT_IP_HEADER, "").strip()
+    if cf_ip:
+        try:
+            return str(ipaddress.ip_address(cf_ip))
+        except ValueError:
+            pass
+
+    return request.client.host if request.client else "unknown"
+
+
+def get_client_ip_for_storage(request: Request) -> str:
+    """
+    Return the client IP normalised for the legacy varchar(15) columns.
+
+    Example:
+        >>> tphoto.ip_addr = get_client_ip_for_storage(request)
+    """
+    return get_client_ip_normalized(get_client_ip(request))

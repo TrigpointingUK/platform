@@ -3,6 +3,8 @@
 # Pin the PHP patch release: 8.2.35 fixes CVE-2026-109618/109619 ("PHP2Shell")
 FROM php:8.2.35-apache
 ARG PHPBB_VERSION=3.3.15
+# From phpBB-${PHPBB_VERSION}.tar.bz2.sha256 on download.phpbb.com; update both together
+ARG PHPBB_SHA256=b4a1d0b579651dcdd55f02c0b742d23fb5d45f915de60628d5aadd34d32cf761
 
 WORKDIR /var/www/html
 
@@ -20,6 +22,7 @@ RUN set -eux; \
 base="https://download.phpbb.com/pub/release/3.3/${PHPBB_VERSION}"; \
 mkdir -p /tmp/phpBB3; \
 curl -fSL "$base/phpBB-${PHPBB_VERSION}.tar.bz2" -o /tmp/phpbb.tar.bz2; \
+echo "${PHPBB_SHA256}  /tmp/phpbb.tar.bz2" | sha256sum -c -; \
 tar -xjf /tmp/phpbb.tar.bz2 -C /tmp; \
 mv /tmp/phpBB3/* /var/www/html/; \
 rm -rf /tmp/phpbb.zip /tmp/phpbb.tar.bz2 /tmp/phpBB3; \
@@ -37,21 +40,20 @@ COPY assets/tuk_logo.png /var/www/html/styles/prosilver/imageset/site_logo.png
 COPY assets/colours_green.css /var/www/html/styles/prosilver/theme/colours_green.css
 COPY assets/favicon.ico /var/www/html/favicon.ico
 
-RUN a2enmod rewrite \
+# PHP: log errors instead of showing them to visitors, and don't advertise the version
+COPY php/zz-forum-hardening.ini /usr/local/etc/php/conf.d/zz-forum-hardening.ini
+
+# mod_headers serves the security headers in phpbb-auth0.conf. Debian's
+# security.conf is read after our conf files, so set its options in place.
+RUN a2enmod rewrite headers \
 && a2enconf phpbb-auth0 \
 && a2enconf mpm-tuning \
+&& sed -ri 's/^ServerTokens .*/ServerTokens Prod/; s/^ServerSignature .*/ServerSignature Off/' /etc/apache2/conf-available/security.conf \
 && chown -R www-data:www-data /var/www/html/ext \
 && chown www-data:www-data /var/www/html/styles/prosilver/theme/images/site_logo.png \
 && chown www-data:www-data /var/www/html/styles/prosilver/imageset/site_logo.png \
 && chown www-data:www-data /var/www/html/styles/prosilver/theme/colours_green.css \
 && chown www-data:www-data /var/www/html/favicon.ico
-
-
-COPY ext_diag.php /var/www/html/ext_diag.php
-COPY ext_auth0_diag.php /var/www/html/ext_auth0_diag.php
-COPY clear_container_cache.php /var/www/html/clear_container_cache.php
-COPY debug_oauth.php /var/www/html/debug_oauth.php
-RUN chmod +x /var/www/html/ext_diag.php /var/www/html/ext_auth0_diag.php /var/www/html/clear_container_cache.php /var/www/html/debug_oauth.php
 
 # Add entrypoint to create config.php and link EFS directories
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh

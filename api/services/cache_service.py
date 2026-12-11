@@ -171,9 +171,10 @@ def generate_cache_key(
     if params:
         # Sort keys for consistent hashing, use custom encoder for date objects
         params_str = json.dumps(params, sort_keys=True, cls=CacheKeyEncoder)
-        params_hash = hashlib.md5(  # nosec B303
-            params_str.encode(), usedforsecurity=False
-        ).hexdigest()[:8]
+        # Keep the full digest: params are attacker-chosen (e.g. free-text name
+        # filters) and a hit returns the stored value without re-checking them,
+        # so a short hash would let one request's result be served for another.
+        params_hash = hashlib.sha256(params_str.encode()).hexdigest()
         parts.append(f"params_{params_hash}")
 
     parts.append(version)

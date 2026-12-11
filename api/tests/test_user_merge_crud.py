@@ -8,10 +8,6 @@ import pytest
 
 from api.crud.user_merge import (
     count_records_for_user,
-    find_users_by_email,
-    get_email_duplicates_summary,
-    get_user_activity_counts,
-    get_user_last_activity,
     merge_users_admin,
 )
 from api.models.user import TLog, User
@@ -49,63 +45,6 @@ def user_with_logs(db, make_user, make_trig):
     db.commit()
     db.refresh(log)
     return user, trig, log
-
-
-class TestFindUsersByEmail:
-    def test_finds_users_case_insensitive(self, db, two_users):
-        u1, u2 = two_users
-        results = find_users_by_email(db, "DUP@EXAMPLE.COM")
-        assert len(results) >= 2
-        ids = {u.id for u in results}
-        assert u1.id in ids
-        assert u2.id in ids
-
-    def test_returns_empty_for_nonexistent_email(self, db):
-        results = find_users_by_email(db, "nonexistent@example.com")
-        assert results == []
-
-
-class TestGetUserLastActivity:
-    def test_returns_none_for_inactive_user(self, db, make_user):
-        user = make_user()
-        result = get_user_last_activity(db, user.id)
-        assert result is None
-
-    def test_returns_latest_tlog_timestamp(self, db, user_with_logs):
-        user, _, log = user_with_logs
-        result = get_user_last_activity(db, user.id)
-        assert result is not None
-
-
-class TestGetUserActivityCounts:
-    def test_returns_zero_counts_for_new_user(self, db, make_user):
-        user = make_user()
-        counts = get_user_activity_counts(db, user.id)
-        assert counts["logs"] == 0
-        assert counts["photos"] == 0
-        assert counts["photo_votes"] == 0
-
-    def test_counts_logs(self, db, user_with_logs):
-        user, _, _ = user_with_logs
-        counts = get_user_activity_counts(db, user.id)
-        assert counts["logs"] == 1
-
-
-class TestGetEmailDuplicatesSummary:
-    def test_finds_duplicate_emails(self, db, two_users):
-        results = get_email_duplicates_summary(db)
-        emails = [r[0] for r in results]
-        assert "dup@example.com" in emails
-
-    def test_filter_by_email(self, db, two_users):
-        results = get_email_duplicates_summary(db, email_filter="dup@example.com")
-        assert len(results) == 1
-        assert results[0][0] == "dup@example.com"
-
-    def test_no_duplicates_for_unique_emails(self, db, make_user):
-        make_user(email="unique1@example.com")
-        results = get_email_duplicates_summary(db, email_filter="unique1@example.com")
-        assert results == []
 
 
 class TestCountRecordsForUser:

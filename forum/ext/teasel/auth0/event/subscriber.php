@@ -1,349 +1,293 @@
 <?php
 namespace teasel\auth0\event;
 
-use Symfony\Component\EventDispatcher\EventSubscriberInterface;
-use phpbb\db\driver\driver_interface;
+use phpbb\auth\auth;
+use phpbb\config\config;
+use phpbb\language\language;
+use phpbb\log\log_interface;
+use phpbb\request\request_interface;
+use phpbb\template\template;
 use phpbb\user;
+use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use teasel\auth0\service\login_state;
+use teasel\auth0\service\provider;
 
+/**
+ * Sign-in policy for a board where members sign in only through Auth0.
+ *
+ *  - Auth0 sign-ins get a persistent session (if the board allows them) and
+ *    return the member to the page they started from.
+ *  - The password form is the break-glass route and works only for founder
+ *    accounts, whatever page or URL it is posted from.
+ *  - Auth0-linked administrators re-authenticate for the ACP with Auth0;
+ *    founders keep using their password.
+ */
 class subscriber implements EventSubscriberInterface
 {
-    protected $db; protected $user;
-    public function __construct(driver_interface $db, user $user) { $this->db=$db; $this->user=$user; }
-    protected function flog($msg){
-        // Log to stdout for Docker/containerized environments
-        error_log('[auth0] ' . $msg);
-        // Also log to tmp as fallback
-        @file_put_contents('/tmp/auth0_debug.log', date('c')." ".$msg."\n", FILE_APPEND);
+    /** Cookie (after phpBB's cookie-name prefix) holding the page to return to */
+    const RETURN_COOKIE = 'auth0_return';
+
+    /** How long a sign-in may take before the return page is forgotten, in seconds */
+    const RETURN_TTL = 900;
+
+    /** @var auth */
+    protected $auth;
+
+    /** @var config */
+    protected $config;
+
+    /** @var language */
+    protected $language;
+
+    /** @var log_interface */
+    protected $log;
+
+    /** @var provider */
+    protected $provider;
+
+    /** @var request_interface */
+    protected $request;
+
+    /** @var template */
+    protected $template;
+
+    /** @var user */
+    protected $user;
+
+    /** @var string */
+    protected $root_path;
+
+    /** @var string */
+    protected $php_ext;
+
+    public function __construct(
+        auth $auth,
+        config $config,
+        language $language,
+        log_interface $log,
+        provider $provider,
+        request_interface $request,
+        template $template,
+        user $user,
+        $root_path,
+        $php_ext
+    ) {
+        $this->auth = $auth;
+        $this->config = $config;
+        $this->language = $language;
+        $this->log = $log;
+        $this->provider = $provider;
+        $this->request = $request;
+        $this->template = $template;
+        $this->user = $user;
+        $this->root_path = $root_path;
+        $this->php_ext = $php_ext;
     }
 
-    /**
-     * Get unique username by appending numbers if needed
-     */
-    protected function get_unique_username($base, $db)
+    public static function getSubscribedEvents()
     {
-        $table_users = defined('USERS_TABLE') ? USERS_TABLE : 'phpbb_users';
-        $username = $base;
-        $counter = 0;
-
-        while (true) {
-            $clean = utf8_clean_string($username);
-            $sql = "SELECT user_id FROM $table_users WHERE username_clean='" . $db->sql_escape($clean) . "'";
-            $res = $db->sql_query($sql);
-            $row = $db->sql_fetchrow($res);
-            $db->sql_freeresult($res);
-
-            if (!$row) {
-                return $username; // Username is available
-            }
-
-            $counter++;
-            $username = $base . $counter;
-
-            if ($counter > 100) {
-                // Fallback to random
-                return 'user_' . substr(bin2hex(random_bytes(4)), 0, 8);
-            }
-        }
-    }
-    public static function getSubscribedEvents() {
         return [
-            'core.auth_oauth_authenticate_after' => 'on_oauth_authenticate_after',
-            // Some phpBB versions expose additional hooks after fetching remote data
-            'core.auth_oauth_remote_data_after' => 'on_oauth_remote_data_after',
-            // Intercept before link/register UI is shown
-            'core.auth_oauth_link_before' => 'on_oauth_link_before',
-            'core.auth_oauth_login_after' => 'on_oauth_login_after',
-            'core.auth_oauth_link_after' => 'on_oauth_link_after',
-            // Force SSO in templates and hide username/password forms
-            'core.page_header' => 'on_page_header',
-            // Load this extension's strings (e.g. the unverified-email login error)
-            'core.user_setup' => 'on_user_setup',
+            'core.user_setup'                       => 'load_language',
+            'core.login_box_before'                 => 'before_login_box',
+            'core.login_box_modify_template_data'   => 'explain_password_form',
+            'core.auth_login_session_create_before' => 'enforce_login_policy',
+            'core.login_box_redirect'               => 'return_after_login',
+            // After phpBB assigns its own template variables, so S_LOGIN_ACTION can be changed
+            'core.page_header_after'                => 'set_template_vars',
         ];
     }
-    public function on_user_setup($event)
+
+    public function load_language($event)
     {
         $lang_set_ext = $event['lang_set_ext'];
         $lang_set_ext[] = ['ext_name' => 'teasel/auth0', 'lang_set' => 'common'];
         $event['lang_set_ext'] = $lang_set_ext;
     }
-    public function on_oauth_remote_data_after($event)
-    {
-        $this->flog('[auth0] on_oauth_remote_data_after');
-        $this->ensure_oauth_mapping($event);
-    }
-    public function on_oauth_authenticate_after($event)
-    {
-        $this->flog('[auth0] on_oauth_authenticate_after');
-        $this->ensure_oauth_mapping($event);
-    }
-    public function on_oauth_link_before($event)
-    {
-        $this->flog('[auth0] on_oauth_link_before');
 
-        // Check if mapping exists (either already there or just created)
-        $service = $event['service'] ?? null;
-        if (!$service) {
-            $this->flog('[auth0] on_oauth_link_before: no service, cannot proceed');
+    public function before_login_box($event)
+    {
+        // Auth0 sent the visitor back with an error and no code: cancelled,
+        // a blocked account, or refused by an Auth0 Action. phpBB would send
+        // them straight back to Auth0, which can loop; show the error instead.
+        if ($this->is_auth0_error_return()) {
+            // OAuth error codes are [a-z_]; anything else could forge log lines
+            error_log('[auth0] Auth0 returned an error: ' . preg_replace('/[^a-z_]/', '', $this->request->variable('error', '')));
+            $event['err'] = $this->language->lang('AUTH0_LOGIN_CANCELLED');
             return;
         }
 
-        $claims = $service->get_user_identity();
-        $external = isset($claims['sub']) ? (string)$claims['sub'] : '';
-        $provider = method_exists($service, 'get_service_name') ? (string)$service->get_service_name() : 'auth.provider.oauth.service.auth0';
-
-        if ($external === '') {
-            $this->flog('[auth0] on_oauth_link_before: no sub found');
+        if ($event['admin']) {
+            $this->start_admin_reauth();
             return;
         }
 
-        // Try to create/link if needed
-        $this->ensure_oauth_mapping($event);
-
-        // Check if mapping now exists
-        $sql = 'SELECT user_id FROM ' . (defined('OAUTH_ACCOUNTS_TABLE') ? OAUTH_ACCOUNTS_TABLE : 'phpbb_oauth_accounts') .
-               " WHERE provider='".$this->db->sql_escape($provider)."' AND oauth_provider_id='".$this->db->sql_escape($external)."'";
-        $res = $this->db->sql_query($sql);
-        $row = $this->db->sql_fetchrow($res);
-        $this->db->sql_freeresult($res);
-
-        if ($row && (int)$row['user_id'] > 0) {
-            // Mapping exists - complete the login manually
-            $user_id = (int)$row['user_id'];
-            $this->flog('[auth0] on_oauth_link_before: mapping exists for user_id=' . $user_id . ', completing login');
-
-            global $phpbb_root_path, $phpEx;
-            if (!function_exists('login_box')) {
-                include_once($phpbb_root_path.'includes/functions.'.$phpEx);
-            }
-
-            // Get the user data
-            $sql = 'SELECT * FROM ' . (defined('USERS_TABLE') ? USERS_TABLE : 'phpbb_users') . ' WHERE user_id=' . $user_id;
-            $result = $this->db->sql_query($sql);
-            $user_row = $this->db->sql_fetchrow($result);
-            $this->db->sql_freeresult($result);
-
-            if ($user_row) {
-                // Complete the login using phpBB's user session
-                $this->user->session_begin(false);
-                $this->user->session_create($user_id, false, false, true);
-                $this->flog('[auth0] on_oauth_link_before: session created for user_id=' . $user_id);
-
-                // Redirect to index
-                if (!function_exists('redirect')) {
-                    include_once($phpbb_root_path.'includes/functions.'.$phpEx);
-                }
-                $target = append_sid($phpbb_root_path.'index.'.$phpEx);
-                redirect($target);
-            } else {
-                $this->flog('[auth0] on_oauth_link_before: ERROR - could not load user data for user_id=' . $user_id);
-            }
-        } else {
-            $this->flog('[auth0] on_oauth_link_before: WARNING - mapping still does not exist after ensure_oauth_mapping');
+        // Starting an Auth0 sign-in: remember where to come back to, because
+        // phpBB's OAuth callback URL is fixed and cannot carry it
+        if ($this->request->variable('login', '') === 'external' && !$this->request->is_set('code', request_interface::GET)) {
+            $this->remember_return_target((string) $event['redirect']);
         }
     }
 
-    protected function ensure_oauth_mapping($event)
+    public function explain_password_form($event)
     {
-        // Ensure an oauth mapping exists; return true if mapping was created
-        $service = $event['service'] ?? null;
-        if (!$service) return false;
-        $claims = $service->get_user_identity();
-        // Get the actual service name if available; fall back to 'auth0'
-        $provider = method_exists($service, 'get_service_name') ? (string)$service->get_service_name() : 'auth0';
-        $external = isset($claims['sub']) ? (string)$claims['sub'] : '';
-        $this->flog('[auth0] ensure_oauth_mapping provider=' . $provider . ' sub_present=' . ($external !== '' ? 'yes' : 'no'));
-        if ($external === '') return false;
-
-        // Already linked?
-        $sql = 'SELECT user_id FROM ' . (defined('OAUTH_ACCOUNTS_TABLE') ? OAUTH_ACCOUNTS_TABLE : 'phpbb_oauth_accounts') .
-               " WHERE provider='".$this->db->sql_escape($provider)."' AND oauth_provider_id='".$this->db->sql_escape($external)."'";
-        $res = $this->db->sql_query($sql);
-        $row = $this->db->sql_fetchrow($res);
-        $this->db->sql_freeresult($res);
-        if ($row && (int)$row['user_id'] > 0) { $this->flog('[auth0] mapping exists'); return true; } // Mapping exists - success!
-
-        // Never link by, or create an account holding, an email Auth0 has not verified
-        if (!\teasel\auth0\service\provider::claims_email_verified($claims)) {
-            $this->flog('[auth0] email not verified; refusing to link or create');
-            return false;
+        if ($event['admin'] || $this->request->variable('local', '') !== '1') {
+            return;
         }
 
-        // Try to link by email if present
-        $email = isset($claims['email']) ? (string)$claims['email'] : '';
-        $user_id = 0;
-        if ($email !== '') {
-            $sql = 'SELECT user_id FROM ' . (defined('USERS_TABLE') ? USERS_TABLE : 'phpbb_users') .
-                   " WHERE user_email='".$this->db->sql_escape($email)."' AND user_type <> 2"; // exclude anonymous
-            $res = $this->db->sql_query($sql);
-            $userRow = $this->db->sql_fetchrow($res);
-            $this->db->sql_freeresult($res);
-            if ($userRow && (int)$userRow['user_id'] > 0) {
-                $user_id = (int)$userRow['user_id'];
-                $this->flog('[auth0] linked by email user_id=' . $user_id);
-            }
-        }
-
-        if ($user_id === 0) {
-            // Create a new phpBB user using nickname as username
-            global $phpbb_root_path, $phpEx, $config;
-            if (!function_exists('user_add')) {
-                include_once($phpbb_root_path.'includes/functions_user.'.$phpEx);
-            }
-            if (!function_exists('phpbb_hash')) {
-                include_once($phpbb_root_path.'includes/functions_user.'.$phpEx);
-            }
-
-            // Determine base username
-            $nickname = isset($claims['nickname']) ? (string)$claims['nickname'] : '';
-            $name = isset($claims['name']) ? (string)$claims['name'] : '';
-            $baseUsername = $nickname !== '' ? $nickname : ($name !== '' ? $name : $email);
-            if ($baseUsername === '') {
-                $baseUsername = 'user_'.substr(bin2hex(random_bytes(4)), 0, 8);
-            }
-
-            // Ensure username is unique
-            $username = $this->get_unique_username($baseUsername, $this->db);
-
-            // Generate random password and hash it properly
-            $randomPassword = bin2hex(random_bytes(32));
-
-            $userData = [
-                'username' => $username,
-                'user_password' => phpbb_hash($randomPassword),
-                'user_email' => $email,
-                'group_id' => 2, // REGISTERED
-                'user_type' => 0, // NORMAL
-                'user_actkey' => '', // No activation needed
-                'user_inactive_reason' => 0,
-                'user_inactive_time' => 0,
-                // user_add() defaults this to 0; ucp_register sets it explicitly, so must we,
-                // otherwise new users skip the Newly Registered Users group (post moderation)
-                'user_new' => ($config['new_member_post_limit']) ? 1 : 0,
-            ];
-
-            $newId = user_add($userData, false); // false = suppress validation error array
-
-            if (is_int($newId) && $newId > 0) {
-                $user_id = $newId;
-                $this->flog('[auth0] created user user_id=' . $user_id . ' username=' . $username);
-            } else {
-                $this->flog('[auth0] user_add FAILED for username=' . $username . ' result=' . var_export($newId, true));
-                return false;
-            }
-        }
-
-        if ($user_id > 0) {
-            // Insert mapping (ignore if a race created it)
-            $table = (defined('OAUTH_ACCOUNTS_TABLE') ? OAUTH_ACCOUNTS_TABLE : 'phpbb_oauth_accounts');
-            $sql = "INSERT IGNORE INTO $table (user_id,provider,oauth_provider_id) VALUES (".(int)$user_id.", '".$this->db->sql_escape($provider)."', '".$this->db->sql_escape($external)."')";
-            $this->db->sql_query($sql);
-            $affected = $this->db->sql_affectedrows();
-            $this->flog('[auth0] inserted oauth mapping for user_id=' . (int)$user_id . ' affected_rows=' . $affected);
-            return true;
-        }
-        $this->flog('[auth0] ensure_oauth_mapping failed: user_id=0');
-        return false;
-    }
-    public function on_oauth_login_after($event)
-    {
-        $this->assign_groups_from_auth0($event);
-    }
-
-    public function on_oauth_link_after($event)
-    {
-        $this->assign_groups_from_auth0($event);
-    }
-
-    protected function assign_groups_from_auth0($event)
-    {
-        $claims = $event['service']->get_user_identity(); // includes /userinfo payload
-        $claim_name = getenv('AUTH0_GROUPS_CLAIM') ?: 'https://trigpointing.uk/roles';
-        $roles = [];
-        if (isset($claims[$claim_name]) && is_array($claims[$claim_name])) {
-            $roles = $claims[$claim_name];
-        }
-
-        // Map from Auth0 role names to phpBB built-in groups; overridable by JSON in env
-        // api-admin users also get forum admin access for convenience
-        $map = ['forum-admin' => 'ADMINISTRATORS', 'api-admin' => 'ADMINISTRATORS'];
-        $env_map = getenv('AUTH0_GROUP_MAP_JSON');
-        if ($env_map) { $j = json_decode($env_map, true); if (is_array($j)) $map = $j; }
-
-        $uid = (int)$event['user_row']['user_id'];
-        foreach ($map as $role => $group_name) {
-            $gid = $this->group_id($group_name);
-            if (!$gid) continue;
-            if (in_array($role, $roles, true)) $this->ensure_member($gid, $uid);
-            else                                 $this->remove_member($gid, $uid);
-        }
-    }
-    protected function group_id($name){
-        $sql="SELECT group_id FROM phpbb_groups WHERE group_name='".$this->db->sql_escape($name)."'";
-        $res=$this->db->sql_query($sql); $row=$this->db->sql_fetchrow($res); $this->db->sql_freeresult($res);
-        return $row['group_id'] ?? 0;
-    }
-    protected function ensure_member($gid,$uid){
-        $sql="INSERT IGNORE INTO phpbb_user_group (group_id,user_id,group_leader,user_pending) VALUES ($gid,$uid,0,0)";
-        $this->db->sql_query($sql);
-    }
-    protected function remove_member($gid,$uid){
-        $sql="DELETE FROM phpbb_user_group WHERE group_id=$gid AND user_id=$uid";
-        $this->db->sql_query($sql);
+        $data = $event['login_box_template_data'];
+        $data['LOGIN_EXPLAIN'] = $this->language->lang('AUTH0_PASSWORD_FORM_EXPLAIN');
+        $event['login_box_template_data'] = $data;
     }
 
     /**
-     * Force SSO behaviour in templates:
-     * - Hide username/password form on login page (unless ?local=1 is present)
-     * - Auto-redirect to Auth0 login on login page
-     * - Inject CSS to hide local login elements
+     * Runs after the credentials are checked and before phpBB creates the session.
      */
-    public function on_page_header($event)
+    public function enforce_login_policy($event)
     {
-        global $template, $phpbb_root_path, $phpEx;
+        $login = $event['login'];
+        $user_row = (isset($login['user_row']) && is_array($login['user_row'])) ? $login['user_row'] : [];
+        $user_id = isset($user_row['user_id']) ? (int) $user_row['user_id'] : ANONYMOUS;
 
-        // Check if we're on a login-related page
-        $is_login_page = (
-            isset($_GET['mode']) && $_GET['mode'] === 'login' &&
-            basename($_SERVER['PHP_SELF']) === 'ucp.php'
-        );
-
-        // Check if local=1 is present (break-glass admin login)
-        $local_login = isset($_GET['local']) && $_GET['local'] === '1';
-
-        // Treat ACP re-authentication as local login to allow username/password form
-        $redirect_param = isset($_GET['redirect']) ? (string)$_GET['redirect'] : '';
-        $decoded_redirect = $redirect_param !== '' ? urldecode($redirect_param) : '';
-        $is_acp_redirect = $decoded_redirect !== '' && (
-            strpos($decoded_redirect, 'adm/') === 0 ||
-            strpos($decoded_redirect, '/adm/') === 0
-        );
-        $in_acp = (defined('IN_ADMIN') && IN_ADMIN) || (isset($_SERVER['REQUEST_URI']) && strpos($_SERVER['REQUEST_URI'], '/adm/') === 0);
-
-        if ($is_acp_redirect || $in_acp) {
-            $local_login = true;
-        }
-
-        if ($is_login_page && !$local_login && !isset($_GET['login'])) {
-            // Auto-redirect to Auth0 OAuth login
-            $this->flog('[auth0] Auto-redirecting login page to Auth0 OAuth');
-
-            // Build OAuth login URL preserving redirect parameter
-            $redirect = isset($_GET['redirect']) ? '&redirect=' . urlencode($_GET['redirect']) : '';
-            $oauth_url = append_sid($phpbb_root_path . 'ucp.' . $phpEx,
-                'mode=login&login=external&oauth_service=auth.provider.oauth.service.auth0' . $redirect);
-
-            if (!function_exists('redirect')) {
-                include_once($phpbb_root_path . 'includes/functions.' . $phpEx);
+        // phpBB's OAuth provider handles exactly the requests that name an OAuth service
+        if ($this->request->is_set('oauth_service')) {
+            if ($login['status'] != LOGIN_SUCCESS) {
+                return;
             }
-            redirect($oauth_url);
+
+            if ($user_id === ANONYMOUS || $this->provider->get_signed_in_user_id() !== $user_id) {
+                $event['login'] = $this->refusal('AUTH0_LOGIN_FAILED');
+                return;
+            }
+
+            if ($this->provider->get_reauth_user_id() === $user_id) {
+                // phpBB swaps in an admin session and opens the ACP. Admin
+                // sessions are never persistent.
+                $event['admin'] = 1;
+                $event['autologin'] = false;
+                $this->log->add('admin', $user_id, $this->user->ip, 'LOG_ADMIN_AUTH_SUCCESS');
+            } else {
+                // Stay signed in, for as long as the board's persistent-login settings allow
+                $event['autologin'] = true;
+            }
+            return;
         }
 
-        // Set template variables for use in template event listeners
-        $template->assign_vars([
-            'AUTH0_LOCAL_LOGIN' => $local_login,
-            'S_HIDE_LOCAL_LOGIN' => !$local_login,
-            'U_AUTH0_LOGIN' => append_sid('/ucp.' . $phpEx,
-                'mode=login&login=external&oauth_service=auth.provider.oauth.service.auth0'),
-        ]);
+        // Everything else came from the password form. Only founders, the
+        // break-glass accounts, may use it, whether or not the password was
+        // right, so the form reveals nothing about other accounts.
+        if (!isset($user_row['user_type']) || (int) $user_row['user_type'] !== USER_FOUNDER) {
+            if ($login['status'] == LOGIN_SUCCESS) {
+                error_log('[auth0] refused password sign-in for non-founder user_id=' . $user_id);
+            }
+            $event['login'] = $this->refusal('AUTH0_PASSWORD_LOGIN_FOUNDERS_ONLY');
+        }
+    }
+
+    public function return_after_login($event)
+    {
+        $target = $this->take_return_target();
+
+        if ($this->provider->get_reauth_user_id() > 0) {
+            // phpBB adds the new admin session's sid, which the ACP requires
+            $event['redirect'] = $this->root_path . 'adm/index.' . $this->php_ext;
+        } else if ($target !== '' && !$event['admin'] && $this->provider->get_signed_in_user_id() > 0) {
+            $event['redirect'] = $target;
+        }
+    }
+
+    public function set_template_vars($event)
+    {
+        $vars = ['S_AUTH0_PASSWORD_FORM' => $this->shows_password_form()];
+
+        // Break-glass page: post the form back to itself, so that it (and any
+        // error) shows again rather than Apache sending the post to Auth0.
+        // This works without JavaScript.
+        if (!defined('ADMIN_START') && $this->request->variable('local', '') === '1') {
+            $vars['S_LOGIN_ACTION'] = append_sid($this->root_path . 'ucp.' . $this->php_ext, 'mode=login&amp;local=1');
+        }
+
+        $this->template->assign_vars($vars);
+    }
+
+    /**
+     * Send an Auth0-linked administrator to Auth0 to type their credentials again.
+     *
+     * Founders are left to phpBB's own password re-authentication.
+     */
+    protected function start_admin_reauth()
+    {
+        $data = $this->user->data;
+
+        if (empty($data['is_registered']) || (int) $data['user_type'] === USER_FOUNDER) {
+            return;
+        }
+        // phpBB refuses everyone else straight after this event
+        if (!$this->auth->acl_get('a_') || !$this->provider->is_linked($data['user_id'])) {
+            return;
+        }
+
+        $user_id = (int) $data['user_id'];
+
+        // The Auth0 callback is the ordinary sign-in URL, which phpBB sends
+        // signed-in members away from, so end this session first. On success
+        // phpBB opens the ACP with a new, admin session.
+        $this->user->session_kill();
+
+        error_log('[auth0] ACP re-authentication started for user_id=' . $user_id);
+        redirect($this->provider->reauth_url($user_id, time()), false, true);
+    }
+
+    /**
+     * Whether this page shows the username/password form rather than hiding it.
+     */
+    protected function shows_password_form()
+    {
+        if (defined('ADMIN_START') || $this->request->variable('local', '') === '1') {
+            return true;
+        }
+
+        // The Apache rules also leave the form alone when signing in to reach the ACP
+        return strpos(str_replace('%2F', '/', $this->request->variable('redirect', '')), 'adm/') === 0;
+    }
+
+    protected function is_auth0_error_return()
+    {
+        return $this->request->variable('login', '') === 'external'
+            && $this->request->is_set('oauth_service')
+            && $this->request->is_set('error', request_interface::GET)
+            && !$this->request->is_set('code', request_interface::GET);
+    }
+
+    protected function remember_return_target($redirect)
+    {
+        $target = login_state::sanitise_redirect($redirect);
+
+        if ($target === '') {
+            $this->user->set_cookie(self::RETURN_COOKIE, '', time() - 3600);
+        } else {
+            $this->user->set_cookie(self::RETURN_COOKIE, $target, time() + self::RETURN_TTL);
+        }
+    }
+
+    protected function take_return_target()
+    {
+        $name = $this->config['cookie_name'] . '_' . self::RETURN_COOKIE;
+        if (!$this->request->is_set($name, request_interface::COOKIE)) {
+            return '';
+        }
+
+        $value = $this->request->variable($name, '', true, request_interface::COOKIE);
+        $this->user->set_cookie(self::RETURN_COOKIE, '', time() - 3600);
+
+        return login_state::sanitise_redirect($value);
+    }
+
+    protected function refusal($language_key)
+    {
+        return [
+            'status'    => LOGIN_ERROR_EXTERNAL_AUTH,
+            'error_msg' => $language_key,
+            'user_row'  => ['user_id' => ANONYMOUS],
+        ];
     }
 }

@@ -1,15 +1,62 @@
 services:
-  auth.provider.oauth.service.auth0:
-    class: teasel\auth0\service\provider
-    arguments:
-      - '@config'
-      - '@request'
-    tags:
-      - { name: auth.provider.oauth.service }
-  teasel.auth0map.subscriber:
-    class: teasel\auth0\event\subscriber
-    arguments:
-      - '@dbal.conn'
-      - '@user'
-    tags: 
-      - { name: event.subscriber }
+    # phpBB finds OAuth services by this exact id; it is also the provider
+    # name stored in phpbb_oauth_accounts and the callback's oauth_service.
+    auth.provider.oauth.service.auth0:
+        class: teasel\auth0\service\provider
+        arguments:
+            - '@request'
+            - '@user'
+            - '@dbal.conn'
+            - '@log'
+            - '@teasel.auth0.user_resolver'
+            - '@teasel.auth0.group_sync'
+            - '%tables.auth_provider_oauth_token_storage%'
+            - '%tables.auth_provider_oauth_states%'
+            - '%tables.sessions%'
+        tags:
+            - { name: auth.provider.oauth.service }
+
+    teasel.auth0.user_resolver:
+        class: teasel\auth0\service\user_resolver
+        arguments:
+            - '@dbal.conn'
+            - '@config'
+            - '%core.root_path%'
+            - '%core.php_ext%'
+            - '%tables.users%'
+            - '%tables.groups%'
+            - '%tables.auth_provider_oauth_account_assoc%'
+
+    teasel.auth0.group_sync:
+        class: teasel\auth0\service\group_sync
+        arguments:
+            - '@dbal.conn'
+            - '%core.root_path%'
+            - '%core.php_ext%'
+            - '%tables.groups%'
+            - '%tables.user_group%'
+
+    # Event listeners must carry the event.listener tag; phpBB ignores any
+    # other tag, which is why the old subscriber never ran.
+    teasel.auth0.session_listener:
+        class: teasel\auth0\event\session_listener
+        arguments:
+            - '@request'
+        tags:
+            - { name: event.listener }
+
+    teasel.auth0.subscriber:
+        class: teasel\auth0\event\subscriber
+        arguments:
+            - '@auth'
+            - '@config'
+            - '@language'
+            - '@log'
+            - '@auth.provider.oauth.service.auth0'
+            - '@request'
+            - '@template'
+            - '@user'
+            - '%core.root_path%'
+            - '%core.php_ext%'
+        tags:
+            - { name: event.listener }

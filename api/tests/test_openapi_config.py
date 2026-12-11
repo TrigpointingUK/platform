@@ -31,8 +31,7 @@ def test_openapi_schema_has_security_requirements(client: TestClient):
 
     # Check that protected endpoints have security requirements
     protected_endpoints = [
-        f"{settings.API_V1_STR}/legacy/username-duplicates",
-        f"{settings.API_V1_STR}/legacy/email-duplicates",
+        f"{settings.API_V1_STR}/admin/cache/stats",
         f"{settings.API_V1_STR}/users/me",
     ]
 
@@ -42,7 +41,7 @@ def test_openapi_schema_has_security_requirements(client: TestClient):
                 if method in schema["paths"][endpoint_path]:
                     endpoint = schema["paths"][endpoint_path][method]
                     assert "security" in endpoint
-                    if endpoint_path.startswith(f"{settings.API_V1_STR}/legacy/"):
+                    if endpoint_path.startswith(f"{settings.API_V1_STR}/admin/"):
                         assert endpoint["security"] == [
                             {"OAuth2": ["openid", "profile", "api:admin"]}
                         ]

@@ -178,6 +178,39 @@ class TestTileProxyEndpoint:
             assert "max-age=31536000" in response.headers["cache-control"]
             assert response.headers["vary"] == "Origin"  # Required for CORS caching
 
+    @pytest.fixture
+    def as_user(self):
+        """Override get_current_user with a stub carrying the given scopes."""
+        from types import SimpleNamespace
+
+        from api.api.deps import get_current_user
+
+        def _set(scope: str):
+            user = SimpleNamespace(id=1, _token_payload={"scope": scope})
+            app.dependency_overrides[get_current_user] = lambda: user
+
+        yield _set
+        app.dependency_overrides.pop(get_current_user, None)
+
+    def test_usage_endpoint_rejects_non_admin(self, client, mock_tracker, as_user):
+        """Signed-in members without api:admin cannot read usage stats."""
+        as_user("api:write")
+
+        response = client.get("/v1/tiles/os/usage")
+
+        assert response.status_code == 403
+        mock_tracker.get_usage_stats.assert_not_called()
+
+    def test_usage_endpoint_allows_admin(self, client, mock_tracker, as_user):
+        """Admins can read usage stats."""
+        as_user("api:write api:admin")
+        mock_tracker.get_usage_stats.return_value = {"global": {}}
+
+        response = client.get("/v1/tiles/os/usage")
+
+        assert response.status_code == 200
+        assert response.json() == {"global": {}}
+
 
 @pytest.mark.integration
 class TestTileProxyIntegration:

@@ -72,7 +72,7 @@ class TLogCreate(BaseModel):
     fb_number: str = Field("", max_length=10)
     condition: str = Field(..., min_length=1, max_length=1)
     comment: str = ""
-    score: int = 0
+    score: int = Field(0, ge=0, le=10)
     source: str = Field("W", min_length=1, max_length=1)
 
 
@@ -86,5 +86,5 @@ class TLogUpdate(BaseModel):
     fb_number: Union[str, None] = Field(default=None, max_length=10)
     condition: Union[str, None] = Field(default=None, min_length=1, max_length=1)
     comment: Union[str, None] = None
-    score: Union[int, None] = None
+    score: Union[int, None] = Field(default=None, ge=0, le=10)
     source: Union[str, None] = Field(default=None, min_length=1, max_length=1)

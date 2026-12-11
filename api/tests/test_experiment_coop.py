@@ -106,6 +106,18 @@ class TestCoopEndpointValidation:
         assert resp.status_code == 404
         assert "not found" in resp.json()["detail"]
 
+    def test_skip_is_bounded(self, client, db, user_a, trigs):
+        resp = client.get(
+            "/v1/experiment/coop",
+            params={
+                "user_ids": str(user_a.id),
+                "filter_mode": "unvisited_by_me",
+                "skip": "100000000",
+            },
+            headers=_auth_headers(user_a),
+        )
+        assert resp.status_code == 422
+
     def test_too_many_users(self, client, db, user_a, trigs):
         ids = ",".join(str(i) for i in range(1, 12))
         resp = client.get(

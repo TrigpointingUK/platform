@@ -52,6 +52,8 @@ from api.schemas.connected_app import ConnectedApp, ConnectedAppsResponse
 from api.schemas.tphoto import TPhotoResponse
 from api.schemas.user import (
     CategoryTypeBreakdown,
+    PublicUserResponse,
+    PublicUserWithIncludes,
     SortDirection,
     TypeCount,
     UserBreakdown,
@@ -1530,7 +1532,7 @@ def browse_users(
     )
 
 
-@router.get("/{user_id}", response_model=UserWithIncludes)
+@router.get("/{user_id}", response_model=PublicUserWithIncludes)
 @cached(resource_type="user", ttl=21600, resource_id_param="user_id")  # 6 hours
 def get_user(
     user_id: int,
@@ -1553,9 +1555,9 @@ def get_user(
         raise HTTPException(status_code=404, detail="User not found")
 
     # Build base response using Pydantic model validation with member_since field
-    user_response = UserResponse.model_validate(user)
+    user_response = PublicUserResponse.model_validate(user)
     user_response.member_since = user.crt_date  # type: ignore
-    result = UserWithIncludes(**user_response.model_dump())
+    result = PublicUserWithIncludes(**user_response.model_dump())
 
     # Handle includes...
     tokens = {t.strip() for t in include.split(",")} if include else set()
@@ -1814,11 +1816,10 @@ def list_users(
     # Serialize users with optional stats
     items_serialized = []
     for u in items:
-        user_response = UserResponse.model_validate(u)
+        user_response = PublicUserResponse.model_validate(u)
         user_response.member_since = u.crt_date  # type: ignore
 
-        # Create UserWithIncludes response
-        result = UserWithIncludes(**user_response.model_dump())
+        result = PublicUserWithIncludes(**user_response.model_dump())
 
         # Add stats if requested
         if "stats" in tokens and int(u.id) in user_stats:

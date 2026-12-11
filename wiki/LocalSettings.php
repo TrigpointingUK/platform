@@ -113,11 +113,14 @@ if ($smtpUsername && $smtpPassword) {
 wfLoadExtension( 'PluggableAuth' );
 wfLoadExtension( 'OpenIDConnect' );
 
-# Disable password attempt throttling to prevent DoS attacks
-# Since we use Auth0 for authentication, MediaWiki's built-in throttling
-# is not needed and creates a vulnerability where bad actors can lock out
-# legitimate users by triggering failed login attempts
-$wgPasswordAttemptThrottle = [];
+# Local password login is a break-glass switch (MW_ENABLE_LOCAL_LOGIN). While it
+# is off, Auth0 handles all logins and MediaWiki's attempt throttle only lets
+# bad actors lock out users, so turn it off. While it is on, keep the default
+# throttle so local accounts, including sysops, can't be guessed without limit.
+$wgTrigEnableLocalLogin = getenv('MW_ENABLE_LOCAL_LOGIN') === 'true';
+if ( !$wgTrigEnableLocalLogin ) {
+  $wgPasswordAttemptThrottle = [];
+}
 
 $providerURL   = getenv('OIDC_PROVIDER_URL') ?: '';
 $clientID      = getenv('OIDC_CLIENT_ID') ?: '';
@@ -145,10 +148,22 @@ $wgOpenIDConnect_EmailProcessor = static function ( ?string $email, array $attri
 $wgGroupPermissions['*']['autocreateaccount'] = true;
 $wgGroupPermissions['*']['createaccount']     = false;  // Hide "Create account" link
 $wgPluggableAuth_EnableAutoLogin              = false;  // Anonymous access is permitted
-$wgPluggableAuth_EnableLocalLogin             = getenv('MW_ENABLE_LOCAL_LOGIN') === 'true';
+$wgPluggableAuth_EnableLocalLogin             = $wgTrigEnableLocalLogin;
 $wgPluggableAuth_EnableLocalProperties        = false;  // Users cannot edit their email address etc
 $wgPluggableAuth_EnableFastLogout             = true;   // Avoid additional logout confirmation page
 $wgPluggableAuth_ButtonLabelLogout            = 'Log out';
+
+# Auth0 is the only source of wiki rights, and it only reaches the wiki at
+# login (groupsync below). So nothing may keep a user signed in without going
+# back through Auth0: no "keep me logged in" tokens and no bot passwords.
+# Removing a role, blocking or deleting someone in Auth0 doesn't end their live
+# wiki sessions; see docs/runbooks/wiki-deprovision.md (make wiki-deprovision).
+$wgRememberMe         = 'never';
+$wgEnableBotPasswords = false;
+# Session lifetime in Valkey, renewed by activity: a session ends after 12-24
+# hours without a request, or when the browser is closed. ForceReauth means
+# every wiki login asks for the Auth0 password, so keep this generous.
+$wgObjectCacheSessionExpiry = 86400;
 
 $wgPluggableAuth_Config = [[
   'plugin' => 'OpenIDConnect',
@@ -253,6 +268,14 @@ $wgSitemapApiConfig['enabled'] = true;
 # Usage on the main page content: <trigvideo /> or <trigvideo src=".../master.m3u8" poster="...jpg" />
 $wgTrigHomeVideoHlsUrl = getenv('MW_HOME_HLS_URL') ?: 'https://trigpointinguk-videos.s3.eu-west-1.amazonaws.com/hls/hotine/v1/master.m3u8';
 $wgTrigHomeVideoPosterUrl = getenv('MW_HOME_HLS_POSTER_URL') ?: '';
+# Hosts that a <trigvideo> src or poster may point at, so page editors can't make
+# every main-page visitor fetch media from a server of their choosing. The hosts
+# of the configured video, poster and wiki are always allowed; add others with
+# MW_HOME_VIDEO_HOSTS (comma-separated host names).
+$wgTrigHomeVideoAllowedHosts = array_values( array_filter( array_map(
+    static fn ( $host ) => strtolower( trim( $host ) ),
+    explode( ',', getenv('MW_HOME_VIDEO_HOSTS') ?: '' )
+) ) );
 
 $wgHooks['ParserFirstCallInit'][] = static function ( $parser ) {
     $parser->setHook( 'trigvideo', 'wfTrigpointingRenderHomeVideoTag' );
@@ -293,6 +316,9 @@ function wfTrigpointingRenderHomeVideoTag( $input, array $args, $parser, $frame 
     $hlsUrlValue = $wgTrigHomeVideoHlsUrl;
     if ( isset( $args['src'] ) && trim( $args['src'] ) !== '' ) {
         $hlsUrlValue = trim( $args['src'] );
+        if ( !wfTrigpointingHomeVideoUrlAllowed( $hlsUrlValue ) ) {
+            return '';
+        }
     }
 
     if ( $hlsUrlValue === '' ) {
@@ -302,6 +328,9 @@ function wfTrigpointingRenderHomeVideoTag( $input, array $args, $parser, $frame 
     $posterUrlValue = $wgTrigHomeVideoPosterUrl;
     if ( isset( $args['poster'] ) && trim( $args['poster'] ) !== '' ) {
         $posterUrlValue = trim( $args['poster'] );
+        if ( !wfTrigpointingHomeVideoUrlAllowed( $posterUrlValue ) ) {
+            $posterUrlValue = '';
+        }
     }
 
     $hlsUrl = htmlspecialchars( $hlsUrlValue, ENT_QUOTES );
@@ -311,4 +340,27 @@ function wfTrigpointingRenderHomeVideoTag( $input, array $args, $parser, $frame 
     }
 
     return '<div class="trig-home-video" data-hls-src="' . $hlsUrl . '"' . $posterAttr . '></div>';
+}
+
+# True if $url is an https URL, without credentials, on an allowed host (see
+# $wgTrigHomeVideoAllowedHosts). Used for the src and poster a page supplies.
+function wfTrigpointingHomeVideoUrlAllowed( string $url ): bool {
+    global $wgTrigHomeVideoAllowedHosts, $wgTrigHomeVideoHlsUrl, $wgTrigHomeVideoPosterUrl, $wgServer;
+
+    $parts = parse_url( $url );
+    if ( !is_array( $parts ) || strtolower( $parts['scheme'] ?? '' ) !== 'https'
+        || !isset( $parts['host'] ) || isset( $parts['user'] ) || isset( $parts['pass'] )
+        || preg_match( '/[\\\\\s]/', $url ) ) {
+        return false;
+    }
+
+    $allowed = $wgTrigHomeVideoAllowedHosts;
+    foreach ( [ $wgTrigHomeVideoHlsUrl, $wgTrigHomeVideoPosterUrl, $wgServer ] as $configured ) {
+        $host = parse_url( $configured, PHP_URL_HOST );
+        if ( is_string( $host ) && $host !== '' ) {
+            $allowed[] = strtolower( $host );
+        }
+    }
+
+    return in_array( strtolower( $parts['host'] ), $allowed, true );
 }

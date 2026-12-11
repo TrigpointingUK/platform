@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from api.api.deps import get_db
 from api.api.lifecycle import lifecycle, openapi_lifecycle
+from api.core.logging import get_logger
 from api.crud import area as area_crud
 from api.crud import locations as locations_crud
 from api.crud import tlog as tlog_crud
@@ -27,6 +28,7 @@ from api.schemas.locations import (
 from api.utils.cache_decorator import cached
 
 router = APIRouter()
+logger = get_logger(__name__)
 
 
 def _create_excerpt(text: str, max_length: int = 150) -> str:
@@ -691,8 +693,9 @@ def search_logs_substring(
         return SearchCategoryResults(
             total=total, items=items, has_more=total > skip + len(items), query=q
         )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Search failed: {str(e)}")
+    except Exception:
+        logger.exception("Log substring search failed")
+        raise HTTPException(status_code=500, detail="Search failed")
 
 
 @router.get(
@@ -720,6 +723,8 @@ def search_logs_regex(
             total=total, items=items, has_more=total > skip + len(items), query=q
         )
     except DatabaseError as e:
-        raise HTTPException(status_code=400, detail=f"Invalid regex pattern: {str(e)}")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Search failed: {str(e)}")
+        logger.info(f"Log regex search rejected by database: {e.orig}")
+        raise HTTPException(status_code=400, detail="Invalid regex pattern")
+    except Exception:
+        logger.exception("Log regex search failed")
+        raise HTTPException(status_code=500, detail="Search failed")

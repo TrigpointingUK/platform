@@ -462,3 +462,6 @@ def test_admin_migration_creates_verified_user_without_verification_email(
     assert (method, endpoint) == ("POST", "users")
     assert body["email_verified"] is True
     assert body["verify_email"] is False
+    # Real names are public-profile fields in TUK only, never stored in Auth0.
+    assert "given_name" not in body
+    assert "family_name" not in body

@@ -22,6 +22,7 @@ from api.core.telemetry import initialize_telemetry
 from api.core.timing import TimingMiddleware
 from api.core.vary import VaryDedupeMiddleware
 from api.db.database import get_db
+from api.utils.ip_address import get_client_ip
 
 logger = logging.getLogger(__name__)
 
@@ -174,9 +175,6 @@ def custom_openapi() -> dict:
     }
 
     admin_endpoints = {
-        f"{settings.API_V1_STR}/legacy/username-duplicates",
-        f"{settings.API_V1_STR}/legacy/email-duplicates",
-        f"{settings.API_V1_STR}/legacy/migrate_users",
         f"{settings.API_V1_STR}/admin/cache/stats",
         f"{settings.API_V1_STR}/admin/cache",
         f"{settings.API_V1_STR}/photos/{{photo_id}}/evaluate",
@@ -253,7 +251,7 @@ async def database_error_handler(request: Request, exc: DatabaseError):
             "method": request.method,
             "url": str(request.url),
             "path": request.url.path,
-            "client": request.client.host if request.client else None,
+            "client": get_client_ip(request),
             "db_error_type": db_error_class,
         },
     )
@@ -295,7 +293,7 @@ async def global_exception_handler(request: Request, exc: Exception):
             "method": request.method,
             "url": str(request.url),
             "path": request.url.path,
-            "client": request.client.host if request.client else None,
+            "client": get_client_ip(request),
         },
     )
 
@@ -347,12 +345,7 @@ class AccessLoggingMiddleware(BaseHTTPMiddleware):
         method = request.method
         path = request.url.path
         query = str(request.url.query) if request.url.query else None
-        client_ip = request.client.host if request.client else "unknown"
-
-        # Get CF-Connecting-IP if behind Cloudflare
-        cf_ip = request.headers.get("CF-Connecting-IP")
-        if cf_ip:
-            client_ip = cf_ip
+        client_ip = get_client_ip(request)
 
         try:
             response = await call_next(request)
@@ -458,7 +451,6 @@ def health_check(db: Session = Depends(get_db)):
 
     # Check database connectivity
     db_status = "unknown"
-    db_error = None
     try:
         # Query trig table to verify database connectivity
         # Use a simple count query that doesn't depend on specific data existing
@@ -468,8 +460,8 @@ def health_check(db: Session = Depends(get_db)):
         # Don't log successful health checks - they happen every few seconds
     except Exception as e:
         db_status = "error"
-        db_error = str(e)
-        # Only log failures - this is important
+        # Only log failures - this is important. The exception text stays in
+        # the logs: it can name the RDS host, port and role.
         logger.error(f"Database health check failed: {e}")
 
     # Return unhealthy status if database is not connected
@@ -482,7 +474,6 @@ def health_check(db: Session = Depends(get_db)):
                 "version": version_info["version"],
                 "build_time": version_info["build_time"],
                 "database": db_status,
-                "error": db_error,
             },
         )
 

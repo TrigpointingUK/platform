@@ -1,8 +1,8 @@
 {
     "name": "teasel/auth0",
     "type": "phpbb-extension",
-    "description": "Auth0 OAuth service for phpBB",
-    "version": "1.0.0",
+    "description": "Auth0 sign-in for the TrigpointingUK forum",
+    "version": "2.0.0",
     "license": "MIT",
     "authors": [
         {

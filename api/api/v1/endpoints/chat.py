@@ -85,7 +85,11 @@ async def chat(
     def event_stream():
         try:
             for event in stream_response(messages, db):
-                yield f"data: {json.dumps(event)}\n\n"
+                if event["type"] == "keepalive":
+                    # SSE comment: keeps proxies from timing out, ignored by clients.
+                    yield ": keepalive\n\n"
+                else:
+                    yield f"data: {json.dumps(event)}\n\n"
         except Exception as exc:
             logger.exception("SSE stream error")
             yield f'data: {json.dumps({"type": "error", "message": str(exc)})}\n\n'

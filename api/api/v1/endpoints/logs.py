@@ -25,34 +25,10 @@ from api.schemas.tphoto import TPhotoResponse
 from api.services.coordinate_service import convert_osgb_to_wgs84
 from api.utils.cache_decorator import cached
 from api.utils.geodesy import haversine_distance
+from api.utils.ip_address import get_client_ip_for_storage
 from api.utils.url import join_url
 
 router = APIRouter()
-
-
-def get_client_ip(request: Request) -> str:
-    """
-    Extract client IP address from request, considering proxy headers.
-    Checks in order: CF-Connecting-IP (Cloudflare), X-Forwarded-For (ALB), X-Real-IP, client.host
-    """
-    # Cloudflare header (most reliable when behind Cloudflare)
-    cf_ip = request.headers.get("CF-Connecting-IP")
-    if cf_ip:
-        return cf_ip
-
-    # X-Forwarded-For from ALB (takes first IP in list)
-    forwarded_for = request.headers.get("X-Forwarded-For")
-    if forwarded_for:
-        # X-Forwarded-For can be a comma-separated list, take the first (original client)
-        return forwarded_for.split(",")[0].strip()
-
-    # X-Real-IP header
-    real_ip = request.headers.get("X-Real-IP")
-    if real_ip:
-        return real_ip
-
-    # Fallback to direct connection IP
-    return request.client.host if request.client else "127.0.0.1"
 
 
 def enrich_logs_with_names(
@@ -186,7 +162,13 @@ def enrich_logs_with_names(
 def list_logs(
     trig_id: Optional[int] = Query(None),
     user_id: Optional[int] = Query(None),
-    order: Optional[str] = Query(None),
+    order: Optional[str] = Query(
+        None,
+        description=(
+            "Comma-separated sort keys: id | date | time | score | trig_id | "
+            "user_id (prefix with - to reverse). Default -date,-time,-id"
+        ),
+    ),
     skip: int = Query(0, ge=0),
     limit: int = Query(10, ge=1, le=100),
     include: Optional[str] = Query(
@@ -306,6 +288,12 @@ def list_logs(
             },
             "links": {"self": "/v1/logs?mode=recent", "next": None, "prev": None},
         }
+
+    if order:
+        try:
+            tlog_crud.parse_log_order(order)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     # Parse groups from comma-separated string
     parsed_groups: Optional[List[str]] = None
@@ -584,10 +572,7 @@ def create_log(
     is required.
     """
     # Get client IP address (normalized for varchar(15) storage)
-    from api.utils.ip_address import get_client_ip_normalized
-
-    raw_ip = get_client_ip(request)
-    client_ip = get_client_ip_normalized(raw_ip)
+    client_ip = get_client_ip_for_storage(request)
 
     if draft:
         # Check for existing draft for this user/trig - return it if found

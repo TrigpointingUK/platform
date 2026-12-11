@@ -105,34 +105,42 @@ PHP
     php /tmp/fix_avatars.php || true
 fi
 
-#if [ ! -f /var/www/html/config.php ]; then
-cat > /var/www/html/config.php <<PHP
+# Write config.php from the environment. var_export quotes every value, so a
+# password containing quotes or backslashes cannot break (or inject into) it.
+# Never print this file: it holds the database password.
+php <<'PHP'
 <?php
-\$dbms = 'phpbb\\db\\driver\\mysqli';
-\$dbhost = '${PHPBB_DB_HOST}';
-\$dbport = '';
-\$dbname = '${PHPBB_DB_NAME}';
-\$dbuser = '${PHPBB_DB_USER}';
-\$dbpasswd = '${PHPBB_DB_PASS}';
-\$table_prefix = '${PHPBB_TABLE_PREFIX}';
-\$phpbb_adm_relative_path = 'adm/';
-\$acm_type = 'phpbb\\cache\\driver\\file';
-\$load_extensions = '';
+function env_value($name)
+{
+    $value = getenv($name);
+    return var_export($value === false ? '' : $value, true);
+}
 
-@define('PHPBB_INSTALLED', true);
-@define('PHPBB_ENVIRONMENT', 'production');
+$lines = [
+    '<?php',
+    '$dbms = ' . var_export('phpbb\\db\\driver\\mysqli', true) . ';',
+    '$dbhost = ' . env_value('PHPBB_DB_HOST') . ';',
+    "\$dbport = '';",
+    '$dbname = ' . env_value('PHPBB_DB_NAME') . ';',
+    '$dbuser = ' . env_value('PHPBB_DB_USER') . ';',
+    '$dbpasswd = ' . env_value('PHPBB_DB_PASS') . ';',
+    '$table_prefix = ' . env_value('PHPBB_TABLE_PREFIX') . ';',
+    "\$phpbb_adm_relative_path = 'adm/';",
+    '$acm_type = ' . var_export('phpbb\\cache\\driver\\file', true) . ';',
+    "\$load_extensions = '';",
+    '',
+    "@define('PHPBB_INSTALLED', true);",
+    "@define('PHPBB_ENVIRONMENT', 'production');",
+    '',
+];
+
+if (file_put_contents('/var/www/html/config.php', implode("\n", $lines)) === false) {
+    fwrite(STDERR, "Could not write config.php\n");
+    exit(1);
+}
 PHP
 chown www-data:www-data /var/www/html/config.php
-#fi
-
-
-ls -al /var/www/html
-ls -alR /var/www/html/files
-ls -alR /var/www/html/store
-ls -alR /var/www/html/images/avatars/upload
-cat /var/www/html/config.php
-
-find /mnt/phpbb -type d -print
+chmod 640 /var/www/html/config.php
 
 # Apply custom green theme by appending import to colours.css
 if [ -f /var/www/html/styles/prosilver/theme/colours.css ]; then

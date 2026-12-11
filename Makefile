@@ -3,12 +3,13 @@ orientation-model:
 	python -m pip install -q -r requirements-train.txt
 	python scripts/train_export_orientation.py --data ./res/orientation_data --output ./res/models/orientation_classifier.onnx --epochs 3 --batch-size 64 --lr 1e-3
 	@echo "Model exported to res/models/orientation_classifier.onnx"
-.PHONY: help install install-dev test test-cov lint format type-check security build clean docker-build \
+.PHONY: help wiki-deprovision install install-dev test test-cov lint format type-check security build clean docker-build \
 	run-staging postgres-tunnel bastion-ssm-shell bastion-allow-my-ip \
 	redis-tunnel redis-cli \
 	dev-stack dev-stack-attach dev-stack-stop dev-stack-status \
 	test-db-start test-db-stop \
 	web-install web-dev web-build web-test web-lint web-type-check \
+	forum-test forum-e2e \
 	help-videos-install help-videos help-videos-status \
 	migration-create migration-history send-archives \
 	migrate-staging migrate-production migrate-status downgrade-staging \
@@ -150,6 +151,14 @@ ecs-exec-mediawiki: ## Open a shell in the first running mediawiki ECS task (req
 	[ "$$TASK_ARN" != "None" ] && [ -n "$$TASK_ARN" ] || { echo "❌ No running mediawiki task found"; exit 1; }; \
 	echo "🖥️  Executing shell on $$TASK_ARN"; \
 	aws ecs execute-command --region $(AWS_REGION) --cluster trigpointing-cluster --task "$$TASK_ARN" --container trigpointing-mediawiki --interactive --command "/bin/bash"
+
+wiki-deprovision: ## End a user's wiki sessions and remove Auth0-managed groups: SUB='auth0|…' [DRY_RUN=1]
+	@command -v aws >/dev/null 2>&1 || { echo "❌ aws CLI not found."; exit 1; }
+	@printf '%s' '$(SUB)' | grep -Eq '^[A-Za-z0-9_-]+\|[A-Za-z0-9_.-]+$$' || { echo "❌ Set SUB to an Auth0 user_id, e.g. make wiki-deprovision SUB='auth0|abc123'"; exit 1; }
+	@TASK_ARN=$$(aws ecs list-tasks --region $(AWS_REGION) --cluster trigpointing-cluster --service-name trigpointing-mediawiki-common --desired-status RUNNING --query 'taskArns[0]' --output text); \
+	[ "$$TASK_ARN" != "None" ] && [ -n "$$TASK_ARN" ] || { echo "❌ No running mediawiki task found"; exit 1; }; \
+	aws ecs execute-command --region $(AWS_REGION) --cluster trigpointing-cluster --task "$$TASK_ARN" --container trigpointing-mediawiki --interactive \
+	  --command "bash -c 'cd /var/www/html && php maintenance/run.php deprovisionAuth0User --sub \"$(SUB)\" $(if $(DRY_RUN),--dry-run,); sleep 3'"
 
 # Development setup
 install: ## Install production dependencies
@@ -355,7 +364,7 @@ tf-validate: ## Validate Terraform configuration
 pre-commit: ## Run pre-commit hooks
 	pre-commit run --all-files
 
-ci: terraform-format-check tf-validate test-db-start format-check lint type-check security test web-lint web-type-check web-test test-db-stop ## Run all CI checks
+ci: terraform-format-check tf-validate test-db-start format-check lint type-check security test web-lint web-type-check web-test forum-test test-db-stop ## Run all CI checks
 
 # Web application targets
 web-install: ## Install web application dependencies
@@ -375,6 +384,14 @@ web-lint: ## Lint web application code
 
 web-type-check: ## Type check web application
 	cd web && npm run type-check
+
+# Forum (phpBB) targets
+forum-test: ## Lint the forum's Auth0 extension and run its unit tests (Docker, PHP 8.2)
+	docker run --rm -v "$(CURDIR)/forum:/forum:ro" php:8.2-cli sh -c \
+		'for f in $$(find /forum/ext/teasel -name "*.php"); do php -l "$$f" >/dev/null || exit 1; done; php /forum/tests/unit/run.php'
+
+forum-e2e: ## Forum sign-in end-to-end tests: real image, MySQL and a fake Auth0 (Docker, a few minutes)
+	forum/tests/e2e/run.sh
 
 help-videos-install: ## Install the help video recorder and its Chromium
 	cd help-videos && npm ci && npx playwright install chromium

@@ -1,138 +1,151 @@
-# Auth0 SSO Enforcement for phpBB
+# teasel/auth0: Auth0 sign-in for the TrigpointingUK forum
 
-This extension enforces Auth0 as the primary authentication method for phpBB, with username/password login available only as a break-glass option for administrators.
+Members sign in to the forum with their TrigpointingUK (Auth0) account. A
+username/password form remains as a break-glass route, for **founder accounts
+only**.
 
-## Features
+phpBB's own OAuth provider (`auth_method = oauth`) drives the flow. This
+extension adds the Auth0 service it calls, and enforces the sign-in policy
+through phpBB events.
 
-1. **Auto-redirect to Auth0**: All login attempts are automatically redirected to Auth0 OAuth login
-2. **Hidden username/password forms**: Login forms with username/password fields are hidden via CSS
-3. **Rewritten login links**: JavaScript rewrites all login links throughout the site to point to Auth0
-4. **Apache-level redirects**: Server-level redirects ensure all login URLs lead to Auth0
-5. **Break-glass admin access**: Adding `?local=1` to any login URL allows traditional username/password login
+## How a sign-in works
 
-## How It Works
+1. A login link or a members-only page sends the visitor to
+   `ucp.php?mode=login&login=external&oauth_service=auth.provider.oauth.service.auth0&redirect=…`.
+   Apache also redirects plain `ucp.php?mode=login` there.
+2. The extension remembers the `redirect` page in a short-lived cookie,
+   because the OAuth callback URL is fixed. `service/auth0.php` then sends
+   the visitor to Auth0 with:
+   - a random `state`, stored against the phpBB session (stops login CSRF);
+   - a PKCE challenge, so an intercepted code can't be redeemed.
+3. Auth0 returns to the same URL with `code` and `state`. In
+   `service/provider.php`, `perform_auth_login()`:
+   - checks and spends the state;
+   - exchanges the code, sending the PKCE verifier;
+   - validates the ID token (issuer, audience, lifetime), the only token used.
+     Auth0's access and refresh tokens are never stored.
+   - finds the forum account linked to the Auth0 `sub`. On first sign-in it
+     links or creates one (see below).
+   - refuses deactivated accounts;
+   - syncs Auth0 roles to forum groups;
+   - returns the `sub`.
+4. phpBB then finishes the sign-in itself: ban check, session, redirect.
+   `event/subscriber.php` makes the session persistent, as far as the board's
+   "remember me" settings allow, and sends the member back to the page they
+   started from.
 
-### 1. Apache Redirects (`apache/phpbb-auth0.conf`)
+If Auth0 comes back with an error instead of a code, the login page shows a
+message rather than sending the visitor straight back to Auth0. On a
+members-only page, the page's script sends a guest to Auth0 automatically.
+It does this at most twice in two minutes, and never when the page shows a
+sign-in error.
 
-The Apache configuration catches all `ucp.php?mode=login` requests and redirects them to the Auth0 OAuth service, unless:
-- `?local=1` is present (break-glass admin login)
-- `?login=external` is already present (already an OAuth request)
+## First sign-in: linking and creating accounts
 
-Registration and password reset endpoints are blocked entirely (return HTTP 403).
+Run by `service/user_resolver.php`, serialised with a MySQL named lock:
 
-### 2. PHP Event Listeners (`event/subscriber.php`)
+- The email must be verified in Auth0. Otherwise nothing is linked or created,
+  because anyone can sign up to Auth0 with someone else's address.
+- An existing account with that email is linked. If several accounts share the
+  address, the one with the most posts wins, then the most recent visit.
+- These are never linked automatically: founder accounts, and accounts already
+  linked to another Auth0 identity. The member is told to contact the
+  administrators.
+- Otherwise a new account is created: username from the Auth0 nickname, never
+  the email address. It joins Registered users, and Newly registered users
+  while `new_member_post_limit` applies.
 
-The extension subscribes to `core.page_header` and:
-- **Auto-redirects**: If a user reaches the login page without `?local=1`, they're immediately redirected to Auth0
-- **Injects CSS**: Hides username/password forms, register links, and password reset links site-wide
-- **Injects JavaScript**: Rewrites all login links in the DOM to point to Auth0 OAuth
+## Administrators
 
-### 3. OAuth Account Mapping
+**Role sync.** On every Auth0 sign-in, before the session exists,
+`service/group_sync.php` brings group membership in line with the roles in the
+ID token claim `https://trigpointing.uk/roles` (env `AUTH0_GROUPS_CLAIM`):
 
-The extension automatically:
-- Links Auth0 accounts to existing phpBB users by email
-- Creates new phpBB users for first-time Auth0 logins
-- Syncs group memberships from Auth0 claims
-- Handles the OAuth flow to complete user sessions
+| Auth0 role | Forum group |
+| --- | --- |
+| `forum-admin` | ADMINISTRATORS |
+| `api-admin` | ADMINISTRATORS |
 
-## Break-Glass Admin Login
+The group is added when either role is present and removed when neither is.
+Other groups are never touched, and neither are founders. The map is in code
+(`group_sync::ROLE_GROUPS`) on purpose. phpBB's own helpers make the changes,
+so they also appear in the ACP admin log.
 
-If Auth0 is unavailable or you need emergency access, administrators can:
+**Opening the ACP.** phpBB asks for re-authentication before the ACP:
 
-1. Access the login page with `?local=1`: `https://forum.example.com/ucp.php?mode=login&local=1`
-2. The username/password form will be visible
-3. Standard phpBB authentication will be used
+- **Auth0-linked administrators** are sent to Auth0 with `prompt=login` and
+  `max_age=0`, so they type their credentials again. The ID token's
+  `auth_time` must be recent, and the identity must be theirs. phpBB then
+  gives them a non-persistent admin session and opens the ACP. Their ordinary
+  session ends when re-authentication starts, so abandoning it signs them out.
+- **Founders** use phpBB's normal password re-authentication.
 
-**Important**: Keep admin credentials secure and documented for emergency use.
+Both outcomes are written to the ACP admin log (`LOG_ADMIN_AUTH_SUCCESS` /
+`LOG_ADMIN_AUTH_FAIL`).
 
-## Configuration
+## Break-glass: founder password sign-in
 
-### Required Apache Configuration
+For when Auth0 is down or misconfigured:
 
-Include `apache/phpbb-auth0.conf` in your Apache virtual host configuration:
+1. Open `https://forum.trigpointing.uk/ucp.php?mode=login&local=1`.
+2. Sign in with a **founder** account's forum username and password.
+3. Open the ACP and give the password again.
 
-```apache
-Include /path/to/forum/apache/phpbb-auth0.conf
-```
+The server enforces this in `core.auth_login_session_create_before`, the one
+point every password sign-in passes through: anyone else is refused, whether or
+not their password was right. The form posts back to `?local=1` by itself, so
+it works without JavaScript. Keep the founder passwords long, random and stored
+safely: this form is reachable from the internet, and phpBB's only throttle is
+a captcha after three failures.
 
-Or if running in Docker, mount it in the container:
+Apache also blocks `mode=register`, `mode=sendpassword` and `mode=login_link`.
+Linking extra accounts from the UCP is refused in code.
 
-```yaml
-volumes:
-  - ./forum/apache/phpbb-auth0.conf:/etc/apache2/conf-enabled/phpbb-auth0.conf
-```
+## Real visitor IP
 
-### Environment Variables
+Behind Cloudflare and the load balancer, `REMOTE_ADDR` is a load-balancer
+node, so `event/session_listener.php` substitutes `CF-Connecting-IP`. It does
+so only when the connection comes from a private address; the load balancer
+accepts only Cloudflare. This keeps phpBB's session IP check from logging
+members out whenever a request arrives through a different node. It also makes
+IP bans, login limits and poster IPs refer to real visitors.
 
-- `AUTH0_GROUPS_CLAIM`: Custom claim name for phpBB groups (default: `https://forum.trigpointing.uk/phpbb_groups`)
-- `AUTH0_GROUP_MAP_JSON`: JSON mapping of Auth0 roles to phpBB groups (default: `{"forum-admin": "ADMINISTRATORS", "forum-mod": "GLOBAL_MODERATORS"}`)
+## Settings
 
-### phpBB OAuth Configuration
+Environment, from the ECS task definition:
 
-In phpBB Admin Panel > Client Communication > Authentication:
-1. Enable the Auth0 OAuth provider
-2. Configure Client ID and Client Secret from Auth0
-3. Set the OAuth service name to: `auth.provider.oauth.service.auth0`
+| Variable | Purpose |
+| --- | --- |
+| `AUTH0_DOMAIN` | Auth0 custom domain, e.g. `auth.trigpointing.uk` |
+| `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` | the forum application in Auth0 |
+| `AUTH0_GROUPS_CLAIM` | roles claim (default `https://trigpointing.uk/roles`) |
 
-## User Experience
+Auth0 must allow the callback
+`https://forum.trigpointing.uk/ucp.php?mode=login&login=external&oauth_service=auth.provider.oauth.service.auth0`.
 
-### For Regular Users
+Recommended board settings (ACP → General → Server configuration):
 
-1. Click "Login" anywhere on the forum
-2. Automatically redirected to Auth0 login page
-3. After Auth0 authentication, redirected back to forum as logged-in user
-4. No username/password forms visible
+| Setting | Value | Why |
+| --- | --- | --- |
+| Security → Allow persistent logins | Yes | Members stay signed in between visits |
+| Security → Persistent login key expiration length | 30 days | How long "remember me" lasts without a visit |
+| Security → Session IP validation | A.B.C | Tolerates a changing last octet; persistent logins cover larger changes |
+| Cookie → Cookie domain | `forum.trigpointing.uk` | Keeps forum cookies away from the other subdomains |
+| Cookie → Cookie name | a new value | Change it with the domain, so old cookies are ignored |
 
-### For Administrators (Emergency)
+## Tests
 
-1. Navigate to: `ucp.php?mode=login&local=1`
-2. Username/password form is visible
-3. Log in with phpBB credentials
-4. Use this only when Auth0 is unavailable
+- `make forum-test`: PHP lint plus unit tests of the pure helpers
+  (`forum/tests/unit/run.php`).
+- `make forum-e2e`: builds the real image and installs phpBB on MySQL.
+  Against a fake Auth0, it drives every route above: CSRF, PKCE, linking,
+  deactivation, role sync, the break-glass form, ACP re-authentication and
+  persistent sessions. See `forum/tests/e2e/run.sh`.
 
-## Security Considerations
-
-1. **Defense in depth**: Multiple layers (Apache, PHP redirect, JavaScript, CSS) ensure SSO enforcement
-2. **Emergency access**: `?local=1` parameter provides controlled break-glass access
-3. **No registration**: Local registration is blocked at Apache level
-4. **No password reset**: Password reset is blocked to prevent social engineering
-
-## Testing
-
-After deployment, verify:
-
-1. ✅ Login links redirect to Auth0
-2. ✅ Direct navigation to `ucp.php?mode=login` redirects to Auth0
-3. ✅ Username/password forms are hidden
-4. ✅ `ucp.php?mode=login&local=1` shows username/password form
-5. ✅ Registration links are hidden/blocked
-6. ✅ Password reset links are hidden/blocked
-
-## Troubleshooting
-
-### Users see username/password form
-
-- Check Apache configuration is loaded: `apache2ctl -S`
-- Check PHP extension is enabled: Admin Panel > Extensions
-- Clear phpBB cache: `rm -rf cache/*`
-
-### Apache redirects not working
-
-- Verify `mod_rewrite` is enabled: `a2enmod rewrite && systemctl reload apache2`
-- Check Apache error logs: `tail -f /var/log/apache2/error.log`
-- Ensure `.htaccess` or virtual host allows `RewriteEngine On`
-
-### JavaScript not rewriting links
-
-- Check browser console for errors
-- Verify template cache is cleared
-- Check that `core.page_header` event is firing (check `/tmp/auth0_debug.log`)
+CI runs both before building the image. Merging to `main` deploys straight to
+production, and the forum has no staging.
 
 ## Logging
 
-The extension logs to:
-- `error_log` (Docker stdout/stderr)
-- `/tmp/auth0_debug.log` (fallback)
-
-Look for lines prefixed with `[auth0]` for debugging.
-
+Lines start `[auth0]` and go to the container log through PHP's `error_log`.
+They give forum user ids, never email addresses or tokens.

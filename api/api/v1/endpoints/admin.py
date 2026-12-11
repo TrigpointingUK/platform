@@ -71,6 +71,7 @@ from api.services.cache_invalidator import (
 from api.services.cache_service import cache_delete_pattern, get_redis_client
 from api.services.email_service import email_service
 from api.services.user_stats import refresh_user_activity_summary
+from api.utils.ip_address import get_client_ip_for_storage
 
 logger = get_logger(__name__)
 router = APIRouter()
@@ -454,8 +455,6 @@ def migrate_user_to_auth0(
             username=str(user.name),
             email=email,
             legacy_user_id=user_id,
-            firstname=str(user.firstname) if user.firstname else None,
-            surname=str(user.surname) if user.surname else None,
         )
     except Auth0EmailAlreadyExistsError:
         raise HTTPException(
@@ -679,8 +678,6 @@ def reissue_legacy_user_email(
             username=str(user.name),
             email=new_email,
             legacy_user_id=user_id,
-            firstname=str(user.firstname) if user.firstname else None,
-            surname=str(user.surname) if user.surname else None,
         )
     except Auth0EmailAlreadyExistsError:
         raise HTTPException(
@@ -997,10 +994,8 @@ def create_trig_admin(
     user_added is set to 0 (admin-created trigs are trusted).
     Postcode is auto-computed from WGS84 coordinates (NULL if >5km away).
     """
-    from api.utils.ip_address import get_client_ip_normalized
 
-    raw_ip = request.client.host if request.client else "unknown"
-    client_ip = get_client_ip_normalized(raw_ip)
+    client_ip = get_client_ip_for_storage(request)
 
     # Auto-generate waypoint
     waypoint = trig_crud.get_next_waypoint(db)
@@ -1124,10 +1119,7 @@ def update_trig_admin(
         raise HTTPException(status_code=404, detail="Trigpoint not found")
 
     # Get client IP address (normalized for varchar(15) storage)
-    from api.utils.ip_address import get_client_ip_normalized
-
-    raw_ip = request.client.host if request.client else "unknown"
-    client_ip = get_client_ip_normalized(raw_ip)
+    client_ip = get_client_ip_for_storage(request)
 
     # Auto-set postcode based on WGS coordinates
     # Set to nearest postcode if within 5km, otherwise NULL
@@ -1292,10 +1284,7 @@ def move_trig_to_log_location(
         )
 
     # Get client IP address
-    from api.utils.ip_address import get_client_ip_normalized
-
-    raw_ip = request.client.host if request.client else "unknown"
-    client_ip = get_client_ip_normalized(raw_ip)
+    client_ip = get_client_ip_for_storage(request)
 
     # Convert log's OSGB to WGS84 using OSTN15 for accuracy
     wgs_long, wgs_lat, _ = convert_osgb_to_wgs84(
@@ -1414,10 +1403,7 @@ def set_trig_condition_from_log(
         )
 
     # Get client IP address
-    from api.utils.ip_address import get_client_ip_normalized
-
-    raw_ip = request.client.host if request.client else "unknown"
-    client_ip = get_client_ip_normalized(raw_ip)
+    client_ip = get_client_ip_for_storage(request)
 
     # Format timestamp for attention_comment
     timestamp_str = datetime.now(UTC).strftime("%d %b %Y %H:%M:%S")

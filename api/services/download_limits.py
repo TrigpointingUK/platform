@@ -30,6 +30,7 @@ DOWNLOAD_LIMITS = {
     "trigs_geojson": {"per_user_hourly": 10, "per_user_daily": 20},
     "trigs_kml": {"per_user_hourly": 10, "per_user_daily": 20},
     "trigs_gpx": {"per_user_hourly": 10, "per_user_daily": 20},
+    "trigs_kmz": {"per_user_hourly": 10, "per_user_daily": 20},
     "my_logs": {"per_user_daily": 20},
     "my_photos_metadata": {"per_user_daily": 10},
     "my_photos_zip": {"per_user_weekly": 1},  # Expensive operation
@@ -108,6 +109,24 @@ class DownloadRateLimiter:
         env = settings.ENVIRONMENT
         return f"fastapi:{env}:downloads:{period}:{period_key}:{identifier}:{download_type}"
 
+    def _resolve_limit_key(self, download_type: str) -> Optional[str]:
+        """
+        Map a caller's download type to its entry in the limits table.
+
+        Trig exports pass their format ('csv', 'kmz', ...) and are stored
+        under 'trigs_<format>'; other exports (e.g. 'my_logs') are stored
+        under their own name.
+
+        Returns:
+            The limits-table key, or None if the type has no configured limits
+        """
+        if download_type in self.limits:
+            return download_type
+        prefixed = f"trigs_{download_type}"
+        if prefixed in self.limits:
+            return prefixed
+        return None
+
     def _get_counter(self, key: str) -> int:
         """Get current counter value from Redis."""
         if not self.redis_client:
@@ -164,14 +183,17 @@ class DownloadRateLimiter:
             logger.debug("Redis unavailable, allowing download without limit check")
             return True, None
 
-        # Build limit key for authenticated user
-        limit_key = f"trigs_{download_type}"
-        identifier = f"user:{user_id}"
+        limit_key = self._resolve_limit_key(download_type)
+        if limit_key is None:
+            # Fail closed: an export without configured limits is a bug, not
+            # a licence for unlimited downloads.
+            logger.error(
+                f"No download limits configured for type {download_type!r}; denying"
+            )
+            return False, "Downloads of this type are not currently available."
 
-        limits = self.limits.get(limit_key, {})
-        if not limits:
-            # No limits configured for this download type
-            return True, None
+        identifier = f"user:{user_id}"
+        limits = self.limits[limit_key]
 
         # Check hourly limit
         if "per_user_hourly" in limits:
@@ -239,13 +261,15 @@ class DownloadRateLimiter:
         if not self.redis_client:
             return
 
-        # Build limit key for authenticated user
-        limit_key = f"trigs_{download_type}"
-        identifier = f"user:{user_id}"
-
-        limits = self.limits.get(limit_key, {})
-        if not limits:
+        limit_key = self._resolve_limit_key(download_type)
+        if limit_key is None:
+            logger.error(
+                f"No download limits configured for type {download_type!r}; not recorded"
+            )
             return
+
+        identifier = f"user:{user_id}"
+        limits = self.limits[limit_key]
 
         # Increment hourly counter (TTL: 2 hours)
         if "per_user_hourly" in limits:
@@ -280,14 +304,16 @@ class DownloadRateLimiter:
         if not self.redis_client:
             return {"error": "Redis not available"}
 
-        limit_key = f"trigs_{download_type}"
+        limit_key = self._resolve_limit_key(download_type)
         identifier = f"user:{user_id}"
 
-        limits = self.limits.get(limit_key, {})
         stats: dict = {
             "download_type": download_type,
             "user_id": user_id,
         }
+        if limit_key is None:
+            return stats
+        limits = self.limits[limit_key]
 
         if "per_user_hourly" in limits:
             hourly_limit = limits["per_user_hourly"]

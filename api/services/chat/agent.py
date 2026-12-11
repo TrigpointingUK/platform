@@ -7,6 +7,8 @@ and/or Text-to-SQL tools.
 import json
 import logging
 from collections.abc import Generator
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any
 
 from openai import OpenAI
@@ -23,6 +25,10 @@ from api.services.chat.tools import (
 logger = logging.getLogger(__name__)
 
 MODEL = "gpt-4.1"
+
+# A database query can run for up to a minute, which matches the ALB's
+# default 60 s idle timeout. Keep the SSE stream alive while a tool runs.
+KEEPALIVE_INTERVAL_S = 15
 
 SYSTEM_PROMPT = """\
 You are the TrigpointingUK assistant — a knowledgeable, friendly expert on UK \
@@ -87,6 +93,25 @@ def _execute_tool(name: str, arguments: str, db: Session) -> str:
         return query_database(question=args["question"], db=db)
     else:
         return json.dumps({"error": f"Unknown tool: {name}"})
+
+
+def _run_with_keepalive(
+    name: str, arguments: str, db: Session
+) -> Generator[dict, None, str]:
+    """Run a tool in a worker thread, yielding keepalive events until it ends.
+
+    The session is only used by one thread at a time: this generator just
+    waits on the future. Leaving the ``with`` block waits for the worker,
+    so the session is never closed under a running query, even when the
+    client disconnects.
+    """
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(_execute_tool, name, arguments, db)
+        while True:
+            try:
+                return future.result(timeout=KEEPALIVE_INTERVAL_S)
+            except FutureTimeout:
+                yield {"type": "keepalive"}
 
 
 def stream_response(
@@ -177,7 +202,7 @@ def stream_response(
                 }
 
                 logger.info("Executing tool %s", tc["name"])
-                result = _execute_tool(tc["name"], tc["arguments"], db)
+                result = yield from _run_with_keepalive(tc["name"], tc["arguments"], db)
 
                 tool_outputs.append(
                     {
