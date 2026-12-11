@@ -9,6 +9,7 @@ from typing import Optional, Tuple
 from PIL import Image, ImageOps
 
 from api.core.config import settings
+from api.utils.image_limits import check_decode_limits
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,24 @@ class ImageProcessor:
         try:
             # Open image and apply EXIF orientation
             with Image.open(io.BytesIO(image_bytes)) as img:
+                reason = check_decode_limits(
+                    image_bytes, img, settings.MAX_IMAGE_PIXELS
+                )
+                if reason:
+                    logger.error(f"Image rejected before processing: {reason}")
+                    return None, None, None, None
+
+                # For JPEGs, let the decoder downscale by up to 8x while
+                # decoding, never below the size we resize to, so a large
+                # photo isn't held in memory at full resolution. The target is
+                # symmetric in width/height, so EXIF rotation doesn't matter.
+                img.draft(
+                    None,
+                    self._calculate_dimensions(
+                        img.size[0], img.size[1], settings.MAX_IMAGE_DIMENSION
+                    ),
+                )
+
                 # Apply EXIF orientation
                 transposed = ImageOps.exif_transpose(img)
                 if transposed is None:
@@ -160,8 +179,19 @@ class ImageProcessor:
 
             # Try to open and validate the image with PIL
             with Image.open(io.BytesIO(image_bytes)) as img:
+                # Check the header-declared size and JPEG scan count before
+                # decoding anything.
+                reason = check_decode_limits(
+                    image_bytes, img, settings.MAX_IMAGE_PIXELS
+                )
+                if reason:
+                    return False, reason
+
                 # Load the image data to ensure it's valid
-                # This will raise an exception if the image is corrupted
+                # This will raise an exception if the image is corrupted.
+                # Decode at up to 1/8 scale: the entropy-coded data is still
+                # fully parsed, but the decoded image is far smaller.
+                img.draft(None, (1, 1))
                 img.load()
 
                 # Verify we can get basic properties
