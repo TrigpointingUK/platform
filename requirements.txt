@@ -4,7 +4,7 @@ uvicorn[standard]==0.56.0
 sqlalchemy==2.0.59
 psycopg2-binary==2.9.13
 geoalchemy2==0.21.0
-cryptography==50.0.2
+cryptography==51.0.1
 PyJWT==2.15.1
 passlib[bcrypt]==1.9.6
 bcrypt==4.3.0
