@@ -455,8 +455,6 @@ def migrate_user_to_auth0(
             username=str(user.name),
             email=email,
             legacy_user_id=user_id,
-            firstname=str(user.firstname) if user.firstname else None,
-            surname=str(user.surname) if user.surname else None,
         )
     except Auth0EmailAlreadyExistsError:
         raise HTTPException(
@@ -680,8 +678,6 @@ def reissue_legacy_user_email(
             username=str(user.name),
             email=new_email,
             legacy_user_id=user_id,
-            firstname=str(user.firstname) if user.firstname else None,
-            surname=str(user.surname) if user.surname else None,
         )
     except Auth0EmailAlreadyExistsError:
         raise HTTPException(

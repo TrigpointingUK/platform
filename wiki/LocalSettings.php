@@ -113,11 +113,14 @@ if ($smtpUsername && $smtpPassword) {
 wfLoadExtension( 'PluggableAuth' );
 wfLoadExtension( 'OpenIDConnect' );
 
-# Disable password attempt throttling to prevent DoS attacks
-# Since we use Auth0 for authentication, MediaWiki's built-in throttling
-# is not needed and creates a vulnerability where bad actors can lock out
-# legitimate users by triggering failed login attempts
-$wgPasswordAttemptThrottle = [];
+# Local password login is a break-glass switch (MW_ENABLE_LOCAL_LOGIN). While it
+# is off, Auth0 handles all logins and MediaWiki's attempt throttle only lets
+# bad actors lock out users, so turn it off. While it is on, keep the default
+# throttle so local accounts, including sysops, can't be guessed without limit.
+$wgTrigEnableLocalLogin = getenv('MW_ENABLE_LOCAL_LOGIN') === 'true';
+if ( !$wgTrigEnableLocalLogin ) {
+  $wgPasswordAttemptThrottle = [];
+}
 
 $providerURL   = getenv('OIDC_PROVIDER_URL') ?: '';
 $clientID      = getenv('OIDC_CLIENT_ID') ?: '';
@@ -145,7 +148,7 @@ $wgOpenIDConnect_EmailProcessor = static function ( ?string $email, array $attri
 $wgGroupPermissions['*']['autocreateaccount'] = true;
 $wgGroupPermissions['*']['createaccount']     = false;  // Hide "Create account" link
 $wgPluggableAuth_EnableAutoLogin              = false;  // Anonymous access is permitted
-$wgPluggableAuth_EnableLocalLogin             = getenv('MW_ENABLE_LOCAL_LOGIN') === 'true';
+$wgPluggableAuth_EnableLocalLogin             = $wgTrigEnableLocalLogin;
 $wgPluggableAuth_EnableLocalProperties        = false;  // Users cannot edit their email address etc
 $wgPluggableAuth_EnableFastLogout             = true;   // Avoid additional logout confirmation page
 $wgPluggableAuth_ButtonLabelLogout            = 'Log out';

@@ -807,8 +807,6 @@ class Auth0Service:
         username: str,
         email: str,
         legacy_user_id: int,
-        firstname: Optional[str] = None,
-        surname: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Create a new Auth0 database user as part of an admin-triggered migration.
@@ -824,8 +822,6 @@ class Auth0Service:
             username: Legacy username (will be used for name and nickname fields)
             email: Email address to assign to the Auth0 user
             legacy_user_id: Database user ID for app_metadata linkage
-            firstname: Optional first name (unused but accepted for parity)
-            surname: Optional surname (unused but accepted for parity)
 
         Returns:
             Auth0 user dictionary returned by Management API
@@ -872,11 +868,8 @@ class Auth0Service:
             },
         }
 
-        if firstname:
-            user_data["given_name"] = firstname
-        if surname:
-            user_data["family_name"] = surname
-
+        # Real names are never stored in Auth0: they would be released to
+        # every client the member authorises with the profile scope.
         safe_user_data = user_data.copy()
         safe_user_data["password"] = _REDACTED
 
