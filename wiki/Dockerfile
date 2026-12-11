@@ -35,6 +35,7 @@ RUN a2enconf shorturl-root
 # Bake parameterised LocalSettings.php into image
 COPY LocalSettings.php /var/www/html/LocalSettings.php
 COPY trig-assets/ /var/www/html/trig-assets/
+COPY maintenance/deprovisionAuth0User.php /var/www/html/maintenance/deprovisionAuth0User.php
 
 # Static robots.txt
 COPY robots.txt /var/www/html/robots.txt

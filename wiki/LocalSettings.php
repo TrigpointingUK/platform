@@ -153,6 +153,18 @@ $wgPluggableAuth_EnableLocalProperties        = false;  // Users cannot edit the
 $wgPluggableAuth_EnableFastLogout             = true;   // Avoid additional logout confirmation page
 $wgPluggableAuth_ButtonLabelLogout            = 'Log out';
 
+# Auth0 is the only source of wiki rights, and it only reaches the wiki at
+# login (groupsync below). So nothing may keep a user signed in without going
+# back through Auth0: no "keep me logged in" tokens and no bot passwords.
+# Removing a role, blocking or deleting someone in Auth0 doesn't end their live
+# wiki sessions; see docs/runbooks/wiki-deprovision.md (make wiki-deprovision).
+$wgRememberMe         = 'never';
+$wgEnableBotPasswords = false;
+# Session lifetime in Valkey, renewed by activity: a session ends after 12-24
+# hours without a request, or when the browser is closed. ForceReauth means
+# every wiki login asks for the Auth0 password, so keep this generous.
+$wgObjectCacheSessionExpiry = 86400;
+
 $wgPluggableAuth_Config = [[
   'plugin' => 'OpenIDConnect',
   'data' => [
