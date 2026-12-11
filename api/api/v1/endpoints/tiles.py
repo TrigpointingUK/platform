@@ -53,7 +53,11 @@ def get_client_ip(request: Request) -> str:
     """
     Get client IP address from request.
 
-    Handles X-Forwarded-For header from load balancer.
+    Uses CF-Connecting-IP, which Cloudflare sets to the connecting client's
+    address. The origin accepts HTTPS only from Cloudflare, so clients
+    cannot forge it. X-Forwarded-For is deliberately ignored: its leftmost
+    entry is client-supplied, so keying per-IP limits on it lets a client
+    sidestep them by sending a fresh value with each request.
 
     Args:
         request: FastAPI request
@@ -61,11 +65,9 @@ def get_client_ip(request: Request) -> str:
     Returns:
         Client IP address
     """
-    # Check X-Forwarded-For header (from ALB/Cloudflare)
-    forwarded_for = request.headers.get("x-forwarded-for")
-    if forwarded_for:
-        # Take first IP in chain
-        return forwarded_for.split(",")[0].strip()
+    cf_ip = request.headers.get("cf-connecting-ip")
+    if cf_ip:
+        return cf_ip.strip()
 
     # Fall back to direct connection IP
     return request.client.host if request.client else "unknown"
