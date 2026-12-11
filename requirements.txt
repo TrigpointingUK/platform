@@ -41,7 +41,7 @@ pyproj==3.8.0
 
 # Profiling
 pyinstrument==5.1.4
-pyroscope-io==1.4.0
+pyroscope-io==2.0.1
 
 # OpenTelemetry - Distributed tracing and metrics
 # NOTE: instrumentation must be >=0.64b0 (api/sdk >=1.43.0). Earlier 0.63b1
