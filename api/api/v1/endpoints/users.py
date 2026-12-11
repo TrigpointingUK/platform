@@ -68,6 +68,7 @@ from api.schemas.user import (
     UserWithIncludes,
 )
 from api.services.badge_service import BadgeService
+from api.services.cache_invalidator import invalidate_user_caches
 from api.utils.cache_decorator import cached
 from api.utils.condition_mapping import get_condition_counts_by_description
 from api.utils.geocalibrate import CalibrationResult
@@ -639,6 +640,10 @@ def update_current_user_profile(
         )
         raise HTTPException(status_code=500, detail=f"Failed to update user: {str(e)}")
 
+    # The public profile (GET /users/{id}) and user lists are cached for hours;
+    # drop them so removed names, homepage or about text stop being served.
+    invalidate_user_caches(user_id=int(current_user.id))
+
     # Sync to Auth0 if needed (only if user has auth0_user_id)
     if current_user.auth0_user_id:
         try:
@@ -1154,6 +1159,7 @@ def upload_avatar(
     if not current_user.has_avatar:
         current_user.has_avatar = True  # type: ignore[assignment]
         db.commit()
+        invalidate_user_caches(user_id=int(current_user.id))
 
     auth0_user_id = getattr(current_user, "auth0_user_id", None)
     if auth0_user_id:

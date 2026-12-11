@@ -338,3 +338,35 @@ def test_auth0_sync_exception_doesnt_fail_update(
         user = get_user_by_auth0_id(db, test_user_with_auth0.auth0_user_id)
         assert user is not None
         assert user.email == new_email
+
+
+def test_profile_update_invalidates_user_caches(
+    db: Session, test_user_with_auth0, mock_auth0_token
+):
+    """Clearing profile text must drop the cached public profile at once."""
+    with patch(
+        "api.api.v1.endpoints.users.invalidate_user_caches"
+    ) as mock_invalidate, patch("api.services.auth0_service.auth0_service"):
+        response = client.patch(
+            "/v1/users/me",
+            json={"firstname": "", "surname": "", "homepage": "", "about": ""},
+            headers={"Authorization": "Bearer mock_token"},
+        )
+
+    assert response.status_code == 200
+    mock_invalidate.assert_called_once_with(user_id=int(test_user_with_auth0.id))
+
+
+def test_empty_profile_update_does_not_invalidate(
+    db: Session, test_user_with_auth0, mock_auth0_token
+):
+    """A no-op PATCH changes nothing, so there is nothing to invalidate."""
+    with patch("api.api.v1.endpoints.users.invalidate_user_caches") as mock_invalidate:
+        response = client.patch(
+            "/v1/users/me",
+            json={},
+            headers={"Authorization": "Bearer mock_token"},
+        )
+
+    assert response.status_code == 200
+    mock_invalidate.assert_not_called()
