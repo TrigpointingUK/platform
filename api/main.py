@@ -22,6 +22,7 @@ from api.core.telemetry import initialize_telemetry
 from api.core.timing import TimingMiddleware
 from api.core.vary import VaryDedupeMiddleware
 from api.db.database import get_db
+from api.utils.ip_address import get_client_ip
 
 logger = logging.getLogger(__name__)
 
@@ -250,7 +251,7 @@ async def database_error_handler(request: Request, exc: DatabaseError):
             "method": request.method,
             "url": str(request.url),
             "path": request.url.path,
-            "client": request.client.host if request.client else None,
+            "client": get_client_ip(request),
             "db_error_type": db_error_class,
         },
     )
@@ -292,7 +293,7 @@ async def global_exception_handler(request: Request, exc: Exception):
             "method": request.method,
             "url": str(request.url),
             "path": request.url.path,
-            "client": request.client.host if request.client else None,
+            "client": get_client_ip(request),
         },
     )
 
@@ -344,12 +345,7 @@ class AccessLoggingMiddleware(BaseHTTPMiddleware):
         method = request.method
         path = request.url.path
         query = str(request.url.query) if request.url.query else None
-        client_ip = request.client.host if request.client else "unknown"
-
-        # Get CF-Connecting-IP if behind Cloudflare
-        cf_ip = request.headers.get("CF-Connecting-IP")
-        if cf_ip:
-            client_ip = cf_ip
+        client_ip = get_client_ip(request)
 
         try:
             response = await call_next(request)

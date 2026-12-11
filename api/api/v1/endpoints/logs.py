@@ -25,34 +25,10 @@ from api.schemas.tphoto import TPhotoResponse
 from api.services.coordinate_service import convert_osgb_to_wgs84
 from api.utils.cache_decorator import cached
 from api.utils.geodesy import haversine_distance
+from api.utils.ip_address import get_client_ip_for_storage
 from api.utils.url import join_url
 
 router = APIRouter()
-
-
-def get_client_ip(request: Request) -> str:
-    """
-    Extract client IP address from request, considering proxy headers.
-    Checks in order: CF-Connecting-IP (Cloudflare), X-Forwarded-For (ALB), X-Real-IP, client.host
-    """
-    # Cloudflare header (most reliable when behind Cloudflare)
-    cf_ip = request.headers.get("CF-Connecting-IP")
-    if cf_ip:
-        return cf_ip
-
-    # X-Forwarded-For from ALB (takes first IP in list)
-    forwarded_for = request.headers.get("X-Forwarded-For")
-    if forwarded_for:
-        # X-Forwarded-For can be a comma-separated list, take the first (original client)
-        return forwarded_for.split(",")[0].strip()
-
-    # X-Real-IP header
-    real_ip = request.headers.get("X-Real-IP")
-    if real_ip:
-        return real_ip
-
-    # Fallback to direct connection IP
-    return request.client.host if request.client else "127.0.0.1"
 
 
 def enrich_logs_with_names(
@@ -584,10 +560,7 @@ def create_log(
     is required.
     """
     # Get client IP address (normalized for varchar(15) storage)
-    from api.utils.ip_address import get_client_ip_normalized
-
-    raw_ip = get_client_ip(request)
-    client_ip = get_client_ip_normalized(raw_ip)
+    client_ip = get_client_ip_for_storage(request)
 
     if draft:
         # Check for existing draft for this user/trig - return it if found

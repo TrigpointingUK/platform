@@ -29,30 +29,10 @@ from api.services.export_formats import (
     trigs_to_kml,
     trigs_to_kmz,
 )
+from api.utils.ip_address import get_client_ip
 
 router = APIRouter()
 logger = get_logger(__name__)
-
-
-def _get_client_ip(request: Request) -> str:
-    """
-    Extract client IP address from request, considering proxy headers.
-
-    Cloudflare and ALB set X-Forwarded-For headers.
-    """
-    # Check X-Forwarded-For header (set by Cloudflare/ALB)
-    forwarded_for = request.headers.get("X-Forwarded-For")
-    if forwarded_for:
-        # First IP in the list is the original client
-        return forwarded_for.split(",")[0].strip()
-
-    # Check CF-Connecting-IP (Cloudflare specific)
-    cf_ip = request.headers.get("CF-Connecting-IP")
-    if cf_ip:
-        return cf_ip
-
-    # Fallback to direct connection IP
-    return request.client.host if request.client else "127.0.0.1"
 
 
 # Maximum trigs for immediate download (configurable threshold)
@@ -135,7 +115,7 @@ def download_trigs(
     **Rate limits:** This endpoint is rate-limited to prevent abuse.
     """
     # Get client IP for rate limiting
-    client_ip = _get_client_ip(request)
+    client_ip = get_client_ip(request)
     user_id = int(current_user.id)
 
     # Check rate limits
@@ -430,7 +410,7 @@ def download_my_data(
     **Rate limits:** This endpoint is rate-limited to prevent abuse.
     """
     # Get client IP for rate limiting
-    client_ip = _get_client_ip(request)
+    client_ip = get_client_ip(request)
     user_id = int(current_user.id)
 
     # Check rate limits

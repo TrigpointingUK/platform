@@ -47,6 +47,7 @@ from api.services.image_processor import ImageProcessor
 from api.services.rekognition import RekognitionService, get_image_dimensions
 from api.services.s3_service import S3Service
 from api.utils.cache_decorator import cached
+from api.utils.ip_address import get_client_ip_for_storage
 from api.utils.url import join_url
 
 logger = logging.getLogger(__name__)
@@ -267,10 +268,7 @@ def create_photo(
         # Legacy tokens not supported - Auth0 only
 
     # Get client IP address (normalized for varchar(15) storage)
-    from api.utils.ip_address import get_client_ip_normalized
-
-    raw_ip = request.client.host if request.client else "127.0.0.1"
-    client_ip = get_client_ip_normalized(raw_ip)
+    client_ip = get_client_ip_for_storage(request)
 
     # Read file contents
     try:

@@ -1,6 +1,13 @@
 """Tests for IP address utilities."""
 
-from api.utils.ip_address import get_client_ip_normalized, normalize_ip_for_storage
+from unittest.mock import Mock
+
+from api.utils.ip_address import (
+    get_client_ip,
+    get_client_ip_for_storage,
+    get_client_ip_normalized,
+    normalize_ip_for_storage,
+)
 
 
 class TestNormalizeIpForStorage:
@@ -74,3 +81,60 @@ class TestGetClientIpNormalized:
     def test_empty(self):
         """Empty string works through the wrapper."""
         assert get_client_ip_normalized("") == ""
+
+
+class TestGetClientIp:
+    """Per-IP limits must key on a client IP the client cannot forge."""
+
+    @staticmethod
+    def _request(headers, host="10.0.0.5"):
+        request = Mock()
+        request.headers = headers
+        request.client = Mock(host=host)
+        return request
+
+    def test_uses_cf_connecting_ip(self):
+        request = self._request({"cf-connecting-ip": "203.0.113.7"})
+        assert get_client_ip(request) == "203.0.113.7"
+
+    def test_ignores_spoofed_x_forwarded_for(self):
+        request = self._request(
+            {
+                "x-forwarded-for": "1.2.3.4, 203.0.113.7",
+                "cf-connecting-ip": "203.0.113.7",
+            }
+        )
+        assert get_client_ip(request) == "203.0.113.7"
+
+    def test_x_forwarded_for_alone_falls_back_to_peer(self):
+        request = self._request({"x-forwarded-for": "1.2.3.4"})
+        assert get_client_ip(request) == "10.0.0.5"
+
+    def test_x_real_ip_ignored(self):
+        request = self._request({"x-real-ip": "1.2.3.4"})
+        assert get_client_ip(request) == "10.0.0.5"
+
+    def test_malformed_cf_connecting_ip_falls_back_to_peer(self):
+        request = self._request({"cf-connecting-ip": "not-an-ip, 1.2.3.4"})
+        assert get_client_ip(request) == "10.0.0.5"
+
+    def test_ipv6_cf_connecting_ip(self):
+        request = self._request({"cf-connecting-ip": "2001:db8::1"})
+        assert get_client_ip(request) == "2001:db8::1"
+
+    def test_for_storage_normalises_to_fit_varchar15(self):
+        request = self._request(
+            {"cf-connecting-ip": "2001:db8:85a3:1234:5678:8a2e:370:7334"}
+        )
+        stored = get_client_ip_for_storage(request)
+        assert len(stored) <= 15
+        assert stored.startswith("2001:db8:85a3")
+
+    def test_for_storage_ipv4(self):
+        request = self._request({"cf-connecting-ip": "203.0.113.7"})
+        assert get_client_ip_for_storage(request) == "203.0.113.7"
+
+    def test_no_client_returns_unknown(self):
+        request = self._request({})
+        request.client = None
+        assert get_client_ip(request) == "unknown"

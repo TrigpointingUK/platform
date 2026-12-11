@@ -18,6 +18,7 @@ from api.api.deps import get_current_user_optional
 from api.core.config import settings
 from api.core.logging import get_logger
 from api.services.tile_usage import get_tile_usage_tracker, is_premium_tile
+from api.utils.ip_address import get_client_ip
 
 logger = get_logger(__name__)
 
@@ -47,30 +48,6 @@ def get_http_client() -> httpx.AsyncClient:
             ),
         )
     return _http_client
-
-
-def get_client_ip(request: Request) -> str:
-    """
-    Get client IP address from request.
-
-    Uses CF-Connecting-IP, which Cloudflare sets to the connecting client's
-    address. The origin accepts HTTPS only from Cloudflare, so clients
-    cannot forge it. X-Forwarded-For is deliberately ignored: its leftmost
-    entry is client-supplied, so keying per-IP limits on it lets a client
-    sidestep them by sending a fresh value with each request.
-
-    Args:
-        request: FastAPI request
-
-    Returns:
-        Client IP address
-    """
-    cf_ip = request.headers.get("cf-connecting-ip")
-    if cf_ip:
-        return cf_ip.strip()
-
-    # Fall back to direct connection IP
-    return request.client.host if request.client else "unknown"
 
 
 @router.get("/{layer}/{z}/{x}/{y}.png")

@@ -7,7 +7,6 @@ from unittest.mock import Mock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from api.api.v1.endpoints.tiles import get_client_ip
 from api.main import app
 from api.services.tile_usage import TileUsageTracker, is_premium_tile
 
@@ -44,39 +43,6 @@ class TestPremiumTileClassification:
         assert is_premium_tile("Outdoor_3857", 10, False) is False
         assert is_premium_tile("Light_3857", 10, False) is False
         assert is_premium_tile("Leisure_27700", 3, False) is False
-
-
-class TestGetClientIp:
-    """Per-IP limits must key on a client IP the client cannot forge."""
-
-    @staticmethod
-    def _request(headers, host="10.0.0.5"):
-        request = Mock()
-        request.headers = headers
-        request.client = Mock(host=host)
-        return request
-
-    def test_uses_cf_connecting_ip(self):
-        request = self._request({"cf-connecting-ip": "203.0.113.7"})
-        assert get_client_ip(request) == "203.0.113.7"
-
-    def test_ignores_spoofed_x_forwarded_for(self):
-        request = self._request(
-            {
-                "x-forwarded-for": "1.2.3.4, 203.0.113.7",
-                "cf-connecting-ip": "203.0.113.7",
-            }
-        )
-        assert get_client_ip(request) == "203.0.113.7"
-
-    def test_x_forwarded_for_alone_falls_back_to_peer(self):
-        request = self._request({"x-forwarded-for": "1.2.3.4"})
-        assert get_client_ip(request) == "10.0.0.5"
-
-    def test_no_client_returns_unknown(self):
-        request = self._request({})
-        request.client = None
-        assert get_client_ip(request) == "unknown"
 
 
 class TestTileUsageTracker:
