@@ -160,6 +160,12 @@ class TestDownloadRateLimiterWithRedis:
         assert allowed is False
         assert "Daily" in msg
 
+    def test_check_limit_blocks_my_photos_metadata_at_daily_limit(self):
+        self.limiter.redis_client.get.return_value = "10"
+        allowed, msg = self.limiter.check_limit("my_photos_metadata", user_id=1)
+        assert allowed is False
+        assert "10/day" in msg
+
     def test_record_download_counts_kmz(self):
         self.limiter.redis_client.incr.return_value = 1
         self.limiter.record_download("kmz", user_id=1)
