@@ -28,7 +28,7 @@ All Python commands assume the venv is active: `source venv/bin/activate`.
 make ci
 ```
 
-Runs (in order): terraform fmt + validate, test DB up, black/isort/flake8/mypy/bandit, full pytest, web lint/type-check/test, test DB down. **CI must pass locally before pushing** — see `.cursor/rules/strict-pre-push-validation.md`. The pre-commit hooks ([.pre-commit-config.yaml](.pre-commit-config.yaml)) run a subset on commit.
+Runs (in order): terraform fmt + validate, test DB up, black/isort/flake8/mypy/bandit, full pytest, web lint/type-check/test, forum extension lint/unit tests, test DB down. Forum sign-in changes also need `make forum-e2e` (CI runs it before building the forum image). **CI must pass locally before pushing** — see `.cursor/rules/strict-pre-push-validation.md`. The pre-commit hooks ([.pre-commit-config.yaml](.pre-commit-config.yaml)) run a subset on commit.
 
 ### Backend (Python / FastAPI)
 

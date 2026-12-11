@@ -9,6 +9,7 @@ orientation-model:
 	dev-stack dev-stack-attach dev-stack-stop dev-stack-status \
 	test-db-start test-db-stop \
 	web-install web-dev web-build web-test web-lint web-type-check \
+	forum-test forum-e2e \
 	help-videos-install help-videos help-videos-status \
 	migration-create migration-history send-archives \
 	migrate-staging migrate-production migrate-status downgrade-staging \
@@ -363,7 +364,7 @@ tf-validate: ## Validate Terraform configuration
 pre-commit: ## Run pre-commit hooks
 	pre-commit run --all-files
 
-ci: terraform-format-check tf-validate test-db-start format-check lint type-check security test web-lint web-type-check web-test test-db-stop ## Run all CI checks
+ci: terraform-format-check tf-validate test-db-start format-check lint type-check security test web-lint web-type-check web-test forum-test test-db-stop ## Run all CI checks
 
 # Web application targets
 web-install: ## Install web application dependencies
@@ -383,6 +384,14 @@ web-lint: ## Lint web application code
 
 web-type-check: ## Type check web application
 	cd web && npm run type-check
+
+# Forum (phpBB) targets
+forum-test: ## Lint the forum's Auth0 extension and run its unit tests (Docker, PHP 8.2)
+	docker run --rm -v "$(CURDIR)/forum:/forum:ro" php:8.2-cli sh -c \
+		'for f in $$(find /forum/ext/teasel -name "*.php"); do php -l "$$f" >/dev/null || exit 1; done; php /forum/tests/unit/run.php'
+
+forum-e2e: ## Forum sign-in end-to-end tests: real image, MySQL and a fake Auth0 (Docker, a few minutes)
+	forum/tests/e2e/run.sh
 
 help-videos-install: ## Install the help video recorder and its Chromium
 	cd help-videos && npm ci && npx playwright install chromium

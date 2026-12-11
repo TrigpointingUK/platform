@@ -17,7 +17,44 @@ env:
   IMAGE_NAME: ${{ github.repository }}/forum
 
 jobs:
+  test:
+    name: Auth0 extension lint and unit tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Lint and unit-test the extension
+      run: make forum-test
+
+  # The forum has no staging: merging to main deploys straight to production,
+  # so every sign-in route (including the break-glass form) is tested first
+  e2e:
+    name: Sign-in end-to-end tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Install the test driver's dependency
+      run: pip install requests==2.32.3
+
+    - name: Run the end-to-end suite
+      run: forum/tests/e2e/run.sh
+
   build-and-push:
+    needs: [test, e2e]
     runs-on: ubuntu-latest
     # Only build on push to develop or main, not on PRs
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
