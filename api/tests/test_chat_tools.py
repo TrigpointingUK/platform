@@ -79,10 +79,14 @@ class TestFormatResults:
         assert "Test" in result
         assert "Other" in result
 
-    def test_caps_at_50_rows(self):
-        rows = [(i, f"Name {i}") for i in range(100)]
-        result = _format_results(["id", "name"], rows, "SELECT 1")
-        assert "50 more rows" in result
+    def test_notes_truncation(self):
+        rows = [(i, f"Name {i}") for i in range(50)]
+        result = _format_results(["id", "name"], rows, "SELECT 1", truncated=True)
+        assert "more rows not shown (showing first 50)" in result
+
+    def test_no_truncation_note_when_complete(self):
+        result = _format_results(["id"], [(1,)], "SELECT 1")
+        assert "more rows" not in result
 
     def test_handles_none_values(self):
         result = _format_results(["id", "val"], [(1, None)], "SELECT 1")
@@ -205,6 +209,29 @@ class TestQueryDatabaseReadOnly:
         result = self._run(db, "SELECT pg_sleep(2)")
         assert "Query failed" in result
         assert "statement timeout" in result
+
+    def test_rows_are_bounded(self, db):
+        result = self._run(db, "SELECT g AS n FROM generate_series(1, 100000) g")
+        assert "Query failed" not in result
+        assert "more rows not shown (showing first 50)" in result
+        assert "\n50\n" in result
+        assert "\n51\n" not in result
+
+    def test_rows_past_the_cap_are_never_produced(self, db):
+        # Only the last row divides by zero. A client-side cursor would build
+        # every row and fail; the server-side cursor stops after the cap.
+        result = self._run(
+            db, "SELECT 1 / (g - 100000) AS n FROM generate_series(1, 100000) g"
+        )
+        assert "Query failed" not in result
+        assert "more rows not shown" in result
+
+    def test_failed_fetch_is_reported(self, db):
+        # Division by zero is raised while rows are fetched from the cursor.
+        result = self._run(db, "SELECT 1 / (g - 3) FROM generate_series(1, 100) g")
+        assert "Query failed" in result
+        assert "division by zero" in result
+        assert db.execute(text("SELECT 1")).scalar() == 1
 
     def test_settings_do_not_leak_into_session(self, db):
         timeout_before = db.execute(text("SHOW statement_timeout")).scalar()

@@ -22,7 +22,10 @@ logger = logging.getLogger(__name__)
 EMBEDDING_MODEL = "text-embedding-3-large"
 EMBEDDING_DIMENSIONS = 2000
 SQL_MODEL = "gpt-4.1-mini"
-SQL_STATEMENT_TIMEOUT_MS = 5000
+# Generous enough for unindexed power-user queries; still stops runaway ones
+# (pg_sleep, accidental cross joins) from holding the shared RDS instance.
+SQL_STATEMENT_TIMEOUT_MS = 60_000
+SQL_MAX_ROWS = 50
 
 _SCHEMA_PROMPT = (
     Path(__file__).parent / "prompts" / "schema_description.txt"
@@ -121,27 +124,29 @@ def _validate_sql(sql: str) -> None:
         )
 
 
-def _format_results(columns: list[str], rows: Any, sql: str) -> str:
+def _format_results(
+    columns: list[str], rows: Any, sql: str, *, truncated: bool = False
+) -> str:
     """Return a human-readable table of query results."""
     if not rows:
         return f"Query returned no results.\n\nSQL: {sql}"
 
-    # Cap output rows to avoid huge payloads
-    capped = rows[:50]
     lines = [" | ".join(columns)]
     lines.append("-+-".join("-" * max(len(c), 6) for c in columns))
-    for row in capped:
+    for row in rows:
         lines.append(" | ".join(str(v) if v is not None else "NULL" for v in row))
 
     result = "\n".join(lines)
-    if len(rows) > 50:
-        result += f"\n\n... {len(rows) - 50} more rows (showing first 50)"
+    if truncated:
+        result += f"\n\n... more rows not shown (showing first {len(rows)})"
     result += f"\n\nSQL: {sql}"
     return result
 
 
-def _execute_read_only(sql: str, db: Session) -> tuple[list[str], list[Any]]:
+def _execute_read_only(sql: str, db: Session) -> tuple[list[str], list[Any], bool]:
     """Run model-generated SQL in a read-only savepoint with a statement timeout.
+
+    Returns ``(columns, rows, truncated)``, with at most ``SQL_MAX_ROWS`` rows.
 
     The keyword denylist in ``_validate_sql`` is not a security boundary:
     a SELECT can still call writing functions (``nextval``, ``setval``)
@@ -149,13 +154,22 @@ def _execute_read_only(sql: str, db: Session) -> tuple[list[str], list[Any]]:
     Postgres enforces read-only mode and the timeout itself. Both settings
     are scoped to the savepoint, which is always rolled back, so they never
     leak into the rest of the request's session.
+
+    The query runs through a server-side cursor, so Postgres only produces
+    the rows we fetch and a huge result never reaches API memory.
     """
     savepoint = db.begin_nested()
     try:
         db.execute(text("SET TRANSACTION READ ONLY"))
         db.execute(text(f"SET LOCAL statement_timeout = {SQL_STATEMENT_TIMEOUT_MS}"))
-        result = db.execute(text(sql))
-        return list(result.keys()), list(result.fetchall())
+        result = db.execute(text(sql), execution_options={"stream_results": True})
+        try:
+            columns = list(result.keys())
+            rows = list(result.fetchmany(SQL_MAX_ROWS + 1))
+        finally:
+            # Close the cursor before the savepoint rollback discards it.
+            result.close()
+        return columns, rows[:SQL_MAX_ROWS], len(rows) > SQL_MAX_ROWS
     finally:
         savepoint.rollback()
 
@@ -171,9 +185,11 @@ def query_database(question: str, db: Session) -> str:
         return f"Refused to execute query: {exc}\n\nGenerated SQL: {sql}"
 
     try:
-        columns, rows = _execute_read_only(sql, db)
-        logger.info("SQL returned %d rows", len(rows))
-        return _format_results(columns, rows, sql)
+        columns, rows, truncated = _execute_read_only(sql, db)
+        logger.info(
+            "SQL returned %d rows%s", len(rows), " (truncated)" if truncated else ""
+        )
+        return _format_results(columns, rows, sql, truncated=truncated)
     except Exception as exc:
         logger.warning("SQL execution error: %s", exc)
         return f"Query failed: {exc}\n\nSQL: {sql}"

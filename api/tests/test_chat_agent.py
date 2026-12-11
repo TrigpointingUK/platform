@@ -3,9 +3,16 @@ Tests for services/chat/agent.py — agent orchestration.
 """
 
 import json
+import time
 from unittest.mock import MagicMock, patch
 
-from api.services.chat.agent import _execute_tool, stream_response
+import pytest
+
+from api.services.chat.agent import (
+    _execute_tool,
+    _run_with_keepalive,
+    stream_response,
+)
 
 
 class TestExecuteTool:
@@ -75,3 +82,33 @@ class TestStreamResponse:
         ]
         events = list(stream_response(messages, db))
         assert any(e["type"] == "done" for e in events)
+
+
+class TestRunWithKeepalive:
+    def test_yields_keepalives_until_tool_finishes(self, monkeypatch):
+        monkeypatch.setattr("api.services.chat.agent.KEEPALIVE_INTERVAL_S", 0.05)
+
+        def slow_tool(name, arguments, db):
+            time.sleep(0.3)
+            return "tool output"
+
+        monkeypatch.setattr("api.services.chat.agent._execute_tool", slow_tool)
+
+        gen = _run_with_keepalive("query_database", "{}", MagicMock())
+        events = []
+        with pytest.raises(StopIteration) as stop:
+            while True:
+                events.append(next(gen))
+
+        assert stop.value.value == "tool output"
+        assert events
+        assert all(e == {"type": "keepalive"} for e in events)
+
+    def test_fast_tool_yields_nothing(self, monkeypatch):
+        monkeypatch.setattr(
+            "api.services.chat.agent._execute_tool", lambda n, a, d: "quick"
+        )
+        gen = _run_with_keepalive("lookup_trig", "{}", MagicMock())
+        with pytest.raises(StopIteration) as stop:
+            next(gen)
+        assert stop.value.value == "quick"
