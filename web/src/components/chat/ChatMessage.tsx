@@ -66,7 +66,9 @@ function ChatMessage({ message }: { message: ChatMessageType }) {
           <p className="whitespace-pre-wrap">{message.content}</p>
         ) : message.content ? (
           <div className="prose prose-sm dark:prose-invert max-w-none [&_p]:my-1.5 [&_ul]:my-1.5 [&_ol]:my-1.5 [&_li]:my-0.5 [&_pre]:bg-[var(--color-bg-secondary)] [&_pre]:rounded-lg [&_code]:text-xs [&_table]:text-xs">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+            {/* No images: replies can echo member-written database text, and a
+                prompt-injected image URL would leak data to an outside host. */}
+            <ReactMarkdown remarkPlugins={[remarkGfm]} disallowedElements={["img"]}>
               {message.content}
             </ReactMarkdown>
           </div>

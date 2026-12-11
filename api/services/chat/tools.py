@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 EMBEDDING_MODEL = "text-embedding-3-large"
 EMBEDDING_DIMENSIONS = 2000
 SQL_MODEL = "gpt-4.1-mini"
+SQL_STATEMENT_TIMEOUT_MS = 5000
 
 _SCHEMA_PROMPT = (
     Path(__file__).parent / "prompts" / "schema_description.txt"
@@ -139,6 +140,26 @@ def _format_results(columns: list[str], rows: Any, sql: str) -> str:
     return result
 
 
+def _execute_read_only(sql: str, db: Session) -> tuple[list[str], list[Any]]:
+    """Run model-generated SQL in a read-only savepoint with a statement timeout.
+
+    The keyword denylist in ``_validate_sql`` is not a security boundary:
+    a SELECT can still call writing functions (``nextval``, ``setval``)
+    or run indefinitely (``pg_sleep``, cross joins).
+    Postgres enforces read-only mode and the timeout itself. Both settings
+    are scoped to the savepoint, which is always rolled back, so they never
+    leak into the rest of the request's session.
+    """
+    savepoint = db.begin_nested()
+    try:
+        db.execute(text("SET TRANSACTION READ ONLY"))
+        db.execute(text(f"SET LOCAL statement_timeout = {SQL_STATEMENT_TIMEOUT_MS}"))
+        result = db.execute(text(sql))
+        return list(result.keys()), list(result.fetchall())
+    finally:
+        savepoint.rollback()
+
+
 def query_database(question: str, db: Session) -> str:
     """Generate SQL from a natural language question, validate, and execute."""
     sql = _generate_sql(question)
@@ -150,9 +171,7 @@ def query_database(question: str, db: Session) -> str:
         return f"Refused to execute query: {exc}\n\nGenerated SQL: {sql}"
 
     try:
-        result = db.execute(text(sql))
-        columns = list(result.keys())
-        rows = result.fetchall()
+        columns, rows = _execute_read_only(sql, db)
         logger.info("SQL returned %d rows", len(rows))
         return _format_results(columns, rows, sql)
     except Exception as exc:

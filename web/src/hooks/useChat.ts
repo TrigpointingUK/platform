@@ -1,6 +1,19 @@
 import { useCallback, useRef, useState } from "react";
+import { useAuth0 } from "@auth0/auth0-react";
+import { requireAccessToken } from "../lib/authenticatedFetch";
 
 const API_BASE = import.meta.env.VITE_API_BASE as string;
+
+// The chat API is admin only, so request a token carrying api:admin. Use the
+// same audience/scope as the admin pages so Auth0 reuses that cached token.
+const AUTH0_AUDIENCE = import.meta.env.VITE_AUTH0_AUDIENCE as string | undefined;
+const CHAT_SCOPE = "openid profile email api:write api:read-pii api:admin";
+const CHAT_AUTH_PARAMS: { scope: string; audience?: string } = AUTH0_AUDIENCE
+  ? { audience: AUTH0_AUDIENCE, scope: CHAT_SCOPE }
+  : { scope: CHAT_SCOPE };
+
+const ADMIN_ACCESS_MESSAGE =
+  "Chat needs admin access. Open an admin page to re-authorise, then try again.";
 
 export interface ChatMessage {
   id: string;
@@ -19,6 +32,7 @@ interface SSEEvent {
 }
 
 export function useChat() {
+  const { getAccessTokenSilently } = useAuth0();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -50,13 +64,28 @@ export function useChat() {
       abortRef.current = new AbortController();
 
       try {
+        let token: string;
+        try {
+          token = await requireAccessToken(getAccessTokenSilently, {
+            authorizationParams: CHAT_AUTH_PARAMS,
+          });
+        } catch {
+          throw new Error(ADMIN_ACCESS_MESSAGE);
+        }
+
         const response = await fetch(`${API_BASE}/v1/chat`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
           body: JSON.stringify({ messages: history }),
           signal: abortRef.current.signal,
         });
 
+        if (response.status === 401 || response.status === 403) {
+          throw new Error(ADMIN_ACCESS_MESSAGE);
+        }
         if (!response.ok || !response.body) {
           throw new Error(`HTTP ${response.status}`);
         }
@@ -139,7 +168,10 @@ export function useChat() {
               updated[updated.length - 1] = {
                 ...last,
                 content:
-                  last.content || "Sorry, something went wrong. Please try again.",
+                  last.content ||
+                  ((err as Error).message === ADMIN_ACCESS_MESSAGE
+                    ? ADMIN_ACCESS_MESSAGE
+                    : "Sorry, something went wrong. Please try again."),
                 isStreaming: false,
               };
             }
@@ -159,7 +191,7 @@ export function useChat() {
         abortRef.current = null;
       }
     },
-    [messages]
+    [messages, getAccessTokenSilently]
   );
 
   const stopStreaming = useCallback(() => {
