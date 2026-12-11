@@ -487,33 +487,6 @@ export async function deleteLog(
   }
 }
 
-export interface LegacyLoginRequest {
-  username: string;
-  password: string;
-  email: string;
-}
-
-export interface LegacyLoginResponse {
-  id: number;
-  name: string;
-  email: string;
-  email_valid: string;
-  firstname: string;
-  surname: string;
-  homepage: string | null;
-  about: string;
-  member_since?: string;
-}
-
-/**
- * Legacy login endpoint - migrates user account to Auth0
- */
-export async function legacyLogin(
-  data: LegacyLoginRequest
-): Promise<LegacyLoginResponse> {
-  return apiPost<LegacyLoginResponse>(`/v1/legacy/login`, data);
-}
-
 export interface ContactRequest {
   name: string;
   email: string;

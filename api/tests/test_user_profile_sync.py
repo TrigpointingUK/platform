@@ -248,7 +248,6 @@ def test_combined_updates_work(db: Session, test_user_with_auth0, mock_auth0_tok
 def test_update_no_auth0_id_skips_sync(db: Session, mock_auth0_token):
     """Test that users without auth0_user_id skip Auth0 sync."""
     # Create user without auth0_user_id
-    import secrets
     import uuid
     from datetime import date, datetime, time
 
@@ -259,7 +258,6 @@ def test_update_no_auth0_id_skips_sync(db: Session, mock_auth0_token):
         name=f"legacyuser_{unique_suffix}",
         email=f"legacy_{unique_suffix}@example.com",
         auth0_user_id=None,
-        cryptpw=secrets.token_urlsafe(32),
         firstname="",
         surname="",
         email_valid="Y",

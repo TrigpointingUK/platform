@@ -57,7 +57,6 @@ def _create_user(db: Session, suffix: str) -> User:
         name=f"photo_logs_user_{suffix}",
         email=f"photo_logs_user_{suffix}@example.invalid",
         public_ind="Y",
-        cryptpw="x",
         crt_date=datetime(2024, 1, 1).date(),
         crt_time=datetime(2024, 1, 1).time(),
     )

@@ -27,7 +27,6 @@ def seed_user_and_tlog(db: Session) -> tuple[User, TLog]:
         firstname="Rotate",
         surname="User",
         email=f"r_{unique_suffix}@example.com",
-        cryptpw="test",  # Required field
         about="",  # Required field
         email_valid="Y",  # Required field
         public_ind="Y",  # Required field
@@ -302,7 +301,6 @@ class TestPhotoRotate:
             firstname="Other",
             surname="User",
             email=f"other_{unique_suffix}@example.com",
-            cryptpw="test",  # Required field
             about="",  # Required field
             email_valid="Y",  # Required field
             public_ind="Y",  # Required field

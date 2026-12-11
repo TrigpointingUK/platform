@@ -12,42 +12,11 @@ from typing import Any, Dict, Optional
 
 import jwt
 import requests
-from passlib.context import CryptContext
 
 from api.core.config import settings
 from api.core.logging import get_logger
 
 logger = get_logger(__name__)
-
-# LEGACY PASSWORD FUNCTIONS - DO NOT MODIFY
-# These functions preserve the original insecure password handling
-# for migration purposes only. Any "improvements" will break legacy compatibility.
-# Note: bcrypt__truncate_error=False ensures compatibility across different environments
-pwd_context = CryptContext(
-    schemes=["bcrypt"], deprecated="auto", bcrypt__truncate_error=False
-)
-
-
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """
-    LEGACY: Verify a plain password against a hashed password.
-
-    WARNING: This function preserves legacy behavior for migration purposes.
-    DO NOT modify this function to "improve" security or handle edge cases.
-    Any changes will break compatibility with existing legacy data.
-    """
-    return pwd_context.verify(plain_password, hashed_password)
-
-
-def get_password_hash(password: str) -> str:
-    """
-    LEGACY: Hash a password using legacy methods.
-
-    WARNING: This function preserves legacy behavior for migration purposes.
-    DO NOT modify this function to "improve" security or handle edge cases.
-    Any changes will break compatibility with existing legacy data.
-    """
-    return pwd_context.hash(password)
 
 
 class Auth0TokenValidator:

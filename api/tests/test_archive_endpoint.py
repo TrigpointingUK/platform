@@ -13,14 +13,12 @@ from api.services import email_service as email_service_module
 
 def _create_user_with_log(db):
     """Helper: create a user with one published log."""
-    from passlib.hash import des_crypt
 
     user = User(
         name="archivetest",
         firstname="Archive",
         surname="Test",
         email="archivetest@example.com",
-        cryptpw=des_crypt.hash("testpassword"),
         email_valid="Y",
         public_ind="Y",
         archive_frequency="N",
@@ -146,14 +144,12 @@ class TestSendArchiveNow:
         assert resp3.status_code == 202
 
     def test_no_email_address(self, client, db):
-        from passlib.hash import des_crypt
 
         user = User(
             name="noemail",
             firstname="No",
             surname="Email",
             email="",
-            cryptpw=des_crypt.hash("testpassword"),
             email_valid="N",
             public_ind="Y",
             auth0_user_id="auth0|9002",
@@ -189,14 +185,12 @@ class TestListArchives:
     """Tests for GET /v1/users/me/archives."""
 
     def test_empty_list(self, client, db):
-        from passlib.hash import des_crypt
 
         user = User(
             name="emptyarchive",
             firstname="Empty",
             surname="Archive",
             email="empty@example.com",
-            cryptpw=des_crypt.hash("testpassword"),
             email_valid="Y",
             public_ind="Y",
             auth0_user_id="auth0|9003",

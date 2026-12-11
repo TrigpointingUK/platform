@@ -287,7 +287,6 @@ def execute_account_deletion(
             u.email = ""  # type: ignore[assignment]
             u.homepage = ""  # type: ignore[assignment]
             u.about = ""  # type: ignore[assignment]
-            u.cryptpw = ""  # type: ignore[assignment]
             u.auth0_user_id = None  # type: ignore[assignment]
             u.email_valid = "N"  # type: ignore[assignment]
             u.email_ind = "N"  # type: ignore[assignment]

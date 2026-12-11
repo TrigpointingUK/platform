@@ -204,40 +204,6 @@ class TestAuth0Service:
 
     @patch("api.services.auth0_service.Auth0Service._make_auth0_request")
     @patch("api.services.auth0_service.settings")
-    def test_find_user_by_username_success(self, mock_settings, mock_request):
-        """Test successful user search by username."""
-        # Auth0 is now always enabled
-        mock_settings.AUTH0_TENANT_DOMAIN = "test-domain.auth0.com"
-        mock_settings.AUTH0_SECRET_NAME = "test-secret"
-        mock_settings.AUTH0_CONNECTION = "Username-Password-Authentication"
-
-        mock_request.return_value = [self.mock_user_data]
-
-        service = Auth0Service()
-        result = service.find_user_by_nickname_or_name("testuser")
-
-        assert result == self.mock_user_data
-        # It should call a search by nickname or name
-        called = mock_request.call_args[0][1]
-        assert "nickname" in called or "name" in called
-
-    @patch("api.services.auth0_service.Auth0Service._make_auth0_request")
-    @patch("api.services.auth0_service.settings")
-    def test_find_user_by_username_not_found(self, mock_settings, mock_request):
-        """Test user search when user not found."""
-        # Auth0 is now always enabled
-        mock_settings.AUTH0_TENANT_DOMAIN = "test-domain.auth0.com"
-        mock_settings.AUTH0_SECRET_NAME = "test-secret"
-
-        mock_request.return_value = {"users": []}
-
-        service = Auth0Service()
-        result = service.find_user_by_nickname_or_name("nonexistent")
-
-        assert result is None
-
-    @patch("api.services.auth0_service.Auth0Service._make_auth0_request")
-    @patch("api.services.auth0_service.settings")
     def test_find_user_by_email_success(self, mock_settings, mock_request):
         """Test successful user search by email."""
         # Auth0 is now always enabled
@@ -252,95 +218,27 @@ class TestAuth0Service:
 
         assert result == self.mock_user_data
         mock_request.assert_called_once_with(
-            "GET", 'users?q=email:"test@example.com"&search_engine=v3'
+            "GET", "users-by-email?email=test%40example.com"
         )
 
     @patch("api.services.auth0_service.Auth0Service._make_auth0_request")
     @patch("api.services.auth0_service.settings")
-    def test_create_user_success(self, mock_settings, mock_request):
-        """Test successful user creation."""
-        # Auth0 is now always enabled
+    def test_find_user_by_email_encodes_query_syntax(self, mock_settings, mock_request):
+        """Search syntax in the email is sent as an encoded literal, not a query."""
         mock_settings.AUTH0_TENANT_DOMAIN = "test-domain.auth0.com"
         mock_settings.AUTH0_SECRET_NAME = "test-secret"
         mock_settings.AUTH0_CONNECTION = "Username-Password-Authentication"
 
-        mock_request.return_value = self.mock_user_data
+        mock_request.return_value = []
 
         service = Auth0Service()
-        result = service.create_user(
-            "testuser", "test@example.com", "Test User", "password123", 123
+        result = service.find_user_by_email(' X" OR email:"Victim@Example.com&x=1 ')
+
+        assert result is None
+        mock_request.assert_called_once_with(
+            "GET",
+            "users-by-email?email=x%22%20or%20email%3A%22victim%40example.com%26x%3D1",
         )
-
-        assert result == self.mock_user_data
-        mock_request.assert_called_once()
-        call_args = mock_request.call_args
-        assert call_args[0][0] == "POST"
-        assert call_args[0][1] == "users"
-        sent = call_args[0][2]
-        assert sent["connection"] == "Username-Password-Authentication"
-        assert sent["nickname"] == "testuser"
-        assert sent["name"] == "testuser"
-        assert sent["password"] == "password123"
-        assert sent["email_verified"] is True
-        assert sent["verify_email"] is False
-        assert sent["email"] == "test@example.com"
-        assert sent["app_metadata"]["database_user_id"] == 123
-        assert sent["app_metadata"]["original_username"] == "testuser"
-        assert "legacy_sync" in sent["app_metadata"]
-
-    @patch("api.services.auth0_service.Auth0Service._make_auth0_request")
-    @patch("api.services.auth0_service.settings")
-    def test_create_user_without_email(self, mock_settings, mock_request):
-        """Test user creation without email."""
-        # Auth0 is now always enabled
-        mock_settings.AUTH0_TENANT_DOMAIN = "test-domain.auth0.com"
-        mock_settings.AUTH0_SECRET_NAME = "test-secret"
-        mock_settings.AUTH0_CONNECTION = "Username-Password-Authentication"
-
-        mock_request.return_value = self.mock_user_data
-
-        service = Auth0Service()
-        result = service.create_user("testuser", None, "Test User", "password123", 123)
-
-        assert result == self.mock_user_data
-        call_args = mock_request.call_args
-        assert "email" not in call_args[0][2]
-        # Check that password and app_metadata are included
-        user_data = call_args[0][2]
-        assert user_data["password"] == "password123"
-        assert user_data["app_metadata"]["database_user_id"] == 123
-
-    @patch("api.services.auth0_service.Auth0Service._make_auth0_request")
-    @patch("api.services.auth0_service.settings")
-    def test_create_user_with_custom_connection(self, mock_settings, mock_request):
-        """Test user creation with custom connection."""
-        # Auth0 is now always enabled
-        mock_settings.AUTH0_TENANT_DOMAIN = "test-domain.auth0.com"
-        mock_settings.AUTH0_SECRET_NAME = "test-secret"
-        mock_settings.AUTH0_CONNECTION = "tme-users"
-
-        mock_request.return_value = self.mock_user_data
-
-        service = Auth0Service()
-        result = service.create_user(
-            "testuser", "test@example.com", "Test User", "password123", 123
-        )
-
-        assert result == self.mock_user_data
-        call_args = mock_request.call_args
-        assert call_args[0][0] == "POST"
-        assert call_args[0][1] == "users"
-        sent = call_args[0][2]
-        assert sent["connection"] == "tme-users"
-        assert sent["nickname"] == "testuser"
-        assert sent["name"] == "testuser"
-        assert sent["password"] == "password123"
-        assert sent["email_verified"] is True
-        assert sent["verify_email"] is False
-        assert sent["email"] == "test@example.com"
-        assert sent["app_metadata"]["database_user_id"] == 123
-        assert sent["app_metadata"]["original_username"] == "testuser"
-        assert "legacy_sync" in sent["app_metadata"]
 
     @patch("api.services.auth0_service.Auth0Service._make_auth0_request")
     @patch("api.services.auth0_service.settings")
@@ -416,117 +314,6 @@ class TestAuth0Service:
             ],
             any_order=False,
         )
-
-    @patch("api.services.auth0_service.Auth0Service.find_user_by_nickname_or_name")
-    @patch("api.services.auth0_service.Auth0Service.update_user_email")
-    @patch("api.services.auth0_service.settings")
-    def test_sync_user_to_auth0_existing_user_email_update(
-        self, mock_settings, mock_update_email, mock_find_user
-    ):
-        """Test sync when user exists and email needs updating."""
-        # Auth0 is now always enabled
-        mock_settings.AUTH0_TENANT_DOMAIN = "test-domain.auth0.com"
-        mock_settings.AUTH0_SECRET_NAME = "test-secret"
-
-        existing_user = {
-            "user_id": "auth0|123456789",
-            "username": "testuser",
-            "email": "old@example.com",
-            "name": "Test User",
-        }
-        mock_find_user.return_value = existing_user
-        mock_update_email.return_value = True
-
-        service = Auth0Service()
-        result = service.sync_user_to_auth0(
-            "testuser", "new@example.com", "Test User", "password123", 123
-        )
-
-        assert result["email"] == "new@example.com"
-        mock_find_user.assert_called_once_with("testuser")
-        mock_update_email.assert_called_once_with(
-            "auth0|123456789", "new@example.com", "testuser"
-        )
-
-    @patch("api.services.auth0_service.Auth0Service.find_user_by_nickname_or_name")
-    @patch("api.services.auth0_service.Auth0Service.create_user")
-    @patch("api.services.auth0_service.settings")
-    def test_sync_user_to_auth0_new_user(
-        self, mock_settings, mock_create_user, mock_find_user
-    ):
-        """Test sync when user doesn't exist and needs to be created."""
-        # Auth0 is now always enabled
-        mock_settings.AUTH0_TENANT_DOMAIN = "test-domain.auth0.com"
-        mock_settings.AUTH0_SECRET_NAME = "test-secret"
-
-        mock_find_user.return_value = None
-        mock_create_user.return_value = self.mock_user_data
-
-        service = Auth0Service()
-        result = service.sync_user_to_auth0(
-            "testuser", "test@example.com", "Test User", "password123", 123
-        )
-
-        assert result == self.mock_user_data
-        mock_find_user.assert_called_once_with("testuser")
-        mock_create_user.assert_called_once_with(
-            "testuser", "test@example.com", "Test User", "password123", 123, None, None
-        )
-
-    @patch("api.services.auth0_service.Auth0Service.find_user_by_nickname_or_name")
-    @patch("api.services.auth0_service.settings")
-    def test_sync_user_to_auth0_existing_user_no_email_change(
-        self, mock_settings, mock_find_user
-    ):
-        """Test sync when user exists and email doesn't need updating."""
-        # Auth0 is now always enabled
-        mock_settings.AUTH0_TENANT_DOMAIN = "test-domain.auth0.com"
-        mock_settings.AUTH0_SECRET_NAME = "test-secret"
-
-        existing_user = {
-            "user_id": "auth0|123456789",
-            "username": "testuser",
-            "email": "test@example.com",
-            "name": "Test User",
-        }
-        mock_find_user.return_value = existing_user
-
-        service = Auth0Service()
-        result = service.sync_user_to_auth0(
-            "testuser", "test@example.com", "Test User", "password123", 123
-        )
-
-        assert result == existing_user
-        mock_find_user.assert_called_once_with("testuser")
-
-    @patch("api.services.auth0_service.settings")
-    def test_sync_user_to_auth0_disabled(self, mock_settings):
-        """Test sync when Auth0 is disabled."""
-        # Auth0 is now always enabled
-
-        service = Auth0Service()
-        result = service.sync_user_to_auth0(
-            "testuser", "test@example.com", "Test User", "password123", 123
-        )
-
-        assert result is None
-
-    @patch("api.services.auth0_service.Auth0Service.find_user_by_nickname_or_name")
-    @patch("api.services.auth0_service.settings")
-    def test_sync_user_to_auth0_exception_handling(self, mock_settings, mock_find_user):
-        """Test sync exception handling."""
-        # Auth0 is now always enabled
-        mock_settings.AUTH0_TENANT_DOMAIN = "test-domain.auth0.com"
-        mock_settings.AUTH0_SECRET_NAME = "test-secret"
-
-        mock_find_user.side_effect = Exception("Auth0 API Error")
-
-        service = Auth0Service()
-        result = service.sync_user_to_auth0(
-            "testuser", "test@example.com", "Test User", "password123", 123
-        )
-
-        assert result is None
 
     @patch("api.services.auth0_service.Auth0Service._make_auth0_request")
     @patch("api.services.auth0_service.settings")

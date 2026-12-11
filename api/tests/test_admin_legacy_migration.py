@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
-from passlib.hash import des_crypt
 from sqlalchemy.orm import Session
 
 import api.api.v1.endpoints.admin as admin_endpoints
@@ -30,7 +29,6 @@ def _create_user(
         surname="User",
         email=email,
         email_valid=email_valid,
-        cryptpw=des_crypt.hash("password123"),
         public_ind="N",
         homepage="",
         about="",

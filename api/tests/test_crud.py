@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 from api.crud.tlog import get_trig_count
 from api.crud.trig import list_trigs_filtered
 from api.crud.user import (
-    authenticate_user,
     get_user_by_email,
     get_user_by_id,
     is_admin,
@@ -42,25 +41,6 @@ def test_get_user_by_email(db: Session, test_user):
 def test_get_user_by_email_not_found(db: Session):
     """Test getting user by email when user doesn't exist."""
     user = get_user_by_email(db, "nonexistent@example.com")
-    assert user is None
-
-
-def test_authenticate_user_success(db: Session, test_user):
-    """Test successful user authentication."""
-    user = authenticate_user(db, test_user.email, "testpassword123")
-    assert user is not None
-    assert user.id == test_user.id
-
-
-def test_authenticate_user_wrong_password(db: Session, test_user):
-    """Test authentication with wrong password."""
-    user = authenticate_user(db, test_user.email, "wrongpassword")
-    assert user is None
-
-
-def test_authenticate_user_wrong_email(db: Session):
-    """Test authentication with wrong email."""
-    user = authenticate_user(db, "nonexistent@example.com", "password")
     assert user is None
 
 
@@ -107,7 +87,6 @@ def test_get_trig_count_new_user(db: Session):
     test_user = User(
         name=f"new_user_{unique_suffix}",
         email=f"new_user_{unique_suffix}@example.com",
-        cryptpw="test",
         about="",
         email_valid="Y",
         public_ind="Y",

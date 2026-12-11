@@ -348,7 +348,6 @@ def seed_user_with_logs(db: Session, seed_trigs_with_types):
     user = User(
         name=f"test_user_{base_id}",
         email=f"test_{base_id}@example.com",
-        cryptpw="",
         email_valid="Y",
         public_ind="Y",
     )
@@ -419,7 +418,6 @@ class TestListTrigsExcludeFoundByUser:
         user = User(
             name=f"nologs_user_{data['base_id']}",
             email=f"nologs_{data['base_id']}@example.com",
-            cryptpw="",
             email_valid="Y",
             public_ind="Y",
         )
@@ -472,7 +470,6 @@ class TestListTrigsOnlyFoundByUser:
         user = User(
             name=f"nologs2_user_{data['base_id']}",
             email=f"nologs2_{data['base_id']}@example.com",
-            cryptpw="",
             email_valid="Y",
             public_ind="Y",
         )

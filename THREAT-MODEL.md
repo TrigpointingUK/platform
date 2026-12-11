@@ -14,7 +14,7 @@ These parts do not ship: `api/tests/`, `web/**/*.test.*`, `locust/`, `cad/`, `Bl
 
 ## Principals
 - P1 Anonymous visitor: anyone on the internet. Controls: every request header (including `X-Forwarded-For`),
-  query parameters and bodies sent to public routes, the legacy login body, tile and download requests.
+  query parameters and bodies sent to public routes, tile and download requests.
   Trusted for: nothing.
 - P2 Signed-in member: holds an Auth0 access token with no API permissions. Controls: their own logs, photos,
   avatar, profile, lists, rich-text log comments, and chat messages, which also steer the chat model's output.
@@ -42,7 +42,8 @@ Deployment facts:
 
 ## Assets
 - A1 Member personal data: email, real name (`firstname`, `surname`) and the Auth0 user ID in the `user` table.
-- A2 Legacy password hashes (`user.cryptpw`), which still log a member in through `/v1/legacy/login`.
+- A2 Legacy password hashes (`user.cryptpw`). Retired: `/v1/legacy/login` was removed and migration
+  `d8b2f0e7a913` drops the column. Kept here so the numbering stays stable.
 - A3 Account binding: the mapping from an Auth0 identity to a TUK user (`user.auth0_user_id`). Whoever holds
   it controls that member's logs, photos and profile.
 - A4 Integrity of community content: logs, photos, trig records, conditions and photo licensing (`public_ind`).
@@ -56,8 +57,8 @@ Deployment facts:
 - W2 A route performs an admin action, or returns admin data, without a validated `api:admin` scope. Where: S4. Why: A1, A4. `(assumed)`
 - W3 Anyone other than the member or an admin reads A1 or A2. This includes the chat SQL tool, public user
   routes, exports and logs. Where: S1, S2, S5. Why: data protection duty. `(assumed)`
-- W4 An Auth0 identity is bound to the wrong TUK user: account linking, legacy login, email change,
-  the registration webhook or user merge. Where: S3. Why: account takeover. `(assumed)`
+- W4 An Auth0 identity is bound to the wrong TUK user: account linking, admin legacy migration, email
+  change, the registration webhook or user merge. Where: S3. Why: account takeover. `(assumed)`
 - W5 Stored script injection from member content into the SPA, forum or wiki. Where: S6, S7, S8.
   Why: the SPA stores refresh tokens in `localStorage`. `(assumed)`
 - W6 An anonymous visitor or a member spends a paid quota or gets around a usage limit. Where: S1, S5. Why: A6. `(assumed)`
@@ -71,8 +72,8 @@ Deployment facts:
 - N2 A third-party client's token is accepted as if it came from the first-party app: `api:write` and
   `api:read-pii` are not enforced per client. Reason: deferred, with a design agreed.
   Source: `docs/auth/THIRD_PARTY_SCOPE_ENFORCEMENT.md`.
-- N3 Weakness of the legacy password hash scheme itself. Reason: kept only to migrate users to Auth0.
-  Source: `api/core/security.py` (the LEGACY comment block).
+- N3 Weakness of the legacy password hash scheme itself. Reason: the scheme and its hashes have been
+  removed; nothing verifies a local password any more.
 
 ## Validation
 - V1 A finding names the principal (P1–P7), the request (method, path, headers, body), and the handler path
@@ -111,14 +112,15 @@ Deployment facts:
 
 ### S3 Authentication and identity binding
 - paths: `api/core/security.py`, `api/api/deps.py`, `api/api/v1/endpoints/legacy.py`, `api/api/v1/endpoints/debug.py`, `api/services/auth0_service.py`, `api/crud/user.py`, `terraform/modules/auth0/**`
-- reached by: P1 (legacy login), P2, P3, P5
-- input: bearer tokens, the legacy username, password and email, the webhook body and `X-Webhook-Secret`
+- reached by: P2, P3, P5
+- input: bearer tokens, the webhook body and `X-Webhook-Secret`
 - invariants:
   - I9 Access tokens are accepted only when they are RS256-signed by a key from the custom-domain JWKS, with `aud` equal to `AUTH0_API_AUDIENCE` and `iss` equal to the custom domain. Enforced: `api/core/security.py` `Auth0TokenValidator.validate_auth0_token`.
   - I10 Every authenticated route resolves the user from the validated token. Enforced: `api/api/deps.py` `get_current_user`, `get_current_user_optional`, `require_scopes`.
+  - I10a A token's Auth0 identity resolves only to the member whose `auth0_user_id` equals it exactly. Authentication never links an identity by email or name, and one identity maps to at most one member. Enforced: `api/api/deps.py` `get_current_user`, `get_current_user_optional`; unique index `ix_user_auth0_user_id` (migration `c41e8a9d2f6b`).
   - I11 The registration webhook requires the configured shared secret, and fails closed when none is set. Enforced: `api/api/deps.py` `verify_webhook_auth`.
   - I12 The admin web tools accept only Auth0 users with the `api-admin` role. Enforced: `terraform/modules/auth0/actions/alb-admin-only.js.tpl`.
-- sinks: `update_user_auth0_mapping`, Auth0 Management API user create and update, password set
+- sinks: direct `user.auth0_user_id` writes in the admin legacy-migration and merge tools, Auth0 Management API user create and update
 
 ### S4 Admin API
 - paths: `api/api/v1/endpoints/admin.py`, `api/api/v1/endpoints/*_admin.py`, `api/api/v1/endpoints/legacy.py`, `api/services/ireland_import_service.py`, `api/services/osnet_service.py`, `api/services/cache_invalidator.py`

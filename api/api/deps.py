@@ -13,12 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from api.core.security import auth0_validator, extract_scopes
-from api.crud.user import (
-    get_user_by_auth0_id,
-    get_user_by_email,
-    get_user_by_name,
-    update_user_auth0_mapping,
-)
+from api.crud.user import get_user_by_auth0_id
 from api.db.database import get_db
 from api.models.user import User
 
@@ -67,76 +62,13 @@ def get_current_user(
             raise credentials_exception
         user = get_user_by_auth0_id(db, auth0_user_id=auth0_user_id)
         if user is None:
-            # User not found in database - try to sync from Auth0
-            from api.core.logging import get_logger
-            from api.services.auth0_service import auth0_service
-
-            logger = get_logger(__name__)
-            logger.info(
-                f"Auth0 user not found in database, attempting sync: {auth0_user_id}",
-                extra={
-                    "auth0_user_id": auth0_user_id,
-                    "token_email": token_payload.get("email"),
-                    "token_nickname": token_payload.get("nickname"),
-                    "token_name": token_payload.get("name"),
-                },
+            # Never bind an unknown Auth0 identity to an existing member by
+            # email or name: neither proves ownership. Rows are created by the
+            # post-user-registration webhook or by an admin migration.
+            logger.warning(
+                "No TUK user is linked to this Auth0 identity",
+                extra={"auth0_user_id": auth0_user_id},
             )
-
-            # Get Auth0 user details
-            auth0_user = auth0_service.find_user_by_auth0_id(auth0_user_id)
-            if auth0_user:
-                # Try to find user by email or display name from Auth0 data
-                email = auth0_user.get("email")
-                display_name = auth0_user.get("nickname") or auth0_user.get("name")
-
-                logger.info(
-                    "Auth0 user details retrieved, searching database",
-                    extra={
-                        "auth0_email": email,
-                        "auth0_display_name": display_name,
-                    },
-                )
-
-                # Try to find existing user by email first
-                if email:
-                    user = get_user_by_email(db, email)
-                    if user:
-                        logger.info(
-                            f"Found user by email: {email} -> user_id {user.id}"
-                        )
-
-                # If not found by email, try by display name (nickname/name)
-                if not user and display_name:
-                    user = get_user_by_name(db, display_name)
-                    if user:
-                        logger.info(
-                            f"Found user by name: {display_name} -> user_id {user.id}"
-                        )
-
-                # If user found, update their Auth0 mapping (ID + username)
-                if user:
-                    update_user_auth0_mapping(
-                        db,
-                        int(user.id),
-                        auth0_user_id,
-                    )
-                    logger.info(f"Updated user {user.id} with Auth0 ID {auth0_user_id}")
-                    setattr(user, "_token_payload", token_payload)
-                    return user
-                else:
-                    logger.warning(
-                        f"No matching user found in database for Auth0 user {auth0_user_id}",
-                        extra={
-                            "auth0_email": email,
-                            "auth0_display_name": display_name,
-                        },
-                    )
-            else:
-                logger.warning(
-                    f"Could not retrieve Auth0 user details for {auth0_user_id}"
-                )
-
-            # If no user found or Auth0 sync failed, raise credentials exception
             raise credentials_exception
         setattr(user, "_token_payload", token_payload)
         return user
@@ -163,34 +95,6 @@ def get_current_user_optional(
             if not auth0_user_id:
                 return None
             user = get_user_by_auth0_id(db, auth0_user_id=auth0_user_id)
-            if user is None:
-                # User not found in database - try to sync from Auth0
-                from api.services.auth0_service import auth0_service
-
-                # Get Auth0 user details
-                auth0_user = auth0_service.find_user_by_auth0_id(auth0_user_id)
-                if auth0_user:
-                    # Try to find user by email or display name from Auth0 data
-                    email = auth0_user.get("email")
-                    display_name = auth0_user.get("nickname") or auth0_user.get("name")
-
-                    # Try to find existing user by email first
-                    if email:
-                        user = get_user_by_email(db, email)
-
-                    # If not found by email, try by display name (nickname/name)
-                    if not user and display_name:
-                        user = get_user_by_name(db, display_name)
-
-                    # If user found, update their Auth0 mapping (ID + username)
-                    if user:
-                        update_user_auth0_mapping(
-                            db,
-                            int(user.id),
-                            auth0_user_id,
-                        )
-                        setattr(user, "_token_payload", token_payload)
-                        return user
             if user:
                 setattr(user, "_token_payload", token_payload)
             return user

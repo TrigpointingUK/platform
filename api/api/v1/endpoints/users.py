@@ -164,7 +164,6 @@ def create_user_from_auth0(
     - auth0_user_id
 
     Firstname and surname remain empty until user updates profile.
-    Sets cryptpw to random string for legacy cookie compatibility.
 
     Returns:
         UserCreateResponse: Created user with id, name, email, auth0_user_id

@@ -37,26 +37,8 @@ def test_create_user_success(db: Session):
     assert user.surname == ""
     assert user.email_valid == "Y"
     assert user.public_ind == "N"
-    assert user.cryptpw != ""  # Should be set to random string
-    assert len(user.cryptpw) > 20  # Random token should be reasonably long
     assert user.crt_date is not None
     assert user.crt_time is not None
-
-
-def test_create_user_cryptpw_is_random(db: Session):
-    """Test that cryptpw is set to a random string, not empty."""
-    import uuid
-
-    unique_suffix = uuid.uuid4().hex[:8]
-    user = create_user(
-        db=db,
-        username=f"randomtest_{unique_suffix}",
-        email=f"random_{unique_suffix}@example.com",
-        auth0_user_id=f"auth0|random_{unique_suffix}",
-    )
-
-    assert user.cryptpw != ""
-    assert len(user.cryptpw) > 20
 
 
 def test_create_user_firstname_surname_empty(db: Session):

@@ -39,7 +39,6 @@ def photo_test_data(db):
         firstname="Photo",
         surname="Owner",
         email=f"photo_owner_{unique_suffix}@example.invalid",
-        cryptpw="",
         email_valid="Y",
         public_ind="Y",
     )
@@ -52,7 +51,6 @@ def photo_test_data(db):
         firstname="Other",
         surname="User",
         email=f"photo_other_{unique_suffix}@example.invalid",
-        cryptpw="",
         email_valid="Y",
         public_ind="Y",
     )
@@ -348,7 +346,6 @@ class TestDeletePhoto:
             firstname="Admin",
             surname="Delete",
             email=f"admin_delete_{unique_suffix}@example.invalid",
-            cryptpw="",
             email_valid="Y",
             public_ind="Y",
         )

@@ -24,7 +24,6 @@ const AppDetail = lazy(() => import("./routes/AppDetail"));
 const FindTrigs = lazy(() => import("./routes/FindTrigs"));
 const Map = lazy(() => import("./routes/Map"));
 const Search = lazy(() => import("./routes/Search"));
-const LegacyMigration = lazy(() => import("./routes/LegacyMigration"));
 const Contact = lazy(() => import("./routes/Contact"));
 const AccountDeletion = lazy(() => import("./routes/AccountDeletion"));
 const Attributions = lazy(() => import("./routes/Attributions"));
@@ -141,7 +140,8 @@ const router = createBrowserRouter(
         { path: "/settings", element: <Navigate to="/preferences" replace /> },
         { path: "/about", element: <About /> },
         { path: "/app/:id", element: <AppDetail /> },
-        { path: "/legacy-migration", element: <LegacyMigration /> },
+        // Self-service legacy migration has closed; old links go to the contact form.
+        { path: "/legacy-migration", element: <Navigate to="/contact" replace /> },
         { path: "/contact", element: <Contact /> },
         { path: "/attributions", element: <Attributions /> },
         // Experimental routes

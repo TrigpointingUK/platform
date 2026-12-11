@@ -26,7 +26,6 @@ def test_get_all_emails_with_users(db: Session):
         User(
             name=f"user1_{unique_suffix}",
             email=f"user1_{unique_suffix}@example.com",
-            cryptpw="test",
             about="",
             email_valid="Y",
             public_ind="Y",
@@ -34,7 +33,6 @@ def test_get_all_emails_with_users(db: Session):
         User(
             name=f"user2_{unique_suffix}",
             email=f"user2_{unique_suffix}@example.com",
-            cryptpw="test",
             about="",
             email_valid="Y",
             public_ind="Y",
@@ -42,7 +40,6 @@ def test_get_all_emails_with_users(db: Session):
         User(
             name=f"user3_{unique_suffix}",
             email=f"user3_{unique_suffix}@example.com",
-            cryptpw="test",
             about="",
             email_valid="Y",
             public_ind="Y",
@@ -69,7 +66,6 @@ def test_get_all_emails_with_none_emails(db: Session):
         User(
             name=f"user1_{unique_suffix}",
             email=f"user1_{unique_suffix}@example.com",
-            cryptpw="test",
             about="",
             email_valid="Y",
             public_ind="Y",
@@ -77,7 +73,6 @@ def test_get_all_emails_with_none_emails(db: Session):
         User(
             name=f"user2_{unique_suffix}",
             email=None,
-            cryptpw="test",
             about="",
             email_valid="Y",
             public_ind="Y",
@@ -85,7 +80,6 @@ def test_get_all_emails_with_none_emails(db: Session):
         User(
             name=f"user3_{unique_suffix}",
             email=f"user3_{unique_suffix}@example.com",
-            cryptpw="test",
             about="",
             email_valid="Y",
             public_ind="Y",
@@ -168,7 +162,6 @@ def test_get_users_by_email_exact_match(db: Session):
         User(
             name=f"user1_{unique_suffix}",
             email=test_email,
-            cryptpw="test",
             about="",
             email_valid="Y",
             public_ind="Y",
@@ -176,7 +169,6 @@ def test_get_users_by_email_exact_match(db: Session):
         User(
             name=f"user2_{unique_suffix}",
             email=f"admin_{unique_suffix}@test.com",
-            cryptpw="test",
             about="",
             email_valid="Y",
             public_ind="Y",
@@ -184,7 +176,6 @@ def test_get_users_by_email_exact_match(db: Session):
         User(
             name=f"user3_{unique_suffix}",
             email=test_email,
-            cryptpw="test",
             about="",
             email_valid="Y",
             public_ind="Y",
@@ -209,7 +200,6 @@ def test_get_users_by_email_case_insensitive(db: Session):
         User(
             name=f"user1_{unique_suffix}",
             email=f"user_{unique_suffix}@example.com",
-            cryptpw="test",
             about="",
             email_valid="Y",
             public_ind="Y",
@@ -217,7 +207,6 @@ def test_get_users_by_email_case_insensitive(db: Session):
         User(
             name=f"user2_{unique_suffix}",
             email=f"User_{unique_suffix}@Example.com",
-            cryptpw="test",
             about="",
             email_valid="Y",
             public_ind="Y",
@@ -245,7 +234,6 @@ def test_get_users_by_email_no_match(db: Session):
         User(
             name=f"user1_{unique_suffix}",
             email=f"user_{unique_suffix}@example.com",
-            cryptpw="test",
             about="",
             email_valid="Y",
             public_ind="Y",
@@ -253,7 +241,6 @@ def test_get_users_by_email_no_match(db: Session):
         User(
             name=f"user2_{unique_suffix}",
             email=f"admin_{unique_suffix}@test.com",
-            cryptpw="test",
             about="",
             email_valid="Y",
             public_ind="Y",
@@ -277,7 +264,6 @@ def test_get_users_by_email_empty_string(db: Session):
         User(
             name=f"user1_{unique_suffix}",
             email=f"user_{unique_suffix}@example.com",
-            cryptpw="test",
             about="",
             email_valid="Y",
             public_ind="Y",
@@ -285,7 +271,6 @@ def test_get_users_by_email_empty_string(db: Session):
         User(
             name=f"user2_{unique_suffix}",
             email=f"admin_{unique_suffix}@test.com",
-            cryptpw="test",
             about="",
             email_valid="Y",
             public_ind="Y",

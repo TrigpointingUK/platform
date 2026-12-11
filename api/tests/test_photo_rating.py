@@ -26,7 +26,6 @@ def rating_test_data(db):
         firstname="Rater",
         surname="A",
         email=f"ratera_{unique}@example.invalid",
-        cryptpw="",
         email_valid="Y",
         public_ind="Y",
     )
@@ -35,7 +34,6 @@ def rating_test_data(db):
         firstname="Rater",
         surname="B",
         email=f"raterb_{unique}@example.invalid",
-        cryptpw="",
         email_valid="Y",
         public_ind="Y",
     )

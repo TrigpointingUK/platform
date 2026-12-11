@@ -21,7 +21,6 @@ def _create_user(db: Session, name: str, joined: date) -> User:
         name=name,
         email=f"{name}@example.com",
         public_ind="Y",
-        cryptpw="x",
         crt_date=joined,
     )
     db.add(user)

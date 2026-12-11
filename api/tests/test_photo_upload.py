@@ -24,7 +24,6 @@ def seed_user_and_tlog(db: Session) -> tuple[User, TLog]:
         firstname="Upload",
         surname="User",
         email=f"{unique_name}@example.com",
-        cryptpw="test",
         about="Photo upload tester",
         email_valid="Y",
         public_ind="Y",

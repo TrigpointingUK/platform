@@ -167,9 +167,7 @@ def custom_openapi() -> dict:
 
     # Define endpoints that are public regardless of HTTP method
     # Used for special cases like migration/onboarding endpoints
-    fully_public_endpoints = {
-        f"{settings.API_V1_STR}/legacy/login",
-    }
+    fully_public_endpoints: set[str] = set()
 
     # Define endpoints with optional auth (should not have required security)
     optional_auth_endpoints: set[str] = {

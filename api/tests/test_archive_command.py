@@ -13,14 +13,12 @@ from api.models.user import TLog, User, UserArchive
 
 
 def _make_user(db, **overrides):
-    from passlib.hash import des_crypt
 
     user = User(
         name=overrides.get("name", "scheduser"),
         firstname="Sched",
         surname="User",
         email=overrides.get("email", "sched@example.com"),
-        cryptpw=des_crypt.hash("testpassword"),
         email_valid="Y",
         public_ind="Y",
         archive_frequency=overrides.get("archive_frequency", "N"),
