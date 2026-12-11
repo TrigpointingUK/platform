@@ -3,9 +3,8 @@ CRUD operations for user merge functionality.
 """
 
 from datetime import date, datetime, time
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Optional
 
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from api.core.logging import get_logger
@@ -20,137 +19,6 @@ def _combine_crt(crt_date: Optional[date], crt_time: Optional[time]) -> datetime
     d = crt_date if crt_date else date(1900, 1, 1)
     t = crt_time if crt_time else time(0, 0, 0)
     return datetime.combine(d, t)
-
-
-def find_users_by_email(db: Session, email: str) -> List[User]:
-    """
-    Find all users with a specific email address (case-insensitive).
-
-    Args:
-        db: Database session
-        email: Email address to search for
-
-    Returns:
-        List of User objects with matching email
-    """
-    return db.query(User).filter(func.lower(User.email) == email.lower()).all()
-
-
-def get_user_last_activity(db: Session, user_id: int) -> Optional[datetime]:
-    """
-    Get the most recent activity timestamp for a user across all activity tables.
-
-    Checks: tlog, tphoto (via tlog_id), tphotovote
-
-    Args:
-        db: Database session
-        user_id: User ID to check
-
-    Returns:
-        Most recent activity datetime or None if no activity found
-    """
-    timestamps: List[Optional[datetime]] = []
-
-    # Check tlog
-    tlog_latest = (
-        db.query(func.max(TLog.upd_timestamp)).filter(TLog.user_id == user_id).scalar()
-    )
-    if tlog_latest:
-        timestamps.append(tlog_latest)
-
-    # Check tphoto via tlog join
-    tphoto_latest = (
-        db.query(func.max(TPhoto.crt_timestamp))
-        .join(TLog, TPhoto.tlog_id == TLog.id)
-        .filter(TLog.user_id == user_id)
-        .scalar()
-    )
-    if tphoto_latest:
-        timestamps.append(tphoto_latest)
-
-    # Check tphotovote
-    tphotovote_latest = (
-        db.query(func.max(TPhotoVote.upd_timestamp))
-        .filter(TPhotoVote.user_id == user_id)
-        .scalar()
-    )
-    if tphotovote_latest:
-        timestamps.append(tphotovote_latest)
-
-    # Return the most recent timestamp
-    if timestamps:
-        return max([t for t in timestamps if t is not None], default=None)
-    return None
-
-
-def get_user_activity_counts(db: Session, user_id: int) -> Dict[str, int]:
-    """
-    Get activity counts for a user across all activity tables.
-
-    Args:
-        db: Database session
-        user_id: User ID to check
-
-    Returns:
-        Dictionary with activity counts by type
-    """
-    counts = {}
-
-    # Count logs
-    counts["logs"] = db.query(TLog).filter(TLog.user_id == user_id).count()
-
-    # Count photos via tlog
-    counts["photos"] = (
-        db.query(TPhoto)
-        .join(TLog, TPhoto.tlog_id == TLog.id)
-        .filter(TLog.user_id == user_id)
-        .count()
-    )
-
-    # Count photo votes
-    counts["photo_votes"] = (
-        db.query(TPhotoVote).filter(TPhotoVote.user_id == user_id).count()
-    )
-
-    return counts
-
-
-def get_email_duplicates_summary(
-    db: Session, email_filter: Optional[str] = None
-) -> List[Tuple[str, List[User]]]:
-    """
-    Get summary of all emails with duplicate users.
-
-    Args:
-        db: Database session
-        email_filter: Optional specific email to filter for
-
-    Returns:
-        List of tuples (email, [users]) sorted by number of users descending
-    """
-    # Build query for emails with multiple users
-    query = db.query(User.email, func.count(User.id).label("user_count"))
-
-    if email_filter:
-        query = query.filter(func.lower(User.email) == email_filter.lower())
-
-    # Filter out empty emails and group by email
-    query = (
-        query.filter(User.email != "")
-        .group_by(User.email)
-        .having(func.count(User.id) > 1)
-        .order_by(func.count(User.id).desc())
-    )
-
-    duplicate_emails = query.all()
-
-    # Get users for each duplicate email
-    result = []
-    for email, count in duplicate_emails:
-        users = find_users_by_email(db, str(email))
-        result.append((str(email), users))
-
-    return result
 
 
 def count_records_for_user(db: Session, user_id: int) -> Dict[str, int]:
