@@ -537,8 +537,9 @@ class TestRotatePhoto:
     def test_rotate_photo_success(
         self, mock_s3_class, mock_requests_get, client: TestClient, photo_test_data, db
     ):
-        """Test successful photo rotation."""
+        """Any signed-in user, not only the owner, can rotate a photo."""
         photo = photo_test_data["photo"]
+        other_user = photo_test_data["other_user"]
 
         # Create mock image bytes
         test_image_bytes = create_test_image(800, 600)
@@ -561,6 +562,7 @@ class TestRotatePhoto:
         response = client.post(
             f"/v1/photos/{photo.id}/rotate",
             json={"angle": 90},
+            headers={"Authorization": f"Bearer auth0_user_{other_user.id}"},
         )
 
         assert response.status_code == 200
@@ -570,11 +572,13 @@ class TestRotatePhoto:
         assert "photo_url" in data
         assert "icon_url" in data
 
-    def test_rotate_photo_not_found(self, client: TestClient, db):
+    def test_rotate_photo_not_found(self, client: TestClient, photo_test_data, db):
         """Test 404 when rotating non-existent photo."""
+        other_user = photo_test_data["other_user"]
         response = client.post(
             "/v1/photos/999999999/rotate",
             json={"angle": 90},
+            headers={"Authorization": f"Bearer auth0_user_{other_user.id}"},
         )
 
         assert response.status_code == 404
@@ -582,10 +586,12 @@ class TestRotatePhoto:
     def test_rotate_photo_invalid_angle(self, client: TestClient, photo_test_data, db):
         """Test validation for invalid rotation angle."""
         photo = photo_test_data["photo"]
+        other_user = photo_test_data["other_user"]
 
         response = client.post(
             f"/v1/photos/{photo.id}/rotate",
             json={"angle": 45},  # Invalid - must be 90, 180, or 270
+            headers={"Authorization": f"Bearer auth0_user_{other_user.id}"},
         )
 
         # Should return validation error
@@ -599,6 +605,7 @@ class TestRotatePhoto:
         import requests
 
         photo = photo_test_data["photo"]
+        other_user = photo_test_data["other_user"]
 
         # Mock HTTP request failure
         mock_requests_get.side_effect = requests.exceptions.RequestException(
@@ -608,6 +615,7 @@ class TestRotatePhoto:
         response = client.post(
             f"/v1/photos/{photo.id}/rotate",
             json={"angle": 90},
+            headers={"Authorization": f"Bearer auth0_user_{other_user.id}"},
         )
 
         assert response.status_code == 500

@@ -43,6 +43,7 @@ from api.schemas.tphoto import (
     TPhotoRotateRequest,
     TPhotoUpdate,
 )
+from api.services import rate_limiter
 from api.services.image_processor import ImageProcessor
 from api.services.rekognition import RekognitionService, get_image_dimensions
 from api.services.s3_service import S3Service
@@ -797,6 +798,9 @@ def evaluate_photo(photo_id: int, db: Session = Depends(get_db)):
     return response
 
 
+ROTATE_LIMIT_PER_MINUTE = 60
+
+
 @router.post(
     "/{photo_id}/rotate",
     response_model=TPhotoResponse,
@@ -806,23 +810,45 @@ def rotate_photo(
     photo_id: int,
     rotate_request: TPhotoRotateRequest,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
-    Rotate a photo by the specified angle and create a new version.
+    Rotate a photo by the specified angle, replacing its image files in place.
 
     - **angle**: Rotation angle in degrees (90, 180, 270)
 
-    The original photo is soft-deleted and a new photo record is created.
-    This endpoint is open to all users to allow collaborative photo correction.
+    Any signed-in user may rotate any photo, not only their own, so the
+    community can correct sideways photos. Limited to 60 rotations per user
+    per minute; further requests get 429 with a Retry-After header.
     """
-    logger.info(f"Rotating photo {photo_id} by {rotate_request.angle} degrees")
+    limit = rate_limiter.hit(
+        "photo_rotate",
+        str(current_user.id),
+        ROTATE_LIMIT_PER_MINUTE,
+        window_seconds=60,
+    )
+    if not limit.allowed:
+        logger.warning(
+            f"User {current_user.id} hit the photo rotate limit "
+            f"({limit.count}/{limit.limit} this minute)"
+        )
+        raise HTTPException(
+            status_code=429,
+            detail="Too many photo rotations. Please wait a minute and try again.",
+            headers={"Retry-After": str(limit.retry_after)},
+        )
+
+    logger.info(
+        f"User {current_user.id} rotating photo {photo_id} "
+        f"by {rotate_request.angle} degrees"
+    )
 
     # Get the existing photo
     existing_photo = tphoto_crud.get_photo_by_id(db, photo_id=photo_id)
     if not existing_photo:
         raise HTTPException(status_code=404, detail="Photo not found")
 
-    # Authorization: open to all users (trust-based)
+    # Authorisation: any signed-in user (trust-based, collaborative correction)
     tlog: TLog | None = db.query(TLog).filter(TLog.id == existing_photo.tlog_id).first()
     if not tlog:
         raise HTTPException(status_code=404, detail="TLog not found for photo")
