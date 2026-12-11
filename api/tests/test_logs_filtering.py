@@ -10,6 +10,7 @@ Tests the new filtering parameters added to the /v1/logs endpoint:
 
 from datetime import date
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -218,3 +219,34 @@ class TestLogsCrudFiltering:
         )
         assert isinstance(count, int)
         assert count >= 0
+
+
+class TestLogsOrderValidation:
+    """The order param only accepts public sort keys (no hidden columns)."""
+
+    def test_order_by_hidden_ip_addr_rejected(self, client: TestClient):
+        for order in ("ip_addr", "-ip_addr", "date,ip_addr"):
+            resp = client.get(f"{settings.API_V1_STR}/logs", params={"order": order})
+            assert resp.status_code == 422, order
+
+    def test_order_by_non_column_attribute_rejected(self, client: TestClient):
+        resp = client.get(f"{settings.API_V1_STR}/logs", params={"order": "metadata"})
+        assert resp.status_code == 422
+
+    def test_order_by_allowed_keys_accepted(self, client: TestClient):
+        resp = client.get(
+            f"{settings.API_V1_STR}/logs",
+            params={"order": "-date,-time,id,score,trig_id,user_id"},
+        )
+        assert resp.status_code == 200
+
+    def test_crud_rejects_unknown_order_key(self, db: Session):
+        with pytest.raises(ValueError):
+            tlog_crud.list_logs_filtered(db, order="ip_addr")
+
+    def test_parse_log_order(self):
+        assert tlog_crud.parse_log_order("-date, time,,-id") == [
+            ("date", True),
+            ("time", False),
+            ("id", True),
+        ]

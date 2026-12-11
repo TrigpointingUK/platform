@@ -3,11 +3,12 @@ CRUD operations for tlog table.
 """
 
 from datetime import date as DateType
-from typing import Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from sqlalchemy import Float, asc, cast, desc, func, text
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from api.models.tphoto import TPhoto
 from api.models.trig import Trig
@@ -114,6 +115,41 @@ def get_existing_log_for_user_trig_date(
     if exclude_log_id:
         q = q.filter(TLog.id != exclude_log_id)
     return q.first()
+
+
+# Public sort keys for log listings. Only columns that the response already
+# exposes belong here: sorting by a hidden column (e.g. ip_addr) leaks its
+# values through row order even though the column itself is never returned.
+LOG_ORDER_COLUMNS: Dict[str, ColumnElement[Any]] = {
+    "id": TLog.id,
+    "date": TLog.date,
+    "time": TLog.time,
+    "score": TLog.score,
+    "trig_id": TLog.trig_id,
+    "user_id": TLog.user_id,
+}
+
+
+def parse_log_order(order: str) -> List[Tuple[str, bool]]:
+    """Parse a comma-separated sort spec such as ``-date,-time,id``.
+
+    Returns ``(key, descending)`` pairs. Raises ``ValueError`` for any key
+    not in ``LOG_ORDER_COLUMNS``.
+    """
+    directives: List[Tuple[str, bool]] = []
+    for token in order.split(","):
+        token = token.strip()
+        if not token:
+            continue
+        is_desc = token.startswith("-")
+        field = token[1:] if is_desc else token
+        if field not in LOG_ORDER_COLUMNS:
+            raise ValueError(
+                f"order must use {', '.join(sorted(LOG_ORDER_COLUMNS))} "
+                "(comma-separated, prefix with - to reverse)"
+            )
+        directives.append((field, is_desc))
+    return directives
 
 
 def list_logs_filtered(
@@ -224,20 +260,8 @@ def list_logs_filtered(
 
     # Default ordering newest first by (date, time, id)
     if order:
-        # support order fields with optional '-' prefix
-        directives: List[Tuple[str, bool]] = []
-        for token in order.split(","):
-            token = token.strip()
-            if not token:
-                continue
-            desc_ind = token.startswith("-")
-            field = token[1:] if desc_ind else token
-            directives.append((field, desc_ind))
-
-        for field, is_desc in directives:
-            col = getattr(TLog, field, None)
-            if col is None:
-                continue
+        for field, is_desc in parse_log_order(order):
+            col = LOG_ORDER_COLUMNS[field]
             q = q.order_by(desc(col) if is_desc else asc(col))
     else:
         q = q.order_by(desc(TLog.date), desc(TLog.time), desc(TLog.id))

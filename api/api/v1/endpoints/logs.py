@@ -162,7 +162,13 @@ def enrich_logs_with_names(
 def list_logs(
     trig_id: Optional[int] = Query(None),
     user_id: Optional[int] = Query(None),
-    order: Optional[str] = Query(None),
+    order: Optional[str] = Query(
+        None,
+        description=(
+            "Comma-separated sort keys: id | date | time | score | trig_id | "
+            "user_id (prefix with - to reverse). Default -date,-time,-id"
+        ),
+    ),
     skip: int = Query(0, ge=0),
     limit: int = Query(10, ge=1, le=100),
     include: Optional[str] = Query(
@@ -282,6 +288,12 @@ def list_logs(
             },
             "links": {"self": "/v1/logs?mode=recent", "next": None, "prev": None},
         }
+
+    if order:
+        try:
+            tlog_crud.parse_log_order(order)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     # Parse groups from comma-separated string
     parsed_groups: Optional[List[str]] = None
