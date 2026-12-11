@@ -22,6 +22,10 @@ from api.schemas.coop import CoopResponse, CoopTrigItem, CoopUser, CoopVisit
 
 router = APIRouter()
 
+# The co-op post-filter modes over-fetch limit + skip rows and filter them in
+# Python, so skip must be bounded or one request loads the whole trig table.
+COOP_MAX_SKIP = 5000
+
 
 class CoordinateDiscrepancySortField(str, Enum):
     """Valid sort fields for coordinate discrepancy endpoint."""
@@ -339,7 +343,7 @@ def get_coop_data(
     filter_mode: CoopFilterMode = Query(
         CoopFilterMode.all, description="Filter mode for visit status"
     ),
-    skip: int = Query(0, ge=0),
+    skip: int = Query(0, ge=0, le=COOP_MAX_SKIP),
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -645,7 +649,7 @@ def get_coop_data(
         )
         response_items.append(item)
 
-    has_more = (skip + len(items)) < total
+    has_more = (skip + len(items)) < total and skip + limit <= COOP_MAX_SKIP
 
     return CoopResponse(
         users=[CoopUser(id=uid, name=users_map[uid]) for uid in parsed_user_ids],
