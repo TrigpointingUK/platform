@@ -33,6 +33,16 @@ class AvatarService:
         key = self._generate_key(user_id)
         return f"https://{self.bucket}.s3.amazonaws.com/{key}"
 
+    @staticmethod
+    def _too_many_pixels(img: Image.Image) -> bool:
+        """True if the header-declared size exceeds the pixel budget.
+
+        Image.open only parses the header, so this runs before any pixel data
+        is decoded.
+        """
+        width, height = img.size
+        return width * height > settings.AVATAR_MAX_PIXELS
+
     def validate_image(self, image_bytes: bytes) -> Tuple[bool, str]:
         """Validate that the uploaded file is an acceptable image for an avatar."""
         if len(image_bytes) > settings.AVATAR_MAX_SIZE:
@@ -44,12 +54,15 @@ class AvatarService:
 
         try:
             with Image.open(io.BytesIO(image_bytes)) as img:
-                img.load()
                 if img.format not in ("JPEG", "PNG", "WEBP", "MPO"):
                     return False, "Only JPEG, PNG, and WebP images are supported"
                 width, height = img.size
                 if width < 50 or height < 50:
                     return False, "Image must be at least 50x50 pixels"
+                if self._too_many_pixels(img):
+                    max_mp = settings.AVATAR_MAX_PIXELS // 1_000_000
+                    return False, f"Image exceeds maximum of {max_mp} megapixels"
+                img.load()
             return True, "Image is valid"
         except Exception as e:
             logger.error(f"Avatar image validation failed: {e}")
@@ -61,6 +74,16 @@ class AvatarService:
         """
         try:
             with Image.open(io.BytesIO(image_bytes)) as img:
+                if self._too_many_pixels(img):
+                    logger.error(f"Avatar image too large to process: {img.size}")
+                    return None
+
+                # For JPEGs, let the decoder downscale by up to 8x during
+                # decoding (never below the output size), so a large photo
+                # isn't held in memory at full resolution.
+                dim = settings.AVATAR_DIMENSION
+                img.draft("RGB", (dim, dim))
+
                 transposed = ImageOps.exif_transpose(img)
                 if transposed is None:
                     return None
@@ -68,7 +91,6 @@ class AvatarService:
                 if transposed.mode not in ("RGB", "RGBA"):
                     transposed = transposed.convert("RGB")
 
-                dim = settings.AVATAR_DIMENSION
                 resized = transposed.resize((dim, dim), Image.Resampling.LANCZOS)
 
                 if resized.mode == "RGBA":

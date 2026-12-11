@@ -451,7 +451,6 @@ def health_check(db: Session = Depends(get_db)):
 
     # Check database connectivity
     db_status = "unknown"
-    db_error = None
     try:
         # Query trig table to verify database connectivity
         # Use a simple count query that doesn't depend on specific data existing
@@ -461,8 +460,8 @@ def health_check(db: Session = Depends(get_db)):
         # Don't log successful health checks - they happen every few seconds
     except Exception as e:
         db_status = "error"
-        db_error = str(e)
-        # Only log failures - this is important
+        # Only log failures - this is important. The exception text stays in
+        # the logs: it can name the RDS host, port and role.
         logger.error(f"Database health check failed: {e}")
 
     # Return unhealthy status if database is not connected
@@ -475,7 +474,6 @@ def health_check(db: Session = Depends(get_db)):
                 "version": version_info["version"],
                 "build_time": version_info["build_time"],
                 "database": db_status,
-                "error": db_error,
             },
         )
 

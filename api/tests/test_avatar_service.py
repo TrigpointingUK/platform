@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 from botocore.exceptions import ClientError
 from PIL import Image
 
+from api.core.config import settings
 from api.services.avatar_service import AvatarService
 
 
@@ -16,6 +17,14 @@ def _make_jpeg(width: int = 300, height: int = 300) -> bytes:
     img = Image.new("RGB", (width, height), color=(128, 128, 128))
     buf = io.BytesIO()
     img.save(buf, format="JPEG")
+    return buf.getvalue()
+
+
+def _make_bomb_png(width: int = 10_000, height: int = 5_000) -> bytes:
+    """A 1-bit blank PNG: tiny on disk, tens of megapixels once decoded."""
+    img = Image.new("1", (width, height), color=0)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=True)
     return buf.getvalue()
 
 
@@ -75,6 +84,29 @@ class TestAvatarValidation:
         ok, msg = service.validate_image(b"\x00" * 200)
         assert ok is False
 
+    def test_rejects_too_many_pixels_without_decoding(self):
+        """A small file declaring a huge canvas is rejected from its header alone."""
+        bomb = _make_bomb_png()  # 50M pixels
+        assert len(bomb) < settings.AVATAR_MAX_SIZE
+        service = AvatarService()
+        with patch.object(Image.Image, "load", side_effect=AssertionError("decoded")):
+            ok, msg = service.validate_image(bomb)
+        assert ok is False
+        assert "megapixels" in msg
+
+    def test_accepts_image_at_pixel_limit(self):
+        service = AvatarService()
+        with patch.object(settings, "AVATAR_MAX_PIXELS", 300 * 300):
+            ok, _ = service.validate_image(_make_jpeg(300, 300))
+        assert ok is True
+
+    def test_rejects_image_just_over_pixel_limit(self):
+        service = AvatarService()
+        with patch.object(settings, "AVATAR_MAX_PIXELS", 300 * 300 - 1):
+            ok, msg = service.validate_image(_make_jpeg(300, 300))
+        assert ok is False
+        assert "megapixels" in msg
+
 
 class TestAvatarProcessing:
     def test_process_jpeg(self):
@@ -91,6 +123,20 @@ class TestAvatarProcessing:
         assert result is not None
         with Image.open(io.BytesIO(result)) as img:
             assert img.format == "JPEG"
+
+    def test_process_large_jpeg_still_outputs_square(self):
+        """JPEG draft-mode downscaling must not change the output size."""
+        service = AvatarService()
+        result = service.process_image(_make_jpeg(3000, 2000))
+        assert result is not None
+        with Image.open(io.BytesIO(result)) as img:
+            assert img.size == (200, 200)
+
+    def test_process_rejects_too_many_pixels(self):
+        bomb = _make_bomb_png()
+        service = AvatarService()
+        with patch.object(Image.Image, "load", side_effect=AssertionError("decoded")):
+            assert service.process_image(bomb) is None
 
     def test_process_invalid_returns_none(self):
         service = AvatarService()

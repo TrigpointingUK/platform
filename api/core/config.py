@@ -124,6 +124,9 @@ class Settings(BaseSettings):
     AVATARS_S3_BUCKET: str = "trigpointinguk-avatars"
     AVATAR_MAX_SIZE: int = 2 * 1024 * 1024  # 2MB
     AVATAR_DIMENSION: int = 200  # Output as 200x200 square
+    # Reject images whose header declares more pixels than this, before decoding.
+    # Bounds per-request memory (a 2MB PNG can otherwise decode to ~179M pixels).
+    AVATAR_MAX_PIXELS: int = 40_000_000
 
     # Open Graph image configuration
     OPENGRAPH_S3_BUCKET: str = "trigpointinguk-opengraph"

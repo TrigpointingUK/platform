@@ -53,7 +53,8 @@ def test_health_check_database_failure():
             data = response.json()
             assert data["detail"]["status"] == "unhealthy"
             assert data["detail"]["database"] == "error"
-            assert "error" in data["detail"]
+            assert "error" not in data["detail"]
+            assert "Database connection failed" not in response.text
     finally:
         # Restore original override
         if original_override:
