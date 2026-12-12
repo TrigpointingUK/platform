@@ -107,6 +107,9 @@ locks out every user of every app simultaneously.
 - The domain-level connection is usable by every third-party client in the
   tenant. OIDC Dynamic Application Registration must stay **disabled** (see
   comment on `auth0_connection.database` in the module).
-- `extract_scopes()` in `api/core/security.py` merges the `scope` string and
-  the RBAC `permissions` array; Action-added scopes appear in `scope` only —
-  which it already handles.
+- `extract_scopes()` in `api/core/security.py` reads the `scope` string only.
+  It used to merge in the RBAC `permissions` array, but Auth0 lists every
+  permission the user's roles hold there whatever the client requested, so an
+  admin's token issued to a third-party app carried `api:admin` and passed the
+  admin gate (security audit finding #25, fixed Dec 2026). Action-added scopes
+  appear in `scope`, so they still count.

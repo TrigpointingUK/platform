@@ -80,17 +80,12 @@ export default function UserProfile() {
           const decoded = decodeJWT(token);
 
           if (decoded) {
-            // Extract scopes - can be in "scope" (space-separated string) or "permissions" (array)
-            let scopes: string[] = [];
-
-            if (decoded.scope && typeof decoded.scope === "string") {
-              scopes = decoded.scope.split(" ").filter((s: string) => s);
-            } else if (
-              decoded.permissions &&
-              Array.isArray(decoded.permissions)
-            ) {
-              scopes = decoded.permissions;
-            }
+            // Only the scope claim holds granted scopes; the RBAC
+            // permissions claim lists role permissions, not grants.
+            const scopes: string[] =
+              typeof decoded.scope === "string"
+                ? decoded.scope.split(" ").filter((s: string) => s)
+                : [];
 
             setTokenScopes(scopes);
           }

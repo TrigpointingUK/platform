@@ -266,7 +266,7 @@ class TestAdminTrigOriginalLocation:
             mock.return_value = {
                 "token_type": "auth0",
                 "auth0_user_id": admin_user.auth0_user_id,
-                "permissions": ["api:admin"],
+                "scope": "api:admin",
             }
 
             response = client.get(
