@@ -27,6 +27,10 @@ RUN php -r "copy('https://getcomposer.org/installer','composer-setup.php');" \
  && php composer-setup.php --install-dir=/usr/local/bin --filename=composer \
  && composer update -n --no-dev --no-security-blocking
 
+# The web installer is never needed in production (upgrades run via
+# maintenance/run.php update), and a known upgrade key would unlock it.
+RUN rm -rf /var/www/html/mw-config
+
 RUN a2enmod rewrite
 COPY apache-shorturl-root.conf /etc/apache2/conf-available/shorturl-root.conf
 RUN a2enconf shorturl-root
