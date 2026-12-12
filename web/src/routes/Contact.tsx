@@ -146,7 +146,9 @@ export default function Contact() {
       
       if (error instanceof Error) {
         const errorText = error.message;
-        if (errorText.includes("400")) {
+        if (errorText.includes("429")) {
+          errorMessage = "Too many messages have been sent. Please wait a while and try again.";
+        } else if (errorText.includes("400")) {
           errorMessage = "Invalid request. Please check all fields are correctly filled.";
         } else if (errorText.includes("500")) {
           errorMessage = "A server error occurred. Please try again later.";

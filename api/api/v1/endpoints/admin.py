@@ -58,6 +58,7 @@ from api.schemas.trig_admin import (
     TrigNeedsAttentionListItem,
     TrigNeedsAttentionSummary,
 )
+from api.services import rate_limiter
 from api.services.auth0_service import (
     Auth0EmailAlreadyExistsError,
     Auth0UserCreationFailedError,
@@ -71,7 +72,7 @@ from api.services.cache_invalidator import (
 from api.services.cache_service import cache_delete_pattern, get_redis_client
 from api.services.email_service import email_service
 from api.services.user_stats import refresh_user_activity_summary
-from api.utils.ip_address import get_client_ip_for_storage
+from api.utils.ip_address import get_client_ip, get_client_ip_for_storage
 
 logger = get_logger(__name__)
 router = APIRouter()
@@ -319,6 +320,65 @@ def _contact_sender_status(
     )
 
 
+CONTACT_LIMIT_PER_SENDER = 5
+CONTACT_LIMIT_GLOBAL = 50
+CONTACT_LIMIT_WINDOW_SECONDS = 3600
+
+
+def _enforce_contact_rate_limits(
+    request: Request, current_user: Optional[User]
+) -> None:
+    """
+    Cap how often the public contact form can trigger a (paid) SES send.
+
+    Signed-in members are limited per user and anonymous senders per client
+    IP. A global cap then bounds the total even when the sends come from many
+    addresses. The global counter is only charged once the per-sender check
+    passes, so one blocked sender cannot use up everyone else's allowance.
+    """
+    if current_user is not None:
+        sender = f"user:{current_user.id}"
+    else:
+        sender = f"ip:{get_client_ip(request)}"
+
+    per_sender = rate_limiter.hit(
+        "contact_sender",
+        sender,
+        CONTACT_LIMIT_PER_SENDER,
+        window_seconds=CONTACT_LIMIT_WINDOW_SECONDS,
+    )
+    if not per_sender.allowed:
+        logger.warning(
+            f"Contact form sender {sender} hit the per-sender limit "
+            f"({per_sender.count}/{per_sender.limit} this hour)"
+        )
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many messages sent. Please wait a while and try again.",
+            headers={"Retry-After": str(per_sender.retry_after)},
+        )
+
+    overall = rate_limiter.hit(
+        "contact_global",
+        "all",
+        CONTACT_LIMIT_GLOBAL,
+        window_seconds=CONTACT_LIMIT_WINDOW_SECONDS,
+    )
+    if not overall.allowed:
+        logger.warning(
+            f"Contact form hit the global limit "
+            f"({overall.count}/{overall.limit} this hour); refused {sender}"
+        )
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                "The contact form is receiving too many messages. "
+                "Please try again later."
+            ),
+            headers={"Retry-After": str(overall.retry_after)},
+        )
+
+
 @router.post(
     "/contact",
     response_model=ContactResponse,
@@ -329,6 +389,7 @@ def _contact_sender_status(
 )
 def submit_contact(
     contact_request: ContactRequest,
+    request: Request,
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
     """
@@ -340,13 +401,20 @@ def submit_contact(
     "Sender status" line saying whether the sender was anonymous or, if signed
     in, whether the submitted name and email differ from their profile.
 
+    Limited to 5 messages per sender per hour (keyed on the member if signed
+    in, otherwise the client IP) and 50 messages per hour across all senders;
+    further requests get 429 with a Retry-After header.
+
     Args:
         contact_request: Contact form data (name, email, subject, message)
+        request: Incoming request, used for the client IP
         current_user: Optional authenticated user (if logged in)
 
     Returns:
         ContactResponse with success status and message
     """
+    _enforce_contact_rate_limits(request, current_user)
+
     # Extract user information from token/db if user is authenticated
     auth0_user_id = None
     user_id = None

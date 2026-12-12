@@ -296,6 +296,29 @@ describe('Contact', () => {
     });
   });
 
+  it('should explain the rate limit when the API returns 429', async () => {
+    const { default: toast } = await import('react-hot-toast');
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 429,
+    });
+
+    render(<Contact />, { wrapper: createWrapper() });
+
+    fireEvent.change(screen.getByLabelText(/Name/i), { target: { value: 'John Doe' } });
+    fireEvent.change(screen.getByLabelText(/Email Address/i), { target: { value: 'john@example.com' } });
+    fireEvent.change(screen.getByLabelText(/Subject/i), { target: { value: 'Test Subject' } });
+    fireEvent.change(screen.getByLabelText(/Message/i), { target: { value: 'Test message' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Send/i }));
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining('Too many messages')
+      );
+    });
+  });
+
   it('should trim whitespace from form fields', async () => {
     render(<Contact />, { wrapper: createWrapper() });
     

@@ -11,6 +11,24 @@ from sqlalchemy.orm import Session
 from api.core.config import settings
 from api.crud.user import create_user
 from api.models.user import User
+from api.services import rate_limiter
+
+CONTACT_URL = f"{settings.API_V1_STR}/admin/contact"
+VALID_CONTACT = {
+    "name": "Jane Smith",
+    "email": "jane@example.com",
+    "subject": "Test Subject",
+    "message": "This is a test message",
+}
+
+
+@pytest.fixture(autouse=True)
+def _isolated_rate_limiter(monkeypatch):
+    """Use fresh in-process counters so tests don't share contact limits."""
+    monkeypatch.setattr(rate_limiter, "get_redis_client", lambda: None)
+    rate_limiter._local_counts.clear()
+    yield
+    rate_limiter._local_counts.clear()
 
 
 @pytest.fixture
@@ -506,3 +524,155 @@ class TestContactEndpoint:
         )
 
         assert response.status_code == 422  # Validation error
+
+
+class TestContactRateLimits:
+    """The contact form caps SES sends per sender and overall."""
+
+    @patch("api.api.v1.endpoints.admin.email_service")
+    def test_anonymous_sender_limited_per_ip(
+        self, mock_email_service: MagicMock, client: TestClient
+    ):
+        """An anonymous IP gets 429 after the per-sender limit, with Retry-After."""
+        from api.api.v1.endpoints.admin import CONTACT_LIMIT_PER_SENDER
+
+        mock_email_service.send_contact_email.return_value = True
+        headers = {"CF-Connecting-IP": "203.0.113.7"}
+
+        for _ in range(CONTACT_LIMIT_PER_SENDER):
+            response = client.post(CONTACT_URL, json=VALID_CONTACT, headers=headers)
+            assert response.status_code == 200
+
+        response = client.post(CONTACT_URL, json=VALID_CONTACT, headers=headers)
+        assert response.status_code == 429
+        assert int(response.headers["Retry-After"]) >= 1
+        assert (
+            mock_email_service.send_contact_email.call_count == CONTACT_LIMIT_PER_SENDER
+        )
+
+        # A different IP is unaffected
+        response = client.post(
+            CONTACT_URL,
+            json=VALID_CONTACT,
+            headers={"CF-Connecting-IP": "203.0.113.8"},
+        )
+        assert response.status_code == 200
+
+    @patch("api.api.v1.endpoints.admin.email_service")
+    def test_x_forwarded_for_does_not_bypass_limit(
+        self, mock_email_service: MagicMock, client: TestClient
+    ):
+        """Rotating X-Forwarded-For does not give a fresh per-sender allowance."""
+        from api.api.v1.endpoints.admin import CONTACT_LIMIT_PER_SENDER
+
+        mock_email_service.send_contact_email.return_value = True
+
+        statuses = [
+            client.post(
+                CONTACT_URL,
+                json=VALID_CONTACT,
+                headers={"X-Forwarded-For": f"198.51.100.{i}"},
+            ).status_code
+            for i in range(CONTACT_LIMIT_PER_SENDER + 1)
+        ]
+        assert statuses[-1] == 429
+
+    @patch("api.api.v1.endpoints.admin.email_service")
+    def test_signed_in_sender_limited_per_user(
+        self,
+        mock_email_service: MagicMock,
+        client: TestClient,
+        test_user: User,
+    ):
+        """A signed-in member is limited per user, whatever IP they come from."""
+        from api.api.v1.endpoints.admin import CONTACT_LIMIT_PER_SENDER
+
+        mock_email_service.send_contact_email.return_value = True
+
+        with patch("api.api.deps.auth0_validator.validate_auth0_token") as mock_token:
+            mock_token.return_value = {
+                "token_type": "auth0",
+                "auth0_user_id": test_user.auth0_user_id,
+                "sub": test_user.auth0_user_id,
+                "scope": "api:write",
+            }
+            statuses = [
+                client.post(
+                    CONTACT_URL,
+                    json=VALID_CONTACT,
+                    headers={
+                        "Authorization": "Bearer mock_token",
+                        "CF-Connecting-IP": f"203.0.113.{i + 1}",
+                    },
+                ).status_code
+                for i in range(CONTACT_LIMIT_PER_SENDER + 1)
+            ]
+
+        assert statuses[:-1] == [200] * CONTACT_LIMIT_PER_SENDER
+        assert statuses[-1] == 429
+
+    @patch("api.api.v1.endpoints.admin.email_service")
+    def test_global_limit_across_many_ips(
+        self, mock_email_service: MagicMock, client: TestClient
+    ):
+        """Spreading sends over many IPs still hits the global cap."""
+        from api.api.v1.endpoints.admin import CONTACT_LIMIT_GLOBAL
+
+        mock_email_service.send_contact_email.return_value = True
+
+        def send_from(i: int) -> int:
+            return client.post(
+                CONTACT_URL,
+                json=VALID_CONTACT,
+                headers={"CF-Connecting-IP": f"10.0.{i // 250}.{i % 250 + 1}"},
+            ).status_code
+
+        statuses = [send_from(i) for i in range(CONTACT_LIMIT_GLOBAL)]
+        assert statuses == [200] * CONTACT_LIMIT_GLOBAL
+
+        response_status = send_from(CONTACT_LIMIT_GLOBAL)
+        assert response_status == 429
+        assert mock_email_service.send_contact_email.call_count == CONTACT_LIMIT_GLOBAL
+
+    @patch("api.api.v1.endpoints.admin.email_service")
+    def test_blocked_sender_does_not_use_global_allowance(
+        self, mock_email_service: MagicMock, client: TestClient
+    ):
+        """Requests refused by the per-sender limit are not charged globally."""
+        from api.api.v1.endpoints.admin import (
+            CONTACT_LIMIT_GLOBAL,
+            CONTACT_LIMIT_PER_SENDER,
+        )
+
+        mock_email_service.send_contact_email.return_value = True
+        spammer = {"CF-Connecting-IP": "203.0.113.66"}
+
+        for _ in range(CONTACT_LIMIT_GLOBAL * 2):
+            client.post(CONTACT_URL, json=VALID_CONTACT, headers=spammer)
+
+        # Only the spammer's allowed sends counted towards the global cap,
+        # so another sender can still get through.
+        assert CONTACT_LIMIT_PER_SENDER < CONTACT_LIMIT_GLOBAL
+        response = client.post(
+            CONTACT_URL,
+            json=VALID_CONTACT,
+            headers={"CF-Connecting-IP": "203.0.113.67"},
+        )
+        assert response.status_code == 200
+
+    @patch("api.api.v1.endpoints.admin.email_service")
+    def test_invalid_body_not_counted(
+        self, mock_email_service: MagicMock, client: TestClient
+    ):
+        """Validation failures happen before the limiter, so they don't count."""
+        from api.api.v1.endpoints.admin import CONTACT_LIMIT_PER_SENDER
+
+        mock_email_service.send_contact_email.return_value = True
+        headers = {"CF-Connecting-IP": "203.0.113.9"}
+
+        for _ in range(CONTACT_LIMIT_PER_SENDER + 2):
+            response = client.post(CONTACT_URL, json={"name": "x"}, headers=headers)
+            assert response.status_code == 422
+
+        response = client.post(CONTACT_URL, json=VALID_CONTACT, headers=headers)
+        assert response.status_code == 200
