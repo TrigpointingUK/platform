@@ -704,6 +704,43 @@ def search_logs_by_regex_with_names(
     )
 
 
+# Upper bound on each statement of a public regex search. Generous for any
+# genuine pattern, but a hostile pattern cannot hold a backend on the shared
+# RDS instance for longer than this.
+LOG_REGEX_STATEMENT_TIMEOUT_MS = 10_000
+
+
+def search_logs_by_regex_bounded(
+    db: Session, regex_pattern: str, skip: int = 0, limit: int = 100
+) -> Tuple[List[Row], int]:
+    """
+    Regex search of log comments plus its total, under a statement timeout.
+
+    The pattern comes from anonymous callers, and PostgreSQL regex matching
+    has no complexity limit, so each statement runs with
+    ``LOG_REGEX_STATEMENT_TIMEOUT_MS``. The timeout is scoped to a savepoint
+    that is always rolled back (both statements only read), so it never
+    applies to the rest of the request, and an invalid pattern or a
+    cancelled statement leaves the session usable.
+
+    Raises:
+        sqlalchemy.exc.DatabaseError: invalid pattern, or the timeout was hit
+            (``orig.pgcode == "57014"``).
+    """
+    savepoint = db.begin_nested()
+    try:
+        db.execute(
+            text(f"SET LOCAL statement_timeout = {LOG_REGEX_STATEMENT_TIMEOUT_MS}")
+        )
+        rows = search_logs_by_regex_with_names(
+            db, regex_pattern, skip=skip, limit=limit
+        )
+        total = count_logs_by_regex(db, regex_pattern)
+        return rows, total
+    finally:
+        savepoint.rollback()
+
+
 # ============================================================================
 # Admin: Logs Needing Attention
 # ============================================================================

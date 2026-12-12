@@ -38,6 +38,11 @@ def _create_excerpt(text: str, max_length: int = 150) -> str:
     return text[:max_length] + "..."
 
 
+def _is_statement_timeout(exc: DatabaseError) -> bool:
+    """True when PostgreSQL cancelled the statement (SQLSTATE 57014)."""
+    return getattr(exc.orig, "pgcode", None) == "57014"
+
+
 def _to_log_search_result(row: Row) -> LogSearchResult:
     """Build a LogSearchResult from a tlog_crud log search row."""
     log = row.TLog
@@ -324,7 +329,7 @@ def search_locations(
 )
 @cached(resource_type="unified_search", ttl=3600)  # 1 hour
 def search_all(
-    q: str = Query(..., description="Search query", min_length=2),
+    q: str = Query(..., description="Search query", min_length=2, max_length=500),
     limit: int = Query(20, ge=1, le=100, description="Maximum results per category"),
     _lc=lifecycle("beta"),
     db: Session = Depends(get_db),
@@ -451,12 +456,20 @@ def search_all(
     regex_chars = r"[.*+?^${}()|[\]\\]"
     if any(c in q for c in regex_chars):
         try:
-            logs_regex = tlog_crud.search_logs_by_regex_with_names(db, q, limit=limit)
-            log_regex_total = tlog_crud.count_logs_by_regex(db, q)
+            logs_regex, log_regex_total = tlog_crud.search_logs_by_regex_bounded(
+                db, q, limit=limit
+            )
             for row in logs_regex:
                 log_regex_items.append(_to_log_search_result(row))
-        except (DatabaseError, Exception):
-            # Invalid regex or DB error, skip
+        except DatabaseError as e:
+            # Invalid regex, or the pattern hit the statement timeout: skip
+            if _is_statement_timeout(e):
+                logger.info("Unified search: log regex search timed out")
+            log_regex_items = []
+            log_regex_total = 0
+        except Exception:
+            logger.exception("Unified search: log regex search failed")
+            log_regex_items = []
             log_regex_total = 0
 
     return UnifiedSearchResults(
@@ -705,7 +718,7 @@ def search_logs_substring(
 )
 @cached(resource_type="search_logs_regex", ttl=1800)  # 30 minutes
 def search_logs_regex(
-    q: str = Query(..., description="Regex pattern", min_length=2),
+    q: str = Query(..., description="Regex pattern", min_length=2, max_length=500),
     skip: int = Query(0, ge=0, description="Number of results to skip"),
     limit: int = Query(20, ge=1, le=100, description="Maximum results to return"),
     _lc=lifecycle("beta"),
@@ -714,8 +727,9 @@ def search_logs_regex(
     """Search log comments by regex pattern."""
 
     try:
-        logs = tlog_crud.search_logs_by_regex_with_names(db, q, skip=skip, limit=limit)
-        total = tlog_crud.count_logs_by_regex(db, q)
+        logs, total = tlog_crud.search_logs_by_regex_bounded(
+            db, q, skip=skip, limit=limit
+        )
 
         items = [_to_log_search_result(row) for row in logs]
 
@@ -723,6 +737,12 @@ def search_logs_regex(
             total=total, items=items, has_more=total > skip + len(items), query=q
         )
     except DatabaseError as e:
+        if _is_statement_timeout(e):
+            logger.info("Log regex search timed out")
+            raise HTTPException(
+                status_code=400,
+                detail="Regex pattern took too long to run; try a simpler pattern",
+            )
         logger.info(f"Log regex search rejected by database: {e.orig}")
         raise HTTPException(status_code=400, detail="Invalid regex pattern")
     except Exception:
