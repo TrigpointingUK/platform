@@ -71,6 +71,7 @@ from api.services.cache_invalidator import (
 )
 from api.services.cache_service import cache_delete_pattern, get_redis_client
 from api.services.email_service import email_service
+from api.services.email_verification import adopt_auth0_email
 from api.services.user_stats import refresh_user_activity_summary
 from api.utils.ip_address import get_client_ip, get_client_ip_for_storage
 
@@ -1748,10 +1749,9 @@ def merge_users_admin(
                         auth0_user_id, {"database_user_id": int(target_user.id)}
                     )
 
-                    # Get email from Auth0 and update target user
-                    auth0_email = auth0_user.get("email")
-                    if auth0_email:
-                        target_user.email = auth0_email  # type: ignore
+                    # Adopt the Auth0 email; email_valid follows Auth0's
+                    # email_verified when the address changes.
+                    if adopt_auth0_email(target_user, auth0_user):
                         db.add(target_user)
                         db.commit()
 

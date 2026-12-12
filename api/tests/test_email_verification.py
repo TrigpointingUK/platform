@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from api.core.config import settings
 from api.services.email_verification import (
+    adopt_auth0_email,
     ensure_email_verified,
     sync_email_verified_from_token,
 )
@@ -88,6 +89,51 @@ class TestEnsureEmailVerified:
             }
             assert ensure_email_verified(db, user) is True
         db.refresh(user)
+        assert user.email_valid == "Y"
+
+
+class TestAdoptAuth0Email:
+    def test_new_unverified_address_resets_valid(self, db: Session, make_user):
+        """A verified old address must not vouch for a new, unverified one."""
+        user = make_user(email="legacy@example.com", email_valid="Y")
+        changed = adopt_auth0_email(
+            user, {"email": "signup@example.com", "email_verified": False}
+        )
+        assert changed is True
+        assert user.email == "signup@example.com"
+        assert user.email_valid == "N"
+
+    def test_missing_verified_flag_counts_as_unverified(self, db: Session, make_user):
+        user = make_user(email="legacy2@example.com", email_valid="Y")
+        adopt_auth0_email(user, {"email": "signup2@example.com"})
+        assert user.email_valid == "N"
+
+    def test_new_verified_address_is_valid(self, db: Session, make_user):
+        user = make_user(email="legacy3@example.com", email_valid="N")
+        adopt_auth0_email(
+            user, {"email": "signup3@example.com", "email_verified": True}
+        )
+        assert user.email == "signup3@example.com"
+        assert user.email_valid == "Y"
+
+    def test_same_address_never_downgrades(self, db: Session, make_user):
+        user = make_user(email="Same@Example.com", email_valid="Y")
+        adopt_auth0_email(user, {"email": "same@example.com", "email_verified": False})
+        assert user.email == "same@example.com"
+        assert user.email_valid == "Y"
+
+    def test_same_address_verified_upgrades(self, db: Session, make_user):
+        user = make_user(email="same2@example.com", email_valid="N")
+        changed = adopt_auth0_email(
+            user, {"email": "same2@example.com", "email_verified": True}
+        )
+        assert changed is True
+        assert user.email_valid == "Y"
+
+    def test_no_email_leaves_user_alone(self, db: Session, make_user):
+        user = make_user(email="keep@example.com", email_valid="Y")
+        assert adopt_auth0_email(user, {"email_verified": True}) is False
+        assert user.email == "keep@example.com"
         assert user.email_valid == "Y"
 
 

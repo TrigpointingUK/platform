@@ -30,6 +30,34 @@ def _same_address(a: Optional[str], b: Optional[str]) -> bool:
     return a_norm != "" and a_norm == b_norm
 
 
+def adopt_auth0_email(user: User, profile: Mapping[str, Any]) -> bool:
+    """
+    Copy the email from an Auth0 user profile onto ``user`` without committing.
+
+    When the address changes, ``email_valid`` follows Auth0's
+    ``email_verified`` for the new address, because a verification of the old
+    address says nothing about the new one. When only the case or whitespace
+    differs, a verified Auth0 answer can upgrade ``email_valid`` but an
+    unverified one never downgrades it. Returns True if ``user`` changed.
+    """
+    new_email = str(profile.get("email") or "").strip()
+    if not new_email:
+        return False
+
+    verified = profile.get("email_verified") is True
+    if _same_address(new_email, str(user.email or "")):
+        changed = str(user.email) != new_email
+        user.email = new_email  # type: ignore[assignment]
+        if verified and str(user.email_valid) != "Y":
+            user.email_valid = "Y"  # type: ignore[assignment]
+            changed = True
+        return changed
+
+    user.email = new_email  # type: ignore[assignment]
+    user.email_valid = "Y" if verified else "N"  # type: ignore[assignment]
+    return True
+
+
 def _mark_valid(db: Session, user: User, source: str) -> None:
     user.email_valid = "Y"  # type: ignore[assignment]
     db.commit()

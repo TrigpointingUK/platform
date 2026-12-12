@@ -133,6 +133,30 @@ class TestMergeUsersAdmin:
         assert target.firstname == "Alice"
         assert target.surname == "Smith"
 
+    def test_copied_email_brings_source_verification_state(self, db, make_user):
+        """The target's email_valid described its blank email, not the copy."""
+        target = make_user(name="tgt_blank_email", email="", email_valid="Y")
+        source = make_user(
+            name="src_unverified", email="unverified@example.com", email_valid="N"
+        )
+
+        merge_users_admin(db, target.id, source.id, dry_run=False)
+
+        db.refresh(target)
+        assert target.email == "unverified@example.com"
+        assert target.email_valid == "N"
+
+    def test_kept_email_keeps_target_verification_state(self, db, make_user):
+        target = make_user(name="tgt_has_email", email_valid="Y")
+        source = make_user(name="src_other_email", email_valid="N")
+        original_email = target.email
+
+        merge_users_admin(db, target.id, source.id, dry_run=False)
+
+        db.refresh(target)
+        assert target.email == original_email
+        assert target.email_valid == "Y"
+
     def test_merge_uses_earliest_crt_date_time(self, db, make_user):
         target = make_user(
             name="tgt_date",
