@@ -737,6 +737,102 @@ class TestMyDataRateLimits:
         assert limiter.checked == []
         assert limiter.recorded == []
 
+    def test_counted_before_export_is_built(
+        self, client: TestClient, download_test_data, monkeypatch, db
+    ):
+        """Both counters go up before the export runs, so parallel requests
+        see each other's downloads."""
+        from api.api.v1.endpoints import downloads
+
+        limiter = RecordingRateLimiter()
+        self._install(monkeypatch, limiter)
+        user = download_test_data["user"]
+
+        seen_at_export: list[list[str]] = []
+        real_logs_to_csv = downloads._logs_to_csv
+
+        def spy(*args, **kwargs):
+            seen_at_export.append(list(limiter.recorded))
+            return real_logs_to_csv(*args, **kwargs)
+
+        monkeypatch.setattr(downloads, "_logs_to_csv", spy)
+
+        response = client.get(
+            "/v1/downloads/my-data?format=csv&include=logs,photos_metadata",
+            headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+        )
+
+        assert response.status_code == 200
+        assert seen_at_export == [["my_logs", "my_photos_metadata"]]
+        assert limiter.recorded == ["my_logs", "my_photos_metadata"]
+
+
+class TestTrigsRateLimits:
+    """/trigs counts the download before building the export."""
+
+    def _install(self, monkeypatch, limiter: RecordingRateLimiter) -> None:
+        monkeypatch.setattr(
+            "api.api.v1.endpoints.downloads.get_download_rate_limiter",
+            lambda: limiter,
+        )
+
+    def test_counted_before_export_is_built(
+        self, client: TestClient, download_test_data, monkeypatch, db
+    ):
+        from api.api.v1.endpoints import downloads
+
+        limiter = RecordingRateLimiter()
+        self._install(monkeypatch, limiter)
+        user = download_test_data["user"]
+
+        seen_at_query: list[list[str]] = []
+        real_list = downloads.trig_crud.list_trigs_filtered
+
+        def spy(*args, **kwargs):
+            seen_at_query.append(list(limiter.recorded))
+            return real_list(*args, **kwargs)
+
+        monkeypatch.setattr(downloads.trig_crud, "list_trigs_filtered", spy)
+
+        response = client.get(
+            "/v1/downloads/trigs?format=kmz",
+            headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+        )
+
+        assert response.status_code == 200
+        assert seen_at_query == [["kmz"]]
+        assert limiter.recorded == ["kmz"]
+
+    def test_denied_request_records_nothing(
+        self, client: TestClient, download_test_data, monkeypatch, db
+    ):
+        limiter = RecordingRateLimiter(deny=("csv",))
+        self._install(monkeypatch, limiter)
+        user = download_test_data["user"]
+
+        response = client.get(
+            "/v1/downloads/trigs?format=csv",
+            headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+        )
+
+        assert response.status_code == 429
+        assert limiter.recorded == []
+
+    def test_invalid_filters_record_nothing(
+        self, client: TestClient, download_test_data, monkeypatch, db
+    ):
+        limiter = RecordingRateLimiter()
+        self._install(monkeypatch, limiter)
+        user = download_test_data["user"]
+
+        response = client.get(
+            "/v1/downloads/trigs?format=csv&only_found=true&exclude_found=true",
+            headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+        )
+
+        assert response.status_code == 400
+        assert limiter.recorded == []
+
 
 class TestRateLimiting:
     """Tests for rate limiting (with real rate limiter)."""

@@ -142,6 +142,11 @@ def download_trigs(
     log_user_id = filters.resolve_log_user_id(db, current_user)
     validate_trig_order(order, log_user_id)
 
+    # Count the download against the limits now, before the export runs, so
+    # parallel requests can't all pass check_limit while the first is still
+    # building. A failed export is not refunded.
+    limiter.record_download(format, user_id=user_id, client_ip=client_ip)
+
     # Fetch trigpoints with filters
     trigs = trig_crud.list_trigs_filtered(
         db,
@@ -215,9 +220,6 @@ def download_trigs(
 
     else:
         raise HTTPException(status_code=400, detail=f"Unsupported format: {format}")
-
-    # Record the download for rate limiting
-    limiter.record_download(format, user_id=user_id, client_ip=client_ip)
 
     # Return as downloadable file
     return Response(
@@ -448,6 +450,12 @@ def download_my_data(
             )
             raise HTTPException(status_code=429, detail=error_message)
 
+    # Count the download against every limit now, before the export runs (see
+    # download_trigs). Only once all checks have passed, so a denial records
+    # nothing.
+    for limit_type in limit_types:
+        limiter.record_download(limit_type, user_id=user_id, client_ip=client_ip)
+
     # Fetch all user's logs (no pagination for full export)
     logs = (
         db.query(TLog)
@@ -486,10 +494,6 @@ def download_my_data(
 
     else:
         raise HTTPException(status_code=400, detail=f"Unsupported format: {format}")
-
-    # Record the download for rate limiting
-    for limit_type in limit_types:
-        limiter.record_download(limit_type, user_id=user_id, client_ip=client_ip)
 
     return Response(
         content=content,
