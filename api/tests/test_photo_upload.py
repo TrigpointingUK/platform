@@ -350,3 +350,55 @@ def test_resolve_photo_licence_falls_back_to_private():
     assert resolve_photo_licence(None, User(public_ind="X")) == "N"
     assert resolve_photo_licence(None, User(public_ind="y")) == "Y"
     assert resolve_photo_licence("N", User(public_ind="Y")) == "N"
+
+
+@patch("api.services.s3_service.S3Service.upload_photo_and_thumbnail")
+def test_create_photo_rejects_oversized_upload_with_413(
+    mock_s3_upload, client: TestClient, db: Session, monkeypatch
+):
+    """An upload over MAX_IMAGE_SIZE is rejected at read time with 413."""
+    user, tlog = seed_user_and_tlog(db)
+    headers = {"Authorization": f"Bearer auth0_user_{user.id}"}
+
+    image_bytes = create_test_image().getvalue()
+    monkeypatch.setattr(settings, "MAX_IMAGE_SIZE", len(image_bytes) - 1)
+
+    resp = client.post(
+        f"{settings.API_V1_STR}/photos/?log_id={tlog.id}",
+        files={"file": ("big.jpg", io.BytesIO(image_bytes), "image/jpeg")},
+        data={"caption": "Too big", "text_desc": "", "type": "T"},
+        headers=headers,
+    )
+
+    assert resp.status_code == 413, resp.json()
+    assert "exceeds maximum" in resp.json()["detail"]
+    mock_s3_upload.assert_not_called()
+
+
+@patch("api.services.image_processor.ImageProcessor.process_image")
+@patch("api.services.s3_service.S3Service.upload_photo_and_thumbnail")
+def test_create_photo_accepts_upload_exactly_at_limit(
+    mock_s3_upload, mock_image_processor, client: TestClient, db: Session, monkeypatch
+):
+    """An upload of exactly MAX_IMAGE_SIZE bytes is still accepted."""
+    mock_image_processor.return_value = (
+        (100, 100),
+        b"processed_image",
+        (50, 50),
+        b"thumbnail",
+    )
+    mock_s3_upload.return_value = ("photo_key", "thumb_key")
+    user, tlog = seed_user_and_tlog(db)
+    headers = {"Authorization": f"Bearer auth0_user_{user.id}"}
+
+    image_bytes = create_test_image().getvalue()
+    monkeypatch.setattr(settings, "MAX_IMAGE_SIZE", len(image_bytes))
+
+    resp = client.post(
+        f"{settings.API_V1_STR}/photos/?log_id={tlog.id}",
+        files={"file": ("edge.jpg", io.BytesIO(image_bytes), "image/jpeg")},
+        data={"caption": "At limit", "text_desc": "", "type": "T"},
+        headers=headers,
+    )
+
+    assert resp.status_code == 201, resp.json()

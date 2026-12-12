@@ -271,9 +271,22 @@ def create_photo(
     # Get client IP address (normalized for varchar(15) storage)
     client_ip = get_client_ip_for_storage(request)
 
-    # Read file contents
+    # Read file contents, bounded so an oversized upload is never pulled
+    # wholly into memory: one byte past the limit is enough to reject it.
     try:
-        file_contents = file.file.read()
+        file_contents = file.file.read(settings.MAX_IMAGE_SIZE + 1)
+        if len(file_contents) > settings.MAX_IMAGE_SIZE:
+            logger.warning(
+                f"Photo upload failed - too large: log_id={log_id}, "
+                f"user_id={current_user.id}"
+            )
+            raise HTTPException(
+                status_code=413,
+                detail=(
+                    "File size exceeds maximum of "
+                    f"{settings.MAX_IMAGE_SIZE // (1024 * 1024)}MB"
+                ),
+            )
         if not file_contents:
             logger.warning(
                 f"Photo upload failed - empty file: log_id={log_id}, "
