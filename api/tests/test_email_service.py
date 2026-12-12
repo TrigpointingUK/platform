@@ -143,6 +143,35 @@ class TestSendContactEmail:
         assert "User ID: 42" in body
         assert "auth0|42" in body
 
+    def test_includes_sender_status_in_body(self):
+        self.svc.ses_client.send_email.return_value = {"MessageId": "xyz"}
+        self.svc.send_contact_email(
+            to_email="admin@example.com",
+            reply_to="user@example.com",
+            subject="Test",
+            message="Hi",
+            name="Bob",
+            sender_status="ANONYMOUS - not signed in",
+        )
+        body = self.svc.ses_client.send_email.call_args[1]["Message"]["Body"]["Text"][
+            "Data"
+        ]
+        assert "Sender status: ANONYMOUS - not signed in\n" in body
+
+    def test_omits_sender_status_when_not_given(self):
+        self.svc.ses_client.send_email.return_value = {"MessageId": "xyz"}
+        self.svc.send_contact_email(
+            to_email="admin@example.com",
+            reply_to="user@example.com",
+            subject="Test",
+            message="Hi",
+            name="Bob",
+        )
+        body = self.svc.ses_client.send_email.call_args[1]["Message"]["Body"]["Text"][
+            "Data"
+        ]
+        assert "Sender status" not in body
+
     def test_returns_false_when_client_is_none(self):
         self.svc.ses_client = None
         result = self.svc.send_contact_email(

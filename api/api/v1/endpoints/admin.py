@@ -264,6 +264,61 @@ def clear_export_cache(
     return {"message": f"Cleared {deleted} cache keys", "deleted_count": deleted}
 
 
+def _normalise_contact_value(value: Optional[str]) -> str:
+    """Casefold and collapse whitespace so trivial differences don't count."""
+    return " ".join((value or "").split()).casefold()
+
+
+def _contact_sender_status(
+    contact_request: ContactRequest, current_user: Optional[User]
+) -> str:
+    """
+    Describe who sent a contact message, for the admin reading the email.
+
+    Anonymous senders may type any name and email, and signed-in members may
+    correct the name and email the form pre-fills from their profile. Both are
+    legitimate, so nothing is rejected; instead the email says which case
+    applies so an admin knows how far to trust the From line.
+
+    The SPA pre-fills the name from "firstname surname", falling back to the
+    username and then the Auth0 name/nickname, and the email from the profile
+    email, falling back to the Auth0 email. Any of those counts as a match.
+    """
+    if current_user is None:
+        return "ANONYMOUS - not signed in; name and email are as typed and unverified"
+
+    token_payload = getattr(current_user, "_token_payload", None) or {}
+
+    full_name = " ".join(
+        part.strip()
+        for part in (current_user.firstname, current_user.surname)
+        if part and str(part).strip()
+    )
+    profile_names = [
+        full_name,
+        current_user.name,
+        token_payload.get("name"),
+        token_payload.get("nickname"),
+    ]
+    profile_emails = [current_user.email, token_payload.get("email")]
+
+    def _matches(submitted: str, candidates: list) -> bool:
+        wanted = _normalise_contact_value(submitted)
+        return any(wanted == _normalise_contact_value(str(c)) for c in candidates if c)
+
+    differences = []
+    if not _matches(contact_request.name, profile_names):
+        differences.append(f"name (profile: {full_name or current_user.name})")
+    if not _matches(str(contact_request.email), profile_emails):
+        differences.append(f"email (profile: {current_user.email or 'none'})")
+
+    if not differences:
+        return "Signed in; name and email match the member's profile"
+    return "Signed in; submitted values DIFFER from profile for " + ", ".join(
+        differences
+    )
+
+
 @router.post(
     "/contact",
     response_model=ContactResponse,
@@ -281,6 +336,9 @@ def submit_contact(
 
     This endpoint is public and does not require authentication. If a user is
     logged in, their user ID and Auth0 user ID will be included in the email.
+    Anonymous callers cannot set those identity fields. Every email carries a
+    "Sender status" line saying whether the sender was anonymous or, if signed
+    in, whether the submitted name and email differ from their profile.
 
     Args:
         contact_request: Contact form data (name, email, subject, message)
@@ -294,7 +352,13 @@ def submit_contact(
     user_id = None
     username = None
 
-    if current_user:
+    if current_user is None:
+        # Anonymous senders may not claim a member identity: these fields are
+        # only ever written from the verified token/db values below.
+        contact_request.user_id = None
+        contact_request.auth0_user_id = None
+        contact_request.username = None
+    else:
         user_id = int(current_user.id)
         username = str(current_user.name)  # Database username
 
@@ -323,6 +387,7 @@ def submit_contact(
         user_id=contact_request.user_id,
         auth0_user_id=contact_request.auth0_user_id,
         username=contact_request.username,
+        sender_status=_contact_sender_status(contact_request, current_user),
     )
 
     if success:

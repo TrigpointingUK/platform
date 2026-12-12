@@ -165,6 +165,7 @@ class EmailService:
         user_id: Optional[int] = None,
         auth0_user_id: Optional[str] = None,
         username: Optional[str] = None,
+        sender_status: Optional[str] = None,
     ) -> bool:
         """
         Send a contact form email via SES.
@@ -177,6 +178,10 @@ class EmailService:
             name: Sender's name
             user_id: Optional database user ID (for logged-in users)
             auth0_user_id: Optional Auth0 user ID (for logged-in users)
+            username: Optional username/nickname (for logged-in users)
+            sender_status: Optional server-determined note on whether the
+                sender was signed in and whether the name and email they
+                submitted match their profile
 
         Returns:
             True if successful, False otherwise
@@ -188,6 +193,8 @@ class EmailService:
         # Build email body with message and metadata
         body_text = f"{message}\n\n"
         body_text += "---\n"
+        if sender_status:
+            body_text += f"Sender status: {sender_status}\n"
         body_text += f"From: {name} ({reply_to})\n"
         if username:
             body_text += f"Username: {username}\n"
@@ -213,6 +220,7 @@ class EmailService:
                 "reply_to": reply_to,
                 "subject": subject,
                 "message_id": response.get("MessageId", ""),
+                "sender_status": sender_status,
                 "username": username,
                 "user_id": user_id,
                 "auth0_user_id": auth0_user_id,
