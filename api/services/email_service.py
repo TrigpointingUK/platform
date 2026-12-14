@@ -118,6 +118,27 @@ def _build_display_name(
     return username
 
 
+# Local-development signing key only. It is public (it is in this file), so it
+# must never sign or verify links in a deployed environment.
+_DEV_UNSUBSCRIBE_SECRET = "dev-fallback"  # nosec B105 - public dev-only key
+
+
+def unsubscribe_secret(settings: object) -> Optional[str]:
+    """
+    Key for signing and verifying archive-unsubscribe links.
+
+    Returns None in staging/production when WEBHOOK_SHARED_SECRET is unset, so
+    callers fail closed instead of signing with the public development key.
+    """
+    secret = getattr(settings, "WEBHOOK_SHARED_SECRET", None)
+    if secret:
+        return str(secret)
+    env = str(getattr(settings, "ENVIRONMENT", "development")).strip().lower()
+    if env in ("production", "staging"):
+        return None
+    return _DEV_UNSUBSCRIBE_SECRET
+
+
 def _unsubscribe_token(secret: str, user_id: int) -> str:
     """HMAC-SHA256 token for one-click archive unsubscribe."""
     return hmac.new(
@@ -136,7 +157,11 @@ def _unsubscribe_url(
     settings: object, user_id: Optional[int], api_base: Optional[str] = None
 ) -> str:
     """Build a signed one-click unsubscribe URL."""
-    secret = getattr(settings, "WEBHOOK_SHARED_SECRET", None) or "dev-fallback"
+    secret = unsubscribe_secret(settings)
+    if secret is None:
+        raise RuntimeError(
+            "WEBHOOK_SHARED_SECRET is not set; refusing to sign unsubscribe links"
+        )
     base = (api_base or _public_api_base_url(settings)).rstrip("/")
     token = _unsubscribe_token(secret, user_id or 0)
     qs = urlencode({"uid": user_id or 0, "token": token})

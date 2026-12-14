@@ -1051,9 +1051,21 @@ def _archive_unsubscribe_html_response(
     Shared handler: verify token, disable archive emails, return confirmation HTML.
     """
     from api.core.config import settings
-    from api.services.email_service import verify_unsubscribe_token
+    from api.services.email_service import (
+        unsubscribe_secret,
+        verify_unsubscribe_token,
+    )
 
-    secret = settings.WEBHOOK_SHARED_SECRET or "dev-fallback"
+    secret = unsubscribe_secret(settings)
+    if secret is None:
+        from api.core.logging import get_logger
+
+        get_logger(__name__).error(
+            "WEBHOOK_SHARED_SECRET not configured; cannot verify unsubscribe"
+        )
+        raise HTTPException(
+            status_code=503, detail="Unsubscribe is temporarily unavailable"
+        )
     if not verify_unsubscribe_token(secret, uid, token):
         raise HTTPException(status_code=403, detail="Invalid or expired link")
 

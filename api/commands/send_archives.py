@@ -9,9 +9,9 @@ or locally via `make send-archives`.
 
 import logging
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
-from sqlalchemy import func
+from sqlalchemy import exists, func
 from sqlalchemy.orm import Session
 
 from api.core.config import settings
@@ -19,7 +19,7 @@ from api.core.metrics import get_metrics_collector
 from api.db.database import get_session_local
 from api.models.user import TLog, User, UserArchive
 from api.services.archive_service import generate_archive_zip
-from api.services.email_service import email_service
+from api.services.email_service import email_service, unsubscribe_secret
 
 logging.basicConfig(
     level=logging.INFO,
@@ -70,6 +70,30 @@ def _last_activity(db: Session, user_id: int) -> datetime | None:
     return row[0] if row and row[0] else None
 
 
+def _account_age(user: User, now: datetime) -> timedelta:
+    """Time since the account was created; very old if the date is unknown."""
+    crt = user.crt_date
+    if not isinstance(crt, date):
+        return timedelta.max
+    return now - datetime.combine(crt, time.min, tzinfo=timezone.utc)
+
+
+def _candidates(db: Session) -> list[User]:
+    """Users with archives switched on, a valid email and at least one published log."""
+    has_published_log = exists().where(TLog.user_id == User.id, TLog.status == "P")
+    return (
+        db.query(User)
+        .filter(
+            User.archive_frequency != "N",
+            User.email_valid == "Y",
+            User.email.isnot(None),
+            User.email != "",
+            has_published_log,
+        )
+        .all()
+    )
+
+
 def _is_user_due(db: Session, user: User, now: datetime) -> tuple[bool, str]:
     """
     Determine whether a user is due an archive email.
@@ -91,6 +115,10 @@ def _is_user_due(db: Session, user: User, now: datetime) -> tuple[bool, str]:
     if freq == "Y":
         if last_sent and (now - last_sent) < FREQUENCY_INTERVALS["Y"]:
             return False, "yearly: not yet due"
+        if not last_sent and _account_age(user, now) < FREQUENCY_INTERVALS["Y"]:
+            # Yearly is the default for new members: their first archive comes
+            # on the account's first anniversary, not the night they sign up.
+            return False, "yearly: first archive due on account anniversary"
         return True, "yearly: due"
 
     if freq == "D":
@@ -217,18 +245,14 @@ def run() -> None:
     logger.info(f"Starting archive email run at {now.isoformat()}")
     logger.info(f"Environment: {settings.ENVIRONMENT}")
 
+    if unsubscribe_secret(settings) is None:
+        # Every email would carry a dead List-Unsubscribe link; send nothing.
+        logger.error("WEBHOOK_SHARED_SECRET is not set; aborting archive run")
+        sys.exit(1)
+
     db: Session = get_session_local()()
     try:
-        candidates = (
-            db.query(User)
-            .filter(
-                User.archive_frequency != "N",
-                User.email_valid == "Y",
-                User.email.isnot(None),
-                User.email != "",
-            )
-            .all()
-        )
+        candidates = _candidates(db)
 
         logger.info(f"Found {len(candidates)} user(s) with archive enabled")
 
