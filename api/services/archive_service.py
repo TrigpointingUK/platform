@@ -62,7 +62,7 @@ def _build_lookups(
     if log_ids:
         photos = (
             db.query(TPhoto)
-            .filter(TPhoto.tlog_id.in_(log_ids), TPhoto.deleted_ind != "Y")
+            .filter(TPhoto.tlog_id.in_(log_ids), TPhoto.deleted_ind == "N")
             .all()
         )
         server_ids = {int(p.server_id) for p in photos if p.server_id}

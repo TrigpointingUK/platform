@@ -128,6 +128,12 @@ module "ecs_service" {
   avatars_s3_bucket            = var.avatars_s3_bucket
   opengraph_s3_bucket          = var.opengraph_s3_bucket
   fastapi_public_url           = "https://${var.domain_name}"
+
+  # Photo hide/restore purges (terraform/common/photo-storage.tf). try() keeps this
+  # stack planning cleanly if it is applied before common has these outputs.
+  photos_cloudfront_distribution_id = try(data.terraform_remote_state.common.outputs.photos_cloudfront_distribution_ids["production"], "")
+  photos_cloudflare_zone_id         = data.terraform_remote_state.common.outputs.cloudflare_zone_id_production
+  photo_cdn_purge_secret_arn        = try(data.terraform_remote_state.common.outputs.photo_cdn_purge_secret_arn, "")
 }
 
 module "monitoring" {

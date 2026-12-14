@@ -106,6 +106,14 @@ resource "aws_ecs_task_definition" "app" {
         {
           name  = "OPENGRAPH_S3_BUCKET"
           value = var.opengraph_s3_bucket
+        },
+        {
+          name  = "PHOTOS_CLOUDFRONT_DISTRIBUTION_ID"
+          value = var.photos_cloudfront_distribution_id
+        },
+        {
+          name  = "PHOTOS_CLOUDFLARE_ZONE_ID"
+          value = var.photos_cloudflare_zone_id
         }
         ],
         # Optional base environment variables
@@ -216,7 +224,14 @@ resource "aws_ecs_task_definition" "app" {
             name      = "PYROSCOPE_AUTH_TOKEN"
             valueFrom = "${var.secrets_arn}:pyroscope_auth_token::"
           }
-        ]
+        ],
+        # Cloudflare cache purge for hidden photos (optional)
+        var.photo_cdn_purge_secret_arn != "" ? [
+          {
+            name      = "PHOTOS_CLOUDFLARE_API_TOKEN"
+            valueFrom = "${var.photo_cdn_purge_secret_arn}:cloudflare_api_token::"
+          }
+        ] : []
       )
       mountPoints = var.efs_file_system_id != null ? [
         {

@@ -2,7 +2,9 @@
 CRUD operations for tlog table.
 """
 
+from datetime import UTC
 from datetime import date as DateType
+from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from sqlalchemy import Float, asc, cast, desc, func, text
@@ -17,6 +19,7 @@ from api.models.trig_variant import TrigVariant
 from api.models.user import TLog, User
 from api.services.cache_invalidator import (
     invalidate_log_caches,
+    invalidate_patterns,
     invalidate_photo_caches,
 )
 
@@ -502,8 +505,8 @@ def soft_delete_photos_for_log(db: Session, *, log_id: int) -> int:
     """
     photos: Iterable[TPhoto] = (
         db.query(TPhoto)
-        .filter(TPhoto.tlog_id == log_id, TPhoto.deleted_ind != "Y")
-        .all()
+        # Any state but already-deleted, so moderated ('M') photos go too.
+        .filter(TPhoto.tlog_id == log_id, TPhoto.deleted_ind != "Y").all()
     )
     count = 0
 
@@ -512,15 +515,28 @@ def soft_delete_photos_for_log(db: Session, *, log_id: int) -> int:
 
     log = db.query(TLogModel).filter(TLogModel.id == log_id).first()
 
+    now = datetime.now(UTC)
+    photo_ids: list[int] = []
     for p in photos:
         setattr(p, "deleted_ind", "Y")
+        setattr(p, "deleted_at", now)
+        if p.user_id is None and log is not None and log.user_id is not None:
+            setattr(p, "user_id", int(log.user_id))  # keep the owner after the log goes
         setattr(p, "tlog_id", None)  # Explicitly break FK before parent deletion
         db.add(p)
+        photo_ids.append(int(p.id))
         count += 1
     db.commit()
 
-    # Invalidate photo-related caches if any photos were deleted
-    if count > 0 and log:
+    # Invalidate photo-related caches if any photos were deleted, including each
+    # photo's own entry, which would otherwise keep serving it for up to 12 hours.
+    if count > 0:
+        invalidate_patterns(
+            ["stats:site:*", "photos:list:*", f"log:{log_id}:*"]
+            + [f"photo:{pid}:*" for pid in photo_ids]
+        )
+    # An orphaned log (its trig deleted) has trig_id NULL.
+    if count > 0 and log and log.trig_id is not None and log.user_id is not None:
         invalidate_photo_caches(
             trig_id=int(log.trig_id), user_id=int(log.user_id), log_id=log_id
         )
@@ -770,7 +786,7 @@ def get_duplicate_logs_count(db: Session) -> int:
 
     # Subquery to find logs with photos
     logs_with_photos = (
-        db.query(TPhoto.tlog_id).filter(TPhoto.deleted_ind != "Y").distinct().subquery()
+        db.query(TPhoto.tlog_id).filter(TPhoto.deleted_ind == "N").distinct().subquery()
     )
 
     # Subquery to find duplicate groups (logs with same user, trig, date, no photos)
@@ -835,7 +851,7 @@ def get_duplicate_logs(
 
     # Subquery to find logs with photos
     logs_with_photos = (
-        db.query(TPhoto.tlog_id).filter(TPhoto.deleted_ind != "Y").distinct().subquery()
+        db.query(TPhoto.tlog_id).filter(TPhoto.deleted_ind == "N").distinct().subquery()
     )
 
     # Find all duplicate groups with their counts
@@ -909,7 +925,7 @@ def get_duplicate_log_groups(
 
     # Subquery to find logs with photos
     logs_with_photos = (
-        db.query(TPhoto.tlog_id).filter(TPhoto.deleted_ind != "Y").distinct().subquery()
+        db.query(TPhoto.tlog_id).filter(TPhoto.deleted_ind == "N").distinct().subquery()
     )
 
     # Find duplicate groups (no-photos only)
@@ -1002,6 +1018,11 @@ def delete_orphaned_log(db: Session, log_id: int) -> bool:
     # Store user_id for cache invalidation
     user_id = int(log.user_id) if log.user_id else None
 
+    # Soft-delete the log's photos first. Otherwise the foreign key sets their
+    # tlog_id to NULL and leaves them live and public with no log (#50). The caller
+    # hides their S3 objects.
+    soft_delete_photos_for_log(db, log_id=log_id)
+
     db.delete(log)
     db.commit()
 
@@ -1027,7 +1048,7 @@ def delete_duplicate_log(db: Session, log_id: int) -> bool:
 
     # Subquery to find logs with photos
     logs_with_photos = (
-        db.query(TPhoto.tlog_id).filter(TPhoto.deleted_ind != "Y").distinct().subquery()
+        db.query(TPhoto.tlog_id).filter(TPhoto.deleted_ind == "N").distinct().subquery()
     )
 
     # Check that this log has no photos

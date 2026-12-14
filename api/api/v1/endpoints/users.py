@@ -332,7 +332,7 @@ def get_current_user_profile(
                 db.query(TPhoto)
                 .join(user_crud.TLog, TPhoto.tlog_id == user_crud.TLog.id)
                 .filter(
-                    user_crud.TLog.user_id == current_user.id, TPhoto.deleted_ind != "Y"
+                    user_crud.TLog.user_id == current_user.id, TPhoto.deleted_ind == "N"
                 )
                 .count()
             )
@@ -1605,7 +1605,7 @@ def get_user(
         total_photos = (
             db.query(TPhoto)
             .join(user_crud.TLog, TPhoto.tlog_id == user_crud.TLog.id)
-            .filter(user_crud.TLog.user_id == user_id, TPhoto.deleted_ind != "Y")
+            .filter(user_crud.TLog.user_id == user_id, TPhoto.deleted_ind == "N")
             .count()
         )
 
@@ -1810,7 +1810,7 @@ def list_users(
             total_photos_query = (
                 db.query(user_crud.TLog.user_id, func.count(TPhoto.id))
                 .join(TPhoto, TPhoto.tlog_id == user_crud.TLog.id)
-                .filter(user_crud.TLog.user_id.in_(user_ids), TPhoto.deleted_ind != "Y")
+                .filter(user_crud.TLog.user_id.in_(user_ids), TPhoto.deleted_ind == "N")
                 .group_by(user_crud.TLog.user_id)
                 .all()
             )
@@ -2027,7 +2027,7 @@ def list_photos_for_user(
         db.query(tphoto_crud.TPhoto)
         .join(user_crud.TLog, user_crud.TLog.id == tphoto_crud.TPhoto.tlog_id)
         .filter(
-            user_crud.TLog.user_id == user_id, tphoto_crud.TPhoto.deleted_ind != "Y"
+            user_crud.TLog.user_id == user_id, tphoto_crud.TPhoto.deleted_ind == "N"
         )
         .count()
     )
@@ -2105,38 +2105,46 @@ def list_photos_for_user(
         "beta",
         note=(
             "Generates a PNG map with dots for found/notfound/notlogged trigpoints. "
-            "Colours may be provided as hex strings. Rendering order: notlogged (bottom), notfound (middle), found (top)."
+            "By default found trigs are red and everything else (logged as not found, "
+            "or not yet logged) is blue, like the old site's personal map. "
+            "Colours may be provided as hex strings, or 'none' to hide a layer. "
+            "Rendering order: notlogged (bottom), notfound (middle), found (top)."
         ),
     ),
 )
 @cached(
-    resource_type="user", ttl=14400, resource_id_param="user_id", subresource="map"
-)  # 4 hours
+    resource_type="user",
+    ttl=14400,  # 4 hours
+    resource_id_param="user_id",
+    subresource="map",
+    version="v2",  # v2: new defaults (small opaque dots, not-logged layer on)
+)
 def get_user_map(
     user_id: int,
     found_colour: Optional[str] = Query(
         None,
-        description="Hex #RRGGBB or 'none' for found trigs (blank → default)",
+        description="Hex #RRGGBB or 'none' for found trigs (blank → #ff0000)",
     ),
     notfound_colour: Optional[str] = Query(
         None,
-        description="Hex #RRGGBB or 'none' for not-found trigs (blank → default)",
+        description="Hex #RRGGBB or 'none' for trigs logged as not found (blank → #0000ff)",
     ),
     notlogged_colour: Optional[str] = Query(
         None,
-        description="Hex #RRGGBB or 'none' for not-logged trigs (blank → default)",
+        description="Hex #RRGGBB or 'none' for trigs not yet logged (blank → #0000ff)",
     ),
     map_variant: Optional[str] = Query(
         "stretched53",
         description="Map variant: stretched53 (default) or wgs84",
     ),
-    # Re-add configurable dot size (diameter, default 10px)
+    # Dot diameter in base-map pixels (the base map is ~1200px high and is then
+    # scaled to `height`)
     dot_diameter: int = Query(
-        50, ge=1, le=100, description="Diameter of plotted dots in pixels (default 50)"
+        3, ge=1, le=100, description="Diameter of plotted dots in pixels (default 3)"
     ),
-    # Optional alpha for dots to allow visual stacking
+    # Alpha added per dot; values below 255 let overlapping dots build up
     dot_alpha: Optional[int] = Query(
-        40, ge=1, le=255, description="Per-dot alpha increment (default 40)"
+        255, ge=1, le=255, description="Per-dot alpha increment (default 255)"
     ),
     # Optional land recolour; sea remains transparent
     land_colour: Optional[str] = Query(
@@ -2146,14 +2154,16 @@ def get_user_map(
         "#666666", description="Stroke colour for coastline edges"
     ),
     height: int = Query(
-        110, ge=10, le=4000, description="Output image height in pixels (default 110)"
+        800, ge=10, le=4000, description="Output image height in pixels (default 800)"
     ),
     db: Session = Depends(get_db),
 ):
     """
-    Render a user map overlay using `res/ukmap.jpg` and `res/uk_map_calibration.json`.
+    Render a user map using `res/ukmap_wgs84[_stretched53].png` and its
+    matching `res/uk_map_calibration_*.json`.
 
-    Expensive full-trig-table query is performed only when `notlogged_colour` is provided.
+    The not-logged layer needs a full trig-table query; pass
+    `notlogged_colour=none` to skip it.
     """
     try:
         # Resolve colours: blank → default; 'none' → disable
@@ -2167,7 +2177,7 @@ def get_user_map(
 
         found_hex = _norm(found_colour, "#ff0000")
         notfound_hex = _norm(notfound_colour, "#0000ff")
-        notlogged_hex = _norm(notlogged_colour, None)
+        notlogged_hex = _norm(notlogged_colour, "#0000ff")
 
         # Load base map image (fallback if missing)
         image_filename = (
@@ -2341,7 +2351,7 @@ def get_user_map(
             else:
                 notfound_pts.append((x, y))
 
-        # Only if notlogged requested, query all trigpoints
+        # Not-logged layer (on by default): needs every trigpoint
         if notlogged_hex:
             all_trigs = db.query(Trig.id, Trig.wgs_lat, Trig.wgs_long).all()
             for tid, lat, lon in all_trigs:

@@ -2,6 +2,7 @@
 CRUD operations for tphoto table.
 """
 
+from datetime import UTC, datetime
 from typing import Dict, List, Optional
 
 from sqlalchemy import func
@@ -30,7 +31,7 @@ def get_photo_by_id(db: Session, photo_id: int) -> Optional[TPhoto]:
     """Fetch a photo by primary key, excluding soft-deleted rows by default."""
     return (
         db.query(TPhoto)
-        .filter(TPhoto.id == photo_id, TPhoto.deleted_ind != "Y")
+        .filter(TPhoto.id == photo_id, TPhoto.deleted_ind == "N")
         .first()
     )
 
@@ -84,6 +85,7 @@ def delete_photo(db: Session, photo_id: int, soft: bool = True) -> bool:
     if soft:
         # Use setattr to avoid mypy Column type inference issues
         setattr(photo, "deleted_ind", "Y")
+        setattr(photo, "deleted_at", datetime.now(UTC))
         db.add(photo)
     else:
         # Explicitly delete associated votes before deleting the photo
@@ -119,7 +121,7 @@ def list_photos_filtered(
     skip: int = 0,
     limit: int = 10,
 ) -> List[TPhoto]:
-    q = db.query(TPhoto).filter(TPhoto.deleted_ind != "Y", TPhoto.tlog_id.isnot(None))
+    q = db.query(TPhoto).filter(TPhoto.deleted_ind == "N", TPhoto.tlog_id.isnot(None))
     if log_id is not None:
         q = q.filter(TPhoto.tlog_id == log_id)
     if user_id is not None:
@@ -136,7 +138,7 @@ def list_all_photos_for_log(db: Session, *, log_id: int) -> List[TPhoto]:
     """Return all non-deleted photos for a given tlog without pagination."""
     return (
         db.query(TPhoto)
-        .filter(TPhoto.tlog_id == log_id, TPhoto.deleted_ind != "Y")
+        .filter(TPhoto.tlog_id == log_id, TPhoto.deleted_ind == "N")
         .order_by(TPhoto.id.desc())
         .all()
     )
@@ -148,13 +150,16 @@ def create_photo(
     log_id: int,
     values: dict,
 ) -> TPhoto:
+    tlog = db.query(TLog).filter(TLog.id == log_id).first()
+    if "user_id" not in values and tlog is not None and tlog.user_id is not None:
+        # Record the uploader on the photo itself, so it survives log deletion.
+        values = {**values, "user_id": int(tlog.user_id)}
     photo = TPhoto(tlog_id=log_id, **values)
     db.add(photo)
     db.commit()
     db.refresh(photo)
 
     # Invalidate related caches
-    tlog = db.query(TLog).filter(TLog.id == log_id).first()
     if tlog:
         invalidate_photo_caches(
             trig_id=int(tlog.trig_id),

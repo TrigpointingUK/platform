@@ -2079,6 +2079,16 @@ def delete_orphaned_log_endpoint(
         )
     )
 
+    from api.models.tphoto import TPhoto
+    from api.services.photo_storage import forget_opengraph_cards, hide_deleted_photos
+
+    photo_ids = [
+        int(pid)
+        for (pid,) in db.query(TPhoto.id)
+        .filter(TPhoto.tlog_id == log_id, TPhoto.deleted_ind != "Y")
+        .all()
+    ]
+
     success = tlog_crud.delete_orphaned_log(db, log_id)
 
     if not success:
@@ -2086,6 +2096,10 @@ def delete_orphaned_log_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Log not found or is not orphaned",
         )
+
+    # delete_orphaned_log soft-deleted the photos; now hide their files (#50).
+    hide_deleted_photos(db, photo_ids, reason="orphaned_log_deleted")
+    forget_opengraph_cards(log_ids=[log_id])
 
     logger.info(
         json.dumps(

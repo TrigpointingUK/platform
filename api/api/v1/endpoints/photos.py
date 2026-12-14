@@ -45,6 +45,7 @@ from api.schemas.tphoto import (
 )
 from api.services import rate_limiter
 from api.services.image_processor import ImageProcessor
+from api.services.photo_storage import forget_opengraph_cards, hide_deleted_photos
 from api.services.rekognition import RekognitionService, get_image_dimensions
 from api.services.s3_service import S3Service
 from api.utils.cache_decorator import cached
@@ -101,7 +102,7 @@ def list_photos(
     else:
         # Need to count with same filters as list_photos_filtered
         total_query = db.query(tphoto_crud.TPhoto).filter(
-            tphoto_crud.TPhoto.deleted_ind != "Y",
+            tphoto_crud.TPhoto.deleted_ind == "N",
             tphoto_crud.TPhoto.tlog_id.isnot(None),
         )
         if log_id is not None:
@@ -663,6 +664,10 @@ def delete_photo(
     ok = tphoto_crud.delete_photo(db, photo_id=photo_id, soft=True)
     if not ok:
         raise HTTPException(status_code=404, detail="Photo not found")
+    hide_deleted_photos(db, [photo_id], reason="photo_deleted")
+    # The log's card and the trig's card may show this photo; they regenerate
+    # without it on the next request.
+    forget_opengraph_cards(log_ids=[int(tlog.id)], trig_ids=[int(tlog.trig_id)])
     return None
 
 

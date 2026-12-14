@@ -374,3 +374,14 @@ output "postgres_master_password" {
   value       = random_password.postgres_master.result
   sensitive   = true
 }
+
+# Photo CDN, for the API's hide/restore purges (see photo-storage.tf)
+output "photos_cloudfront_distribution_ids" {
+  description = "CloudFront distribution ID of the photo CDN, keyed by environment"
+  value       = { for env, d in aws_cloudfront_distribution.photos : env => d.id }
+}
+
+output "photo_cdn_purge_secret_arn" {
+  description = "Secrets Manager ARN holding the Cloudflare cache-purge token for photos"
+  value       = aws_secretsmanager_secret.photo_cdn_purge.arn
+}

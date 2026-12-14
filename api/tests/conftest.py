@@ -641,3 +641,22 @@ def test_tlog_entries(db, test_user, make_trig):
         db.add(entry)
     db.commit()
     return entries
+
+
+@pytest.fixture(autouse=True)
+def _mock_photo_storage_and_opengraph_aws(monkeypatch):
+    """Give PhotoStorage and the OpenGraph service in-memory AWS clients.
+
+    Delete endpoints now hide photo objects and remove OG cards. Without this every
+    such test would make (failing) network calls. Tests that need specific S3
+    behaviour pass their own client to PhotoStorage or patch further.
+    """
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    import api.services.opengraph_service as opengraph_service
+    import api.services.photo_storage as photo_storage
+
+    fake_boto3 = SimpleNamespace(client=lambda *a, **k: MagicMock())
+    monkeypatch.setattr(photo_storage, "boto3", fake_boto3)
+    monkeypatch.setattr(opengraph_service, "boto3", fake_boto3)

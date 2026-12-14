@@ -4,7 +4,16 @@ SQLAlchemy model for the tphoto table - trigpoint photos and thumbnails.
 
 from datetime import datetime
 
-from sqlalchemy import CHAR, TIMESTAMP, Column, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    CHAR,
+    TIMESTAMP,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+)
 
 from api.db.database import Base
 
@@ -51,6 +60,15 @@ class TPhoto(Base):
     deleted_ind = Column(CHAR(1), nullable=False)  # 'Y' or 'N' (soft delete)
     source = Column(CHAR(1), nullable=False)
     crt_timestamp = Column(TIMESTAMP, nullable=True, default=datetime.utcnow)
+
+    # Uploader, kept without a foreign key so it survives deletion of the log or the
+    # member's account. Needed to find every photo of a member on account deletion.
+    user_id = Column(Integer, nullable=True, index=True)
+    # When the photo was soft-deleted; starts the 30-day deletion period.
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
+    # 'public': S3 objects readable by anyone. 'hidden': objects tagged state=deleted,
+    # so the bucket policy refuses them outside the AWS account.
+    storage_state = Column(String(10), nullable=False, server_default="public")
 
     def __repr__(self) -> str:
         return f"<TPhoto(id={self.id}, tlog_id={self.tlog_id}, name='{self.name}')>"
