@@ -11,9 +11,9 @@ variable "archive_task_enabled" {
 }
 
 variable "archive_container_image" {
-  description = "Docker image for the archive task (same as API)"
+  description = "Docker image for the archive task (the production API image; the job mails production users)"
   type        = string
-  default     = "ghcr.io/trigpointinguk/platform/api:develop"
+  default     = "ghcr.io/trigpointinguk/platform/api:main"
 }
 
 variable "archive_schedule_expression" {
@@ -33,6 +33,20 @@ variable "archive_postgres_credentials_secret_name" {
 data "aws_secretsmanager_secret" "archive_postgres_credentials" {
   count = var.archive_task_enabled ? 1 : 0
   name  = var.archive_postgres_credentials_secret_name
+}
+
+# Production app secrets (managed by terraform/production's secrets module, which
+# also grants the shared ECS execution role read access). The archive job needs
+# webhook_shared_secret to sign List-Unsubscribe links that the API will accept.
+variable "archive_app_secrets_name" {
+  description = "Secrets Manager secret name holding the FastAPI app secrets for send_archives"
+  type        = string
+  default     = "fastapi-production-app-secrets"
+}
+
+data "aws_secretsmanager_secret" "archive_app_secrets" {
+  count = var.archive_task_enabled ? 1 : 0
+  name  = var.archive_app_secrets_name
 }
 
 # Log group for archive task
@@ -93,6 +107,10 @@ resource "aws_ecs_task_definition" "archive" {
         {
           name      = "DB_NAME"
           valueFrom = "${data.aws_secretsmanager_secret.archive_postgres_credentials[0].arn}:dbname::"
+        },
+        {
+          name      = "WEBHOOK_SHARED_SECRET"
+          valueFrom = "${data.aws_secretsmanager_secret.archive_app_secrets[0].arn}:webhook_shared_secret::"
         }
       ]
       logConfiguration = {

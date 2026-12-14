@@ -58,6 +58,7 @@ from api.schemas.trig_admin import (
     TrigNeedsAttentionListItem,
     TrigNeedsAttentionSummary,
 )
+from api.services import rate_limiter
 from api.services.auth0_service import (
     Auth0EmailAlreadyExistsError,
     Auth0UserCreationFailedError,
@@ -70,8 +71,9 @@ from api.services.cache_invalidator import (
 )
 from api.services.cache_service import cache_delete_pattern, get_redis_client
 from api.services.email_service import email_service
+from api.services.email_verification import adopt_auth0_email
 from api.services.user_stats import refresh_user_activity_summary
-from api.utils.ip_address import get_client_ip_for_storage
+from api.utils.ip_address import get_client_ip, get_client_ip_for_storage
 
 logger = get_logger(__name__)
 router = APIRouter()
@@ -264,6 +266,120 @@ def clear_export_cache(
     return {"message": f"Cleared {deleted} cache keys", "deleted_count": deleted}
 
 
+def _normalise_contact_value(value: Optional[str]) -> str:
+    """Casefold and collapse whitespace so trivial differences don't count."""
+    return " ".join((value or "").split()).casefold()
+
+
+def _contact_sender_status(
+    contact_request: ContactRequest, current_user: Optional[User]
+) -> str:
+    """
+    Describe who sent a contact message, for the admin reading the email.
+
+    Anonymous senders may type any name and email, and signed-in members may
+    correct the name and email the form pre-fills from their profile. Both are
+    legitimate, so nothing is rejected; instead the email says which case
+    applies so an admin knows how far to trust the From line.
+
+    The SPA pre-fills the name from "firstname surname", falling back to the
+    username and then the Auth0 name/nickname, and the email from the profile
+    email, falling back to the Auth0 email. Any of those counts as a match.
+    """
+    if current_user is None:
+        return "ANONYMOUS - not signed in; name and email are as typed and unverified"
+
+    token_payload = getattr(current_user, "_token_payload", None) or {}
+
+    full_name = " ".join(
+        part.strip()
+        for part in (current_user.firstname, current_user.surname)
+        if part and str(part).strip()
+    )
+    profile_names = [
+        full_name,
+        current_user.name,
+        token_payload.get("name"),
+        token_payload.get("nickname"),
+    ]
+    profile_emails = [current_user.email, token_payload.get("email")]
+
+    def _matches(submitted: str, candidates: list) -> bool:
+        wanted = _normalise_contact_value(submitted)
+        return any(wanted == _normalise_contact_value(str(c)) for c in candidates if c)
+
+    differences = []
+    if not _matches(contact_request.name, profile_names):
+        differences.append(f"name (profile: {full_name or current_user.name})")
+    if not _matches(str(contact_request.email), profile_emails):
+        differences.append(f"email (profile: {current_user.email or 'none'})")
+
+    if not differences:
+        return "Signed in; name and email match the member's profile"
+    return "Signed in; submitted values DIFFER from profile for " + ", ".join(
+        differences
+    )
+
+
+CONTACT_LIMIT_PER_SENDER = 5
+CONTACT_LIMIT_GLOBAL = 50
+CONTACT_LIMIT_WINDOW_SECONDS = 3600
+
+
+def _enforce_contact_rate_limits(
+    request: Request, current_user: Optional[User]
+) -> None:
+    """
+    Cap how often the public contact form can trigger a (paid) SES send.
+
+    Signed-in members are limited per user and anonymous senders per client
+    IP. A global cap then bounds the total even when the sends come from many
+    addresses. The global counter is only charged once the per-sender check
+    passes, so one blocked sender cannot use up everyone else's allowance.
+    """
+    if current_user is not None:
+        sender = f"user:{current_user.id}"
+    else:
+        sender = f"ip:{get_client_ip(request)}"
+
+    per_sender = rate_limiter.hit(
+        "contact_sender",
+        sender,
+        CONTACT_LIMIT_PER_SENDER,
+        window_seconds=CONTACT_LIMIT_WINDOW_SECONDS,
+    )
+    if not per_sender.allowed:
+        logger.warning(
+            f"Contact form sender {sender} hit the per-sender limit "
+            f"({per_sender.count}/{per_sender.limit} this hour)"
+        )
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many messages sent. Please wait a while and try again.",
+            headers={"Retry-After": str(per_sender.retry_after)},
+        )
+
+    overall = rate_limiter.hit(
+        "contact_global",
+        "all",
+        CONTACT_LIMIT_GLOBAL,
+        window_seconds=CONTACT_LIMIT_WINDOW_SECONDS,
+    )
+    if not overall.allowed:
+        logger.warning(
+            f"Contact form hit the global limit "
+            f"({overall.count}/{overall.limit} this hour); refused {sender}"
+        )
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                "The contact form is receiving too many messages. "
+                "Please try again later."
+            ),
+            headers={"Retry-After": str(overall.retry_after)},
+        )
+
+
 @router.post(
     "/contact",
     response_model=ContactResponse,
@@ -274,6 +390,7 @@ def clear_export_cache(
 )
 def submit_contact(
     contact_request: ContactRequest,
+    request: Request,
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
     """
@@ -281,20 +398,36 @@ def submit_contact(
 
     This endpoint is public and does not require authentication. If a user is
     logged in, their user ID and Auth0 user ID will be included in the email.
+    Anonymous callers cannot set those identity fields. Every email carries a
+    "Sender status" line saying whether the sender was anonymous or, if signed
+    in, whether the submitted name and email differ from their profile.
+
+    Limited to 5 messages per sender per hour (keyed on the member if signed
+    in, otherwise the client IP) and 50 messages per hour across all senders;
+    further requests get 429 with a Retry-After header.
 
     Args:
         contact_request: Contact form data (name, email, subject, message)
+        request: Incoming request, used for the client IP
         current_user: Optional authenticated user (if logged in)
 
     Returns:
         ContactResponse with success status and message
     """
+    _enforce_contact_rate_limits(request, current_user)
+
     # Extract user information from token/db if user is authenticated
     auth0_user_id = None
     user_id = None
     username = None
 
-    if current_user:
+    if current_user is None:
+        # Anonymous senders may not claim a member identity: these fields are
+        # only ever written from the verified token/db values below.
+        contact_request.user_id = None
+        contact_request.auth0_user_id = None
+        contact_request.username = None
+    else:
         user_id = int(current_user.id)
         username = str(current_user.name)  # Database username
 
@@ -323,6 +456,7 @@ def submit_contact(
         user_id=contact_request.user_id,
         auth0_user_id=contact_request.auth0_user_id,
         username=contact_request.username,
+        sender_status=_contact_sender_status(contact_request, current_user),
     )
 
     if success:
@@ -1615,10 +1749,9 @@ def merge_users_admin(
                         auth0_user_id, {"database_user_id": int(target_user.id)}
                     )
 
-                    # Get email from Auth0 and update target user
-                    auth0_email = auth0_user.get("email")
-                    if auth0_email:
-                        target_user.email = auth0_email  # type: ignore
+                    # Adopt the Auth0 email; email_valid follows Auth0's
+                    # email_verified when the address changes.
+                    if adopt_auth0_email(target_user, auth0_user):
                         db.add(target_user)
                         db.commit()
 

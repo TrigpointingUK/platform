@@ -44,8 +44,23 @@ $wgDBprefix       = getenv('MEDIAWIKI_DB_PREFIX') ?: '';
 
 
 # -- Keys (store in Secrets Manager and pass as env) --
-$wgSecretKey      = getenv('MW_SECRET_KEY')  ?: 'CHANGE-ME';
-$wgUpgradeKey     = getenv('MW_UPGRADE_KEY') ?: 'CHANGE-ME';
+# Fail closed: Terraform seeds the secret with public 'CHANGE-ME-…' placeholders,
+# so refuse to run if a key is missing, still a placeholder, or too short.
+foreach ( [ 'MW_SECRET_KEY', 'MW_UPGRADE_KEY' ] as $mwKeyName ) {
+    $mwKeyValue = (string)getenv( $mwKeyName );
+    if ( strlen( $mwKeyValue ) < 16 || stripos( $mwKeyValue, 'CHANGE-ME' ) === 0 ) {
+        error_log( "LocalSettings.php: $mwKeyName is missing, a placeholder, or shorter than 16 characters; refusing to start." );
+        if ( PHP_SAPI !== 'cli' ) {
+            http_response_code( 503 );
+            header( 'Content-Type: text/plain; charset=utf-8' );
+            echo "Wiki configuration error.\n";
+        }
+        exit( 1 );
+    }
+}
+$wgSecretKey      = getenv('MW_SECRET_KEY');
+$wgUpgradeKey     = getenv('MW_UPGRADE_KEY');
+unset( $mwKeyName, $mwKeyValue );
 
 
 # --- Redis / Valkey (ElastiCache) ---

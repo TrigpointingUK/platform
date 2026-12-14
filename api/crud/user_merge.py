@@ -206,6 +206,10 @@ def merge_users_admin(
             profile_updated = True
             if field == "auth0_user_id":
                 auth0_transferred = True
+            if field == "email":
+                # The verification state belongs to the address, so it moves
+                # with it; the target's flag described its old (blank) email.
+                target_user.email_valid = source_user.email_valid
             logger.info(f"Updated target user {field}")
 
     if profile_updated or earliest_crt < target_crt:

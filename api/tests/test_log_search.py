@@ -8,6 +8,9 @@ Uses unique prefixes in comments to isolate test data from other tests.
 import uuid
 from datetime import date, time
 
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import DatabaseError
 from sqlalchemy.orm import Session
 
 from api.crud import tlog as tlog_crud
@@ -260,3 +263,65 @@ def test_search_logs_pagination(db: Session, test_user, test_trig):
     # Verify total count
     total = tlog_crud.count_logs_by_text(db, prefix)
     assert total == 25
+
+
+def _slow_count(db: Session, regex_pattern: str) -> int:
+    """Stand-in for count_logs_by_regex that always outlasts a short timeout."""
+    db.execute(text("SELECT pg_sleep(2)"))
+    return 0
+
+
+def test_search_logs_by_regex_bounded(db: Session, test_user, test_trig):
+    """The bounded search returns the page and the total."""
+    prefix = f"BOUNDED_REGEX_{uuid.uuid4().hex[:8]}"
+    db.add_all(
+        [
+            TLog(
+                trig_id=test_trig.id,
+                user_id=test_user.id,
+                date=date(2024, 1, day),
+                time=time(12, 0, 0),
+                fb_number="S1234",
+                condition="G",
+                comment=f"{prefix} TP{day}",
+                score=0,
+                ip_addr="127.0.0.1",
+                source="W",
+            )
+            for day in (1, 2, 3)
+        ]
+    )
+    db.commit()
+
+    rows, total = tlog_crud.search_logs_by_regex_bounded(
+        db, f"{prefix} TP[0-9]+", limit=2
+    )
+    assert total == 3
+    assert len(rows) == 2
+    assert all(row[0].comment.startswith(prefix) for row in rows)
+
+
+def test_search_logs_by_regex_bounded_timeout_does_not_leak(db: Session):
+    """The statement timeout applies only inside the bounded search."""
+    timeout_before = db.execute(text("SHOW statement_timeout")).scalar()
+    tlog_crud.search_logs_by_regex_bounded(db, "NO_MATCH_[0-9]{40}")
+    assert db.execute(text("SHOW statement_timeout")).scalar() == timeout_before
+
+
+def test_search_logs_by_regex_bounded_cancels_slow_statement(db: Session, monkeypatch):
+    """A statement that outlasts the timeout is cancelled, and the session
+    stays usable afterwards."""
+    monkeypatch.setattr(tlog_crud, "LOG_REGEX_STATEMENT_TIMEOUT_MS", 50)
+    monkeypatch.setattr(tlog_crud, "count_logs_by_regex", _slow_count)
+
+    with pytest.raises(DatabaseError) as excinfo:
+        tlog_crud.search_logs_by_regex_bounded(db, "anything")
+    assert getattr(excinfo.value.orig, "pgcode", None) == "57014"
+    assert db.execute(text("SELECT 1")).scalar() == 1
+
+
+def test_search_logs_by_regex_bounded_invalid_pattern(db: Session):
+    """An invalid pattern raises, and the session stays usable afterwards."""
+    with pytest.raises(DatabaseError):
+        tlog_crud.search_logs_by_regex_bounded(db, "[invalid(regex")
+    assert db.execute(text("SELECT 1")).scalar() == 1

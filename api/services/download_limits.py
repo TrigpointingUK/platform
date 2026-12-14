@@ -251,7 +251,9 @@ class DownloadRateLimiter:
         """
         Record a download by incrementing all applicable counters.
 
-        Should be called AFTER successful download delivery.
+        Call this once check_limit has passed and BEFORE the export is built,
+        so concurrent requests see each other's counts. Failed exports are not
+        refunded.
 
         Args:
             download_type: Type of download (e.g., 'csv', 'geojson')

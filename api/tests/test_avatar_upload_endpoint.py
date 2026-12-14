@@ -248,3 +248,53 @@ class TestAvatarUploadEndpoint:
         version = url.split("?v=")[1]
         assert version.isdigit()
         assert int(version) > 1_000_000_000  # Reasonable unix timestamp
+
+    @patch("api.services.avatar_service.AvatarService")
+    def test_upload_rejects_oversized_file_with_413(
+        self, mock_avatar_cls, client: TestClient, avatar_user, monkeypatch
+    ):
+        """An upload over AVATAR_MAX_SIZE is rejected at read time."""
+        mock_svc = MagicMock()
+        mock_avatar_cls.return_value = mock_svc
+        mock_svc.validate_image.return_value = (True, "Image is valid")
+
+        jpeg = _make_jpeg()
+        monkeypatch.setattr(settings, "AVATAR_MAX_SIZE", len(jpeg) - 1)
+
+        response = client.post(
+            f"{settings.API_V1_STR}/users/me/avatar",
+            headers=_auth_header(avatar_user),
+            files={"file": ("big.jpg", jpeg, "image/jpeg")},
+        )
+
+        assert response.status_code == 413
+        assert "exceeds maximum" in response.json()["detail"]
+        mock_svc.validate_image.assert_not_called()
+        mock_svc.upload.assert_not_called()
+
+    @patch("api.services.avatar_service.AvatarService")
+    @patch("api.services.auth0_service.auth0_service")
+    def test_upload_accepts_file_exactly_at_limit(
+        self, mock_auth0, mock_avatar_cls, client: TestClient, avatar_user, monkeypatch
+    ):
+        """An upload of exactly AVATAR_MAX_SIZE bytes is still accepted."""
+        mock_svc = MagicMock()
+        mock_avatar_cls.return_value = mock_svc
+        mock_svc.validate_image.return_value = (True, "Image is valid")
+        mock_svc.process_image.return_value = b"processed"
+        mock_svc.upload.return_value = (
+            "https://trigpointinguk-avatars.s3.amazonaws.com/U00001.jpg"
+        )
+        mock_auth0.update_user_picture.return_value = True
+
+        jpeg = _make_jpeg()
+        monkeypatch.setattr(settings, "AVATAR_MAX_SIZE", len(jpeg))
+
+        response = client.post(
+            f"{settings.API_V1_STR}/users/me/avatar",
+            headers=_auth_header(avatar_user),
+            files={"file": ("edge.jpg", jpeg, "image/jpeg")},
+        )
+
+        assert response.status_code == 200
+        mock_svc.validate_image.assert_called_once_with(jpeg)

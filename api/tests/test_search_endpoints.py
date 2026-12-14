@@ -12,10 +12,18 @@ import uuid
 from datetime import date, time
 
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from api.core.config import settings
+from api.crud import tlog as tlog_crud
 from api.models.user import TLog
+
+
+def _slow_count(db: Session, regex_pattern: str) -> int:
+    """Stand-in for count_logs_by_regex that always outlasts a short timeout."""
+    db.execute(text("SELECT pg_sleep(2)"))
+    return 0
 
 
 class TestLogSearchSubstringEndpoint:
@@ -328,6 +336,27 @@ class TestLogSearchRegexEndpoint:
         assert detail in ("Invalid regex pattern", "Search failed")
         assert "SQL" not in detail
 
+    def test_search_logs_regex_maximum_query_length(self, client: TestClient):
+        """Patterns over 500 characters are rejected before reaching the DB."""
+        response = client.get(
+            f"{settings.API_V1_STR}/locations/search/logs/regex",
+            params={"q": "a" * 501},
+        )
+        assert response.status_code == 422
+
+    def test_search_logs_regex_timeout(self, client: TestClient, monkeypatch):
+        """A pattern that hits the statement timeout gets a clear 400."""
+        monkeypatch.setattr(tlog_crud, "LOG_REGEX_STATEMENT_TIMEOUT_MS", 50)
+        monkeypatch.setattr(tlog_crud, "count_logs_by_regex", _slow_count)
+
+        response = client.get(
+            f"{settings.API_V1_STR}/locations/search/logs/regex",
+            # Unique, so the response cache cannot answer it
+            params={"q": f"SLOW_{uuid.uuid4().hex}.*"},
+        )
+        assert response.status_code == 400
+        assert "took too long" in response.json()["detail"]
+
 
 class TestUnifiedSearchEndpoint:
     """Test cases for GET /search/all endpoint (unified search)."""
@@ -377,3 +406,26 @@ class TestUnifiedSearchEndpoint:
             params={"q": "a"},  # Too short
         )
         assert response.status_code == 422  # Validation error
+
+    def test_unified_search_maximum_query_length(self, client: TestClient):
+        response = client.get(
+            f"{settings.API_V1_STR}/locations/search/all",
+            params={"q": "a" * 501},
+        )
+        assert response.status_code == 422
+
+    def test_unified_search_skips_timed_out_regex(
+        self, client: TestClient, monkeypatch
+    ):
+        """A regex that hits the timeout drops only the log_regex category."""
+        monkeypatch.setattr(tlog_crud, "LOG_REGEX_STATEMENT_TIMEOUT_MS", 50)
+        monkeypatch.setattr(tlog_crud, "count_logs_by_regex", _slow_count)
+
+        response = client.get(
+            f"{settings.API_V1_STR}/locations/search/all",
+            params={"q": f"SLOW_{uuid.uuid4().hex}.*"},
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["log_regex"]["total"] == 0
+        assert body["log_regex"]["items"] == []

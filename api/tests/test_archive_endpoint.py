@@ -336,6 +336,23 @@ class TestArchiveUnsubscribe:
         )
         assert response.status_code == 400
 
+    def test_dev_key_token_rejected_when_deployed_without_secret(
+        self, client, db, monkeypatch
+    ):
+        from api.core.config import settings
+
+        user = _create_user_with_log(db)
+        user.archive_frequency = "Y"
+        db.commit()
+        monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+        monkeypatch.setattr(settings, "WEBHOOK_SHARED_SECRET", None)
+
+        qs = urlencode({"uid": user.id, "token": self._token_for_user(int(user.id))})
+        response = client.get(f"/v1/users/archive-unsubscribe?{qs}")
+        assert response.status_code == 503
+        db.refresh(user)
+        assert user.archive_frequency == "Y"
+
     def test_get_invalid_token_403(self, client, db):
         user = _create_user_with_log(db)
         qs = urlencode({"uid": user.id, "token": "not-a-valid-token"})

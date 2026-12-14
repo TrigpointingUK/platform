@@ -46,6 +46,11 @@ def test_create_user_success(db: Session, mock_webhook_secret):
     assert data["auth0_user_id"] == f"auth0|newuser_{unique_suffix}"
     assert "id" in data
 
+    from api.models.user import User
+
+    created = db.query(User).filter(User.id == data["id"]).one()
+    assert created.archive_frequency == "Y"  # new members get yearly archives
+
 
 def test_create_user_invalid_token(db: Session, mock_webhook_secret):
     """Test that invalid webhook secret returns 401."""

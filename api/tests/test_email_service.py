@@ -5,6 +5,7 @@ Tests for the email service (SES).
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
 from botocore.exceptions import ClientError
 
 from api.services import email_service as email_service_module
@@ -69,6 +70,25 @@ class TestPublicApiBaseUrl:
         )
         assert "uid=99" in url
         assert "token=" in url
+
+    def test_unsubscribe_url_refuses_dev_key_when_deployed(self):
+        # The archive task once ran without the secret and signed every link
+        # with the public dev key, which the API then rejected.
+        for env in ("production", "staging", "Production"):
+            s = SimpleNamespace(
+                ENVIRONMENT=env,
+                FASTAPI_URL="http://localhost:8000",
+                WEBHOOK_SHARED_SECRET=None,
+            )
+            assert email_service_module.unsubscribe_secret(s) is None
+            with pytest.raises(RuntimeError, match="WEBHOOK_SHARED_SECRET"):
+                email_service_module._unsubscribe_url(s, 99)
+
+    def test_unsubscribe_secret_dev_fallback_only_in_development(self):
+        s = SimpleNamespace(ENVIRONMENT="development", WEBHOOK_SHARED_SECRET="")
+        assert email_service_module.unsubscribe_secret(s) == "dev-fallback"
+        s.WEBHOOK_SHARED_SECRET = "s3cr3t"
+        assert email_service_module.unsubscribe_secret(s) == "s3cr3t"
 
     def test_public_api_base_url_normalises_mixed_case_environment(self):
         s = SimpleNamespace(
@@ -142,6 +162,35 @@ class TestSendContactEmail:
         assert "bob42" in body
         assert "User ID: 42" in body
         assert "auth0|42" in body
+
+    def test_includes_sender_status_in_body(self):
+        self.svc.ses_client.send_email.return_value = {"MessageId": "xyz"}
+        self.svc.send_contact_email(
+            to_email="admin@example.com",
+            reply_to="user@example.com",
+            subject="Test",
+            message="Hi",
+            name="Bob",
+            sender_status="ANONYMOUS - not signed in",
+        )
+        body = self.svc.ses_client.send_email.call_args[1]["Message"]["Body"]["Text"][
+            "Data"
+        ]
+        assert "Sender status: ANONYMOUS - not signed in\n" in body
+
+    def test_omits_sender_status_when_not_given(self):
+        self.svc.ses_client.send_email.return_value = {"MessageId": "xyz"}
+        self.svc.send_contact_email(
+            to_email="admin@example.com",
+            reply_to="user@example.com",
+            subject="Test",
+            message="Hi",
+            name="Bob",
+        )
+        body = self.svc.ses_client.send_email.call_args[1]["Message"]["Body"]["Text"][
+            "Data"
+        ]
+        assert "Sender status" not in body
 
     def test_returns_false_when_client_is_none(self):
         self.svc.ses_client = None

@@ -1051,9 +1051,21 @@ def _archive_unsubscribe_html_response(
     Shared handler: verify token, disable archive emails, return confirmation HTML.
     """
     from api.core.config import settings
-    from api.services.email_service import verify_unsubscribe_token
+    from api.services.email_service import (
+        unsubscribe_secret,
+        verify_unsubscribe_token,
+    )
 
-    secret = settings.WEBHOOK_SHARED_SECRET or "dev-fallback"
+    secret = unsubscribe_secret(settings)
+    if secret is None:
+        from api.core.logging import get_logger
+
+        get_logger(__name__).error(
+            "WEBHOOK_SHARED_SECRET not configured; cannot verify unsubscribe"
+        )
+        raise HTTPException(
+            status_code=503, detail="Unsubscribe is temporarily unavailable"
+        )
     if not verify_unsubscribe_token(secret, uid, token):
         raise HTTPException(status_code=403, detail="Invalid or expired link")
 
@@ -1148,13 +1160,21 @@ def upload_avatar(
     The image is validated, resized to 200x200 JPEG, uploaded to S3 with a
     public URL, and the Auth0 picture claim is updated to point at it.
     """
+    from api.core.config import settings
     from api.core.logging import get_logger
     from api.services.auth0_service import auth0_service
     from api.services.avatar_service import AvatarService
 
     logger = get_logger(__name__)
 
-    file_contents = file.file.read()
+    # Bounded read so an oversized upload is never pulled wholly into
+    # memory: one byte past the limit is enough to reject it.
+    file_contents = file.file.read(settings.AVATAR_MAX_SIZE + 1)
+    if len(file_contents) > settings.AVATAR_MAX_SIZE:
+        max_mb = settings.AVATAR_MAX_SIZE // (1024 * 1024)
+        raise HTTPException(
+            status_code=413, detail=f"File size exceeds maximum of {max_mb}MB"
+        )
     if not file_contents:
         raise HTTPException(status_code=400, detail="Empty file")
 

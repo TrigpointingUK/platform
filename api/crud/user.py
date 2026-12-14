@@ -347,6 +347,7 @@ def create_user(
         public_ind="N",  # Default: profile not public
         homepage="",
         distance_ind="K",  # Default: kilometres
+        archive_frequency="Y",  # Default: yearly archive, first on the anniversary
         about="",
         crt_date=current_date,
         crt_time=current_time,

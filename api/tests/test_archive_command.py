@@ -6,8 +6,10 @@ import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from api.commands import send_archives
-from api.commands.send_archives import _is_user_due, process_user, run
+from api.commands.send_archives import _candidates, _is_user_due, process_user, run
 from api.models.trig import Trig
 from api.models.user import TLog, User, UserArchive
 
@@ -97,6 +99,30 @@ class TestIsUserDue:
         is_due, reason = _is_user_due(db, user, now)
         assert is_due is True
         assert "yearly" in reason
+
+    def test_yearly_new_account_waits_for_anniversary(self, db):
+        now = datetime.now(timezone.utc)
+        user = _make_user(
+            db,
+            name="yearlynew",
+            archive_frequency="Y",
+            crt_date=(now - timedelta(days=30)).date(),
+        )
+        is_due, reason = _is_user_due(db, user, now)
+        assert is_due is False
+        assert "anniversary" in reason
+
+    def test_yearly_first_archive_on_anniversary(self, db):
+        now = datetime.now(timezone.utc)
+        user = _make_user(
+            db,
+            name="yearlyanniv",
+            archive_frequency="Y",
+            crt_date=(now - timedelta(days=366)).date(),
+        )
+        is_due, reason = _is_user_due(db, user, now)
+        assert is_due is True
+        assert reason == "yearly: due"
 
     def test_yearly_not_yet_due(self, db):
         user = _make_user(db, name="yearly2", archive_frequency="Y")
@@ -285,6 +311,24 @@ class TestIsUserDue:
         assert "no new activity" in reason
 
 
+class TestCandidates:
+    """The candidate query run() feeds into _is_user_due."""
+
+    def test_only_users_with_a_published_log(self, db):
+        with_log = _make_user(db, name="candlog", archive_frequency="Y")
+        _add_published_log(db, with_log, upd_timestamp=datetime(2024, 6, 15))
+        _make_user(
+            db, name="candnolog", email="nolog@example.com", archive_frequency="Y"
+        )
+        never = _make_user(db, name="candnever", email="never@example.com")
+        _add_published_log(db, never, upd_timestamp=datetime(2024, 6, 15))
+
+        ids = {u.id for u in _candidates(db)}
+        assert with_log.id in ids
+        assert never.id not in ids
+        assert len([u for u in _candidates(db) if u.name == "candnolog"]) == 0
+
+
 class TestProcessUser:
     """Tests for process_user (archive generation, send and result recording)."""
 
@@ -379,6 +423,20 @@ class TestRun:
         fake_db.query.return_value.filter.return_value.all.return_value = candidates
         session_factory = MagicMock(return_value=fake_db)
         return fake_db, session_factory
+
+    def test_aborts_without_unsubscribe_secret(self):
+        # Sending with the public dev key produces dead List-Unsubscribe links.
+        session_factory = MagicMock()
+        with patch.object(
+            send_archives, "unsubscribe_secret", return_value=None
+        ), patch.object(
+            send_archives, "get_session_local", return_value=session_factory
+        ), pytest.raises(
+            SystemExit
+        ) as exc:
+            run()
+        assert exc.value.code == 1
+        session_factory.assert_not_called()
 
     def test_skips_users_not_due(self):
         user = MagicMock(id=1, name="u1")

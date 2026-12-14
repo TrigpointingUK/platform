@@ -118,6 +118,27 @@ def _build_display_name(
     return username
 
 
+# Local-development signing key only. It is public (it is in this file), so it
+# must never sign or verify links in a deployed environment.
+_DEV_UNSUBSCRIBE_SECRET = "dev-fallback"  # nosec B105 - public dev-only key
+
+
+def unsubscribe_secret(settings: object) -> Optional[str]:
+    """
+    Key for signing and verifying archive-unsubscribe links.
+
+    Returns None in staging/production when WEBHOOK_SHARED_SECRET is unset, so
+    callers fail closed instead of signing with the public development key.
+    """
+    secret = getattr(settings, "WEBHOOK_SHARED_SECRET", None)
+    if secret:
+        return str(secret)
+    env = str(getattr(settings, "ENVIRONMENT", "development")).strip().lower()
+    if env in ("production", "staging"):
+        return None
+    return _DEV_UNSUBSCRIBE_SECRET
+
+
 def _unsubscribe_token(secret: str, user_id: int) -> str:
     """HMAC-SHA256 token for one-click archive unsubscribe."""
     return hmac.new(
@@ -136,7 +157,11 @@ def _unsubscribe_url(
     settings: object, user_id: Optional[int], api_base: Optional[str] = None
 ) -> str:
     """Build a signed one-click unsubscribe URL."""
-    secret = getattr(settings, "WEBHOOK_SHARED_SECRET", None) or "dev-fallback"
+    secret = unsubscribe_secret(settings)
+    if secret is None:
+        raise RuntimeError(
+            "WEBHOOK_SHARED_SECRET is not set; refusing to sign unsubscribe links"
+        )
     base = (api_base or _public_api_base_url(settings)).rstrip("/")
     token = _unsubscribe_token(secret, user_id or 0)
     qs = urlencode({"uid": user_id or 0, "token": token})
@@ -165,6 +190,7 @@ class EmailService:
         user_id: Optional[int] = None,
         auth0_user_id: Optional[str] = None,
         username: Optional[str] = None,
+        sender_status: Optional[str] = None,
     ) -> bool:
         """
         Send a contact form email via SES.
@@ -177,6 +203,10 @@ class EmailService:
             name: Sender's name
             user_id: Optional database user ID (for logged-in users)
             auth0_user_id: Optional Auth0 user ID (for logged-in users)
+            username: Optional username/nickname (for logged-in users)
+            sender_status: Optional server-determined note on whether the
+                sender was signed in and whether the name and email they
+                submitted match their profile
 
         Returns:
             True if successful, False otherwise
@@ -188,6 +218,8 @@ class EmailService:
         # Build email body with message and metadata
         body_text = f"{message}\n\n"
         body_text += "---\n"
+        if sender_status:
+            body_text += f"Sender status: {sender_status}\n"
         body_text += f"From: {name} ({reply_to})\n"
         if username:
             body_text += f"Username: {username}\n"
@@ -213,6 +245,7 @@ class EmailService:
                 "reply_to": reply_to,
                 "subject": subject,
                 "message_id": response.get("MessageId", ""),
+                "sender_status": sender_status,
                 "username": username,
                 "user_id": user_id,
                 "auth0_user_id": auth0_user_id,
