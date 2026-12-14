@@ -3,9 +3,11 @@
 One-off: move members from archive_frequency 'N' (never) to 'Y' (yearly).
 
 New members default to yearly archives (migration 93c3df6e8e26). This brings
-existing members into line, limited to those whose email is likely to work:
+existing members into line, limited to those who have used the site recently:
 
-- archive_frequency = 'N', email_valid = 'Y', non-empty email;
+- archive_frequency = 'N', non-empty email (email_valid is NOT required:
+  send_archives only mails email_valid = 'Y', so members flipped with an
+  invalid address start receiving archives once they verify it);
 - at least one published log;
 - has signed in through Auth0 at least once (logins_count > 0), checked
   against a fresh Auth0 user export;
@@ -44,10 +46,9 @@ import psycopg2
 import requests
 
 CANDIDATES_SQL = """
-SELECT u.id, u.auth0_user_id
+SELECT u.id, u.auth0_user_id, coalesce(u.email_valid, 'N')
 FROM "user" u
 WHERE u.archive_frequency = 'N'
-  AND u.email_valid = 'Y'
   AND coalesce(u.email, '') <> ''
   AND u.auth0_user_id IS NOT NULL
   AND EXISTS (SELECT 1 FROM tlog l WHERE l.user_id = u.id AND l.status = 'P')
@@ -164,11 +165,15 @@ def main() -> None:
         with conn.cursor() as cur:
             cur.execute(CANDIDATES_SQL)
             rows = cur.fetchall()
-        ids = sorted(uid for uid, auth0_id in rows if auth0_id in signed_in)
+        selected = [(uid, ev) for uid, auth0_id, ev in rows if auth0_id in signed_in]
+        ids = sorted(uid for uid, _ in selected)
+        mailable = sum(1 for _, ev in selected if ev == "Y")
         print(
-            f"Database candidates (never, valid email, logs, no scheduled archive): {len(rows)}"
+            f"Database candidates (never, has email, logs, no scheduled archive): {len(rows)}"
         )
         print(f"... of which signed in through Auth0: {len(ids)}")
+        print(f"    email_valid = 'Y' (mailed at the next run): {mailable}")
+        print(f"    email_valid <> 'Y' (mailed once verified):  {len(ids) - mailable}")
 
         if not args.apply:
             print("Dry run: nothing changed. Re-run with --apply --audit-file PATH.")
