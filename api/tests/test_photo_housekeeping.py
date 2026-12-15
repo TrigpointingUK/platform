@@ -212,3 +212,12 @@ def test_quiet_run_is_not_emailed_and_reports_go_to_ops(monkeypatch):
     kwargs = send.call_args.kwargs
     assert kwargs["to_email"] == settings.OPS_EMAIL
     assert kwargs["subject"] == "[staging] Photo housekeeping: 3 objects due"
+
+    # Orphans soft-deleted in a run are hidden in it too: count them once.
+    report = HousekeepingReport(
+        report_only=False, dry_run=True, orphans_soft_deleted=1, photos_hidden=12
+    )
+    send_report(report)
+    assert send.call_args.kwargs["subject"] == (
+        "[staging] Photo housekeeping: 12 photos hidden"
+    )

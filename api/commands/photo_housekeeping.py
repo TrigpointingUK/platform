@@ -352,7 +352,9 @@ def send_report(report: HousekeepingReport) -> bool:
         n = report.due_objects if report.dry_run else report.erased
         summary = f"{n} objects {verb}"
     else:
-        summary = f"{report.photos_hidden + report.orphans_soft_deleted} photos hidden"
+        # Orphans soft-deleted in this run are hidden in the same run, so they
+        # are already counted in photos_hidden.
+        summary = f"{report.photos_hidden} photos hidden"
     return email_service.send_contact_email(
         to_email=settings.OPS_EMAIL,
         reply_to="contact@trigpointing.uk",
