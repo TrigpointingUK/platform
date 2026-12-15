@@ -443,7 +443,13 @@ class PhotoStorage:
 
     def invalidate_caches(self, db: Session, photos: Iterable[TPhoto]) -> None:
         """Clear every API cache entry that can show these photos (#26)."""
-        patterns: set[str] = {"stats:site:*", "photos:list:*", "sitemap:photos*"}
+        # /v1/logs?include=photos embeds photos, so log lists go too.
+        patterns: set[str] = {
+            "stats:site:*",
+            "photos:list:*",
+            "logs:list:*",
+            "sitemap:photos*",
+        }
         log_ids = set()
         for photo in photos:
             patterns.add(f"photo:{int(photo.id)}:*")
