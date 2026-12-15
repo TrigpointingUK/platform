@@ -134,6 +134,10 @@ module "ecs_service" {
   photos_cloudfront_distribution_id = try(data.terraform_remote_state.common.outputs.photos_cloudfront_distribution_ids["production"], "")
   photos_cloudflare_zone_id         = data.terraform_remote_state.common.outputs.cloudflare_zone_id_production
   photo_cdn_purge_secret_arn        = try(data.terraform_remote_state.common.outputs.photo_cdn_purge_secret_arn, "")
+
+  # Photos hidden for PHOTO_DELETION_PERIOD_DAYS get delete markers. Both buckets
+  # are versioned and the task role cannot delete versions, so this stays undoable.
+  photo_hard_delete_dry_run = false
 }
 
 # Daily photo housekeeping (api/commands/photo_housekeeping.py): hide deleted

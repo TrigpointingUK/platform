@@ -166,6 +166,7 @@ def test_live_mode_only_adds_delete_markers(
     monkeypatch.setattr(settings, "PHOTO_HARD_DELETE_DRY_RUN", False)
     old = _ledger(db, "930/P930001.jpg", NOW - timedelta(days=31), photo_id=930001)
     s3 = FakeS3(["930/P930001.jpg"])
+    s3.tags["930/P930001.jpg"] = dict(HIDDEN)
 
     report = run_housekeeping(db, _storage(s3, cdn), now=NOW)
 
@@ -176,6 +177,34 @@ def test_live_mode_only_adds_delete_markers(
     assert report.erased == 1
     db.refresh(old)
     assert old.erased_at is not None
+
+
+def test_live_mode_leaves_photos_restored_outside_the_api(
+    db: Session, cdn, photo_server, monkeypatch, make_user, test_trig
+):
+    monkeypatch.setattr(settings, "PHOTO_HARD_DELETE_DRY_RUN", False)
+    when = NOW - timedelta(days=31)
+    # Tag removed by hand, ledger never told.
+    untagged = _ledger(db, "931/P931001.jpg", when, photo_id=931001)
+    # Row set live again with SQL, object still tagged.
+    log = _log(db, make_user().id, test_trig.id)
+    make_photo(db, 931002, deleted_ind="N", tlog_id=log.id, storage_state="hidden")
+    revived = _ledger(db, "931/P931002.jpg", when, photo_id=931002)
+    # Already deleted by hand.
+    gone = _ledger(db, "931/P931003.jpg", when, photo_id=931003)
+    s3 = FakeS3(["931/P931001.jpg", "931/P931002.jpg"])
+    s3.tags["931/P931002.jpg"] = dict(HIDDEN)
+
+    report = run_housekeeping(db, _storage(s3, cdn), now=NOW)
+
+    assert s3.delete_calls == []
+    assert sorted(report.erase_skipped) == ["931/P931001.jpg", "931/P931002.jpg"]
+    assert report.already_gone == 1
+    for entry in (untagged, revived, gone):
+        db.refresh(entry)
+    assert untagged.erased_at is None and revived.erased_at is None
+    assert gone.erased_at is not None
+    assert "SKIPPED" in format_report(report)
 
 
 def test_report_only_changes_nothing(db: Session, cdn, photo_server, monkeypatch):

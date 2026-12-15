@@ -45,12 +45,18 @@ from api.core.logging import get_logger, setup_logging
 from api.models.photo_hidden_object import PhotoHiddenObject
 from api.models.tphoto import TPhoto
 from api.services.email_service import email_service
-from api.services.photo_storage import PhotoStorage
+from api.services.photo_storage import (
+    HIDDEN_TAG_KEY,
+    HIDDEN_TAG_VALUE,
+    PhotoStorage,
+)
 
 logger = get_logger(__name__)
 
 HIDE_BATCH = 200
 REPORT_SAMPLE = 50
+# S3 error codes for a key whose current version is a delete marker or absent.
+GONE_CODES = {"NoSuchKey", "404", "MethodNotAllowed"}
 
 FILL_USER_IDS_SQL = """
     UPDATE tphoto p SET user_id = l.user_id
@@ -87,6 +93,9 @@ class HousekeepingReport:
     hidden_total: int = 0
     erased: int = 0
     erase_failed: int = 0
+    already_gone: int = 0
+    # Due but no longer hidden: left alone and reported for a person to check.
+    erase_skipped: list[str] = field(default_factory=list)
 
     @property
     def worth_sending(self) -> bool:
@@ -97,6 +106,7 @@ class HousekeepingReport:
             or self.due_objects
             or self.erased
             or self.erase_failed
+            or self.erase_skipped
         )
 
 
@@ -223,15 +233,62 @@ def erase_due(
     report: HousekeepingReport,
     now: datetime,
 ) -> None:
-    """Add a delete marker to each due object. Never deletes a version."""
+    """
+    Add a delete marker to each due object. Never deletes a version.
+
+    The ledger alone is not trusted: an object is deleted only while it still
+    carries the hidden tag and its photo row (if any) is still deleted. Anything
+    else means the photo was brought back outside PhotoStorage.restore_photo, so
+    the object is left alone and listed in the report.
+    """
+    photo_ids = {int(e.photo_id) for e in entries if e.photo_id is not None}
+    live_photo_ids = (
+        {
+            int(pid)
+            for (pid,) in db.query(TPhoto.id).filter(
+                TPhoto.id.in_(photo_ids), TPhoto.deleted_ind == "N"
+            )
+        }
+        if photo_ids
+        else set()
+    )
     for entry in entries:
+        key = str(entry.s3_key)
+        if entry.photo_id is not None and int(entry.photo_id) in live_photo_ids:
+            report.erase_skipped.append(key)
+            continue
+        try:
+            tags = storage.s3.get_object_tagging(Bucket=storage.bucket, Key=key)
+        except ClientError as e:
+            if e.response.get("Error", {}).get("Code") in GONE_CODES:
+                # Already deleted (e.g. by hand): nothing left to do.
+                setattr(entry, "erased_at", now)
+                report.already_gone += 1
+                continue
+            logger.error(
+                "Failed to read tags of hidden photo object",
+                extra={"key": key, "error": str(e)},
+            )
+            report.erase_failed += 1
+            continue
+        except BotoCoreError as e:
+            logger.error(
+                "Failed to read tags of hidden photo object",
+                extra={"key": key, "error": str(e)},
+            )
+            report.erase_failed += 1
+            continue
+        tag_set = {t["Key"]: t["Value"] for t in tags.get("TagSet", [])}
+        if tag_set.get(HIDDEN_TAG_KEY) != HIDDEN_TAG_VALUE:
+            report.erase_skipped.append(key)
+            continue
         try:
             # No VersionId: in a versioned bucket this only adds a delete marker.
-            storage.s3.delete_object(Bucket=storage.bucket, Key=str(entry.s3_key))
+            storage.s3.delete_object(Bucket=storage.bucket, Key=key)
         except (ClientError, BotoCoreError) as e:
             logger.error(
                 "Failed to delete hidden photo object",
-                extra={"key": entry.s3_key, "error": str(e)},
+                extra={"key": key, "error": str(e)},
             )
             report.erase_failed += 1
             continue
@@ -328,6 +385,14 @@ def format_report(report: HousekeepingReport) -> str:
             f"  Delete markers added: {report.erased}"
             + (f", FAILED: {report.erase_failed}" if report.erase_failed else "")
         )
+        if report.already_gone:
+            lines.append(f"  Already deleted, ledger closed: {report.already_gone}")
+        if report.erase_skipped:
+            keys = ", ".join(report.erase_skipped[:REPORT_SAMPLE])
+            lines.append(
+                f"  SKIPPED, no longer hidden (photo restored outside the API? "
+                f"please check): {len(report.erase_skipped)}: {keys}"
+            )
         lines.append(
             "  Older versions are kept by bucket versioning; remove a delete marker "
             "to bring an object back."
@@ -347,6 +412,8 @@ def send_report(report: HousekeepingReport) -> bool:
     prefix = "" if env == "production" else f"[{env}] "
     if report.hide_failed or report.erase_failed:
         summary = "failures"
+    elif report.erase_skipped:
+        summary = f"{len(report.erase_skipped)} objects need checking"
     elif report.due_objects:
         verb = "due" if report.dry_run else "deleted"
         n = report.due_objects if report.dry_run else report.erased

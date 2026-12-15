@@ -238,6 +238,12 @@ variable "photos_cloudflare_zone_id" {
   default     = ""
 }
 
+variable "photo_hard_delete_dry_run" {
+  description = "When true, the daily photo housekeeping task only reports hidden objects due for hard deletion; when false it adds delete markers to them (stored versions are kept)"
+  type        = bool
+  default     = true
+}
+
 variable "photo_cdn_purge_secret_arn" {
   description = "Secrets Manager ARN holding cloudflare_api_token for photo purges; empty disables Cloudflare purging"
   type        = string
