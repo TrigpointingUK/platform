@@ -41,7 +41,7 @@ from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from api.core.config import settings
-from api.core.logging import get_logger
+from api.core.logging import get_logger, setup_logging
 from api.models.photo_hidden_object import PhotoHiddenObject
 from api.models.tphoto import TPhoto
 from api.services.email_service import email_service
@@ -371,6 +371,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     parser.add_argument("--no-email", action="store_true", help="print, do not email")
     args = parser.parse_args(argv)
+    # Without this, info lines and purge warnings never reach CloudWatch.
+    setup_logging()
 
     from api.db.database import get_session_local
 
