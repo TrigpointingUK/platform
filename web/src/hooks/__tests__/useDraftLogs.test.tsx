@@ -113,7 +113,7 @@ describe("usePublishLog", () => {
       json: () => Promise.resolve(mockPublishedLog),
     });
 
-    const { result } = renderHook(() => usePublishLog(123, 456), {
+    const { result } = renderHook(() => usePublishLog(123), {
       wrapper: createWrapper(),
     });
 
@@ -162,7 +162,7 @@ describe("usePublishLog", () => {
         }),
     });
 
-    const { result } = renderHook(() => usePublishLog(123, 456), {
+    const { result } = renderHook(() => usePublishLog(123), {
       wrapper: createWrapper(),
     });
 
@@ -196,7 +196,7 @@ describe("useCancelDraftLog", () => {
       status: 204,
     });
 
-    const { result } = renderHook(() => useCancelDraftLog(123, 456), {
+    const { result } = renderHook(() => useCancelDraftLog(123), {
       wrapper: createWrapper(),
     });
 
@@ -218,7 +218,7 @@ describe("useCancelDraftLog", () => {
   });
 
   it("should throw error when no log ID is provided", async () => {
-    const { result } = renderHook(() => useCancelDraftLog(undefined, 456), {
+    const { result } = renderHook(() => useCancelDraftLog(undefined), {
       wrapper: createWrapper(),
     });
 
@@ -239,7 +239,7 @@ describe("useCancelDraftLog", () => {
       text: () => Promise.resolve("Log not found"),
     });
 
-    const { result } = renderHook(() => useCancelDraftLog(123, 456), {
+    const { result } = renderHook(() => useCancelDraftLog(123), {
       wrapper: createWrapper(),
     });
 

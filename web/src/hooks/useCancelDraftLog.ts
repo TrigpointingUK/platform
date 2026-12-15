@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { invalidateLogQueries } from "../lib/queryInvalidation";
 import { useAuth0 } from "@auth0/auth0-react";
 import { authenticatedDelete, AuthenticationError } from "../lib/api";
 
@@ -10,7 +11,7 @@ const API_BASE = import.meta.env.VITE_API_BASE as string;
  * This deletes the draft log and any photos that were uploaded to it.
  * Used when the user cancels log creation after starting a draft.
  */
-export function useCancelDraftLog(logId: number | undefined, trigId: number) {
+export function useCancelDraftLog(logId: number | undefined) {
   const { getAccessTokenSilently, loginWithRedirect } = useAuth0();
   const queryClient = useQueryClient();
 
@@ -25,13 +26,7 @@ export function useCancelDraftLog(logId: number | undefined, trigId: number) {
       );
     },
     onSuccess: () => {
-      // Invalidate relevant queries after deletion
-      if (logId) {
-        queryClient.invalidateQueries({ queryKey: ["log", logId] });
-        queryClient.invalidateQueries({ queryKey: ["logPhotos", logId] });
-      }
-      queryClient.invalidateQueries({ queryKey: ["logs", { trigId }] });
-      queryClient.invalidateQueries({ queryKey: ["trig", trigId] });
+      invalidateLogQueries(queryClient);
     },
     onError: (error) => {
       // Handle authentication errors by redirecting to login

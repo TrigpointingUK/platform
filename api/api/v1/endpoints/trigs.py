@@ -723,8 +723,11 @@ def export_trigs_geojson(
     resource_type="trig",
     ttl=86400,
     resource_id_param="trig_id",
-    cache_control="public, max-age=300, stale-while-revalidate=3600",
-)  # 24h Redis, 5min CDN fresh + 1h stale
+    # Cloudflare does not cache api.* (no cache rule), so a max-age here only
+    # made browsers show stale details for 5 minutes after a log or photo
+    # changed. Redis keeps the response fast and is invalidated on writes.
+    cache_control="no-cache",
+)  # 24h Redis
 def _get_trig_cached(
     trig_id: int,
     include: Optional[str],

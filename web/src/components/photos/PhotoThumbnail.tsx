@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { useAuth0 } from "@auth0/auth0-react";
+import { useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import { authenticatedPost, Photo } from "../../lib/api";
 import StarRating from "../ui/StarRating";
 import InteractiveStarRating from "../ui/InteractiveStarRating";
 import { usePhotoRating } from "../../hooks/usePhotoRating";
+import { invalidatePhotoQueries } from "../../lib/queryInvalidation";
 
 const API_BASE = import.meta.env.VITE_API_BASE as string;
 
@@ -45,6 +47,7 @@ export default function PhotoThumbnail({
   const [optimisticRotation, setOptimisticRotation] = useState(0);
   const { getAccessTokenSilently, isAuthenticated } = useAuth0();
   const { rating, rate } = usePhotoRating(loaded ? photo.id : null);
+  const queryClient = useQueryClient();
 
   const handleRotate = async (angle: number, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -68,6 +71,7 @@ export default function PhotoThumbnail({
       if (onPhotoRotated) {
         onPhotoRotated(response);
       }
+      invalidatePhotoQueries(queryClient);
 
       setOptimisticRotation(0);
     } catch (err) {

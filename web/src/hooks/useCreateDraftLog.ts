@@ -38,8 +38,8 @@ export function useCreateDraftLog(trigId: number) {
       return response.json() as Promise<Log>;
     },
     onSuccess: () => {
-      // Invalidate logs query (though drafts won't appear in normal listings)
-      queryClient.invalidateQueries({ queryKey: ["logs", { trigId }] });
+      // Drafts are left out of public listings but appear in "your logs".
+      queryClient.invalidateQueries({ queryKey: ["logs"] });
     },
     onError: (error) => {
       // Handle authentication errors by redirecting to login
