@@ -14,6 +14,16 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "avatars" {
   }
 }
 
+# Avatars are overwritten in place (U{id}.jpg) and deleted on account deletion, so
+# versioning is what makes a mistaken delete or overwrite recoverable. No lifecycle
+# rule expires old versions yet; that is a separate decision.
+resource "aws_s3_bucket_versioning" "avatars" {
+  bucket = aws_s3_bucket.avatars.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
 # Allow object-level ACLs so the API can set ACL="public-read" on put_object
 resource "aws_s3_bucket_ownership_controls" "avatars" {
   bucket = aws_s3_bucket.avatars.id

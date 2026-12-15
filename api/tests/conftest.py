@@ -641,3 +641,60 @@ def test_tlog_entries(db, test_user, make_trig):
         db.add(entry)
     db.commit()
     return entries
+
+
+@pytest.fixture(autouse=True)
+def _mock_photo_storage_and_opengraph_aws(monkeypatch):
+    """Give PhotoStorage and the OpenGraph service in-memory AWS clients.
+
+    Delete endpoints now hide photo objects and remove OG cards. Without this every
+    such test would make (failing) network calls. Tests that need specific S3
+    behaviour pass their own client to PhotoStorage or patch further.
+    """
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    import api.services.opengraph_service as opengraph_service
+    import api.services.photo_storage as photo_storage
+
+    fake_boto3 = SimpleNamespace(client=lambda *a, **k: MagicMock())
+    monkeypatch.setattr(photo_storage, "boto3", fake_boto3)
+    monkeypatch.setattr(opengraph_service, "boto3", fake_boto3)
+
+
+@pytest.fixture
+def cdn(monkeypatch):
+    """Configure both CDNs and capture purge and cache calls (photo tests)."""
+    from unittest.mock import MagicMock
+
+    from api.core.config import settings
+    from api.services import photo_storage
+
+    monkeypatch.setattr(settings, "PHOTOS_CLOUDFRONT_DISTRIBUTION_ID", "EDIST")
+    monkeypatch.setattr(settings, "PHOTOS_CLOUDFLARE_ZONE_ID", "zone1")
+    monkeypatch.setattr(settings, "PHOTOS_CLOUDFLARE_API_TOKEN", "tok")
+    post = MagicMock()
+    post.return_value.status_code = 200
+    post.return_value.json.return_value = {"success": True}
+    monkeypatch.setattr(photo_storage.requests, "post", post)
+    patterns = MagicMock()
+    monkeypatch.setattr(photo_storage, "invalidate_patterns", patterns)
+    return {"cloudfront": MagicMock(), "cloudflare_post": post, "patterns": patterns}
+
+
+@pytest.fixture
+def photo_server(db):
+    """The Server row for this environment's photo bucket."""
+    from api.core.config import settings
+
+    server = db.query(Server).filter(Server.id == settings.PHOTOS_SERVER_ID).first()
+    if server is None:
+        server = Server(
+            id=settings.PHOTOS_SERVER_ID,
+            url="https://photos.example.test/",
+            path="bucket",
+            name="Test S3",
+        )
+        db.add(server)
+        db.commit()
+    return server

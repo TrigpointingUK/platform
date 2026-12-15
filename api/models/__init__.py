@@ -3,6 +3,7 @@ from .attr import Attr, AttrSet, AttrSetAttrVal, AttrSource, AttrVal
 from .condition import Condition
 from .document_chunk import DocumentChunk
 from .location import Postcode, Town
+from .photo_hidden_object import PhotoHiddenObject
 from .server import Server
 from .status import Status
 from .tphoto import TPhoto
@@ -32,6 +33,7 @@ __all__ = [
     "TrigType",
     "TrigVariant",
     "TPhoto",
+    "PhotoHiddenObject",
     "Server",
     "Town",
     "Postcode",

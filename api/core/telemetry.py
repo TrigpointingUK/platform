@@ -209,6 +209,25 @@ def initialize_telemetry(
         logger.error(f"Unexpected error initializing OpenTelemetry: {e}")
 
     # Initialize Pyroscope continuous profiling
+    _initialize_pyroscope(
+        pyroscope_enabled,
+        pyroscope_server_address,
+        pyroscope_auth_token,
+        pyroscope_application_name,
+        service_name,
+        environment,
+    )
+
+
+def _initialize_pyroscope(
+    pyroscope_enabled: bool,
+    pyroscope_server_address: Optional[str],
+    pyroscope_auth_token: Optional[str],
+    pyroscope_application_name: Optional[str],
+    service_name: Optional[str],
+    environment: str,
+) -> None:
+    """Start Pyroscope continuous profiling if it is enabled and configured."""
     if pyroscope_enabled and pyroscope_server_address:
         try:
             import pyroscope
@@ -263,8 +282,9 @@ def initialize_telemetry(
                 # Sample rate (10ms intervals is the default, very low overhead)
                 "sample_rate": 100,  # Sample every 100Hz (10ms)
                 # Enable profiling for CPU
-                "detect_subprocesses": False,  # Disable subprocess profiling for FastAPI
                 "oncpu": True,  # Enable CPU profiling (default, very low overhead)
+                # pyroscope-io 2.x dropped detect_subprocesses and auth_token;
+                # test_pyroscope_config checks these kwargs against configure().
             }
 
             # Add authentication based on server type
@@ -272,7 +292,9 @@ def initialize_telemetry(
                 config_params["basic_auth_username"] = basic_auth_user
                 config_params["basic_auth_password"] = basic_auth_password
             elif pyroscope_auth_token:
-                config_params["auth_token"] = pyroscope_auth_token
+                config_params["http_headers"] = {
+                    "Authorization": f"Bearer {pyroscope_auth_token}"
+                }
 
             pyroscope.configure(**config_params)
 

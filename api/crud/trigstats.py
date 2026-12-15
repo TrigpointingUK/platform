@@ -364,7 +364,7 @@ def update_trigstats(db: Session, trig_id: int) -> Optional[TrigStats]:
     photo_count = (
         db.query(func.count(TPhoto.id))
         .join(TLog, TPhoto.tlog_id == TLog.id)
-        .filter(TLog.trig_id == trig_id, TPhoto.deleted_ind != "Y")
+        .filter(TLog.trig_id == trig_id, TPhoto.deleted_ind == "N")
         .filter(TLog.status == "P")  # Only published logs
         .scalar()
         or 0

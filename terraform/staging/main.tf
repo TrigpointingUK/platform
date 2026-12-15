@@ -128,6 +128,31 @@ module "ecs_service" {
   avatars_s3_bucket            = var.avatars_s3_bucket
   opengraph_s3_bucket          = var.opengraph_s3_bucket
   fastapi_public_url           = "https://${var.domain_name}"
+
+  # Photo hide/restore purges (terraform/common/photo-storage.tf). try() keeps this
+  # stack planning cleanly if it is applied before common has these outputs.
+  photos_cloudfront_distribution_id = try(data.terraform_remote_state.common.outputs.photos_cloudfront_distribution_ids["staging"], "")
+  photos_cloudflare_zone_id         = data.terraform_remote_state.common.outputs.cloudflare_zone_id_staging
+  photo_cdn_purge_secret_arn        = try(data.terraform_remote_state.common.outputs.photo_cdn_purge_secret_arn, "")
+}
+
+# Daily photo housekeeping (api/commands/photo_housekeeping.py): hide deleted
+# photos that are still public, and email the hard-delete report. Runs in the API's
+# own task definition so it shares its image, settings, secrets and network access.
+module "photo_housekeeping" {
+  source = "../modules/scheduled-command"
+
+  name                = "${var.project_name}-${var.environment}-photo-housekeeping"
+  description         = "Hide deleted photos and report those due for hard deletion"
+  schedule_expression = "cron(15 4 * * ? *)"
+  cluster_arn         = data.terraform_remote_state.common.outputs.ecs_cluster_id
+  task_definition_arn = module.ecs_service.task_definition_arn
+  container_name      = "${var.project_name}-app"
+  command             = ["python", "-m", "api.commands.photo_housekeeping"]
+  subnet_ids          = data.terraform_remote_state.common.outputs.private_subnet_ids
+  security_group_ids  = [module.cloudflare.ecs_security_group_id]
+  task_role_arn       = data.terraform_remote_state.common.outputs.ecs_task_role_arn
+  execution_role_arn  = data.terraform_remote_state.common.outputs.ecs_task_execution_role_arn
 }
 
 module "monitoring" {

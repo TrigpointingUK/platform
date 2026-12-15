@@ -225,3 +225,21 @@ variable "opengraph_s3_bucket" {
   type        = string
   default     = "trigpointinguk-opengraph"
 }
+
+variable "photos_cloudfront_distribution_id" {
+  description = "CloudFront distribution ID of the photo CDN, invalidated when a photo is hidden or restored"
+  type        = string
+  default     = ""
+}
+
+variable "photos_cloudflare_zone_id" {
+  description = "Cloudflare zone ID serving the photos.* hostname, purged when a photo is hidden or restored"
+  type        = string
+  default     = ""
+}
+
+variable "photo_cdn_purge_secret_arn" {
+  description = "Secrets Manager ARN holding cloudflare_api_token for photo purges; empty disables Cloudflare purging"
+  type        = string
+  default     = ""
+}

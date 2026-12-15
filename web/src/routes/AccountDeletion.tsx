@@ -40,12 +40,12 @@ const MODE_OPTIONS: {
   {
     id: "anonymise_delete_photos",
     title: "Keep my logs anonymised, delete all photos",
-    body: "Logs remain (anonymised); all of your photos are removed from the site and from storage.",
+    body: "Logs remain (anonymised). All of your photos are removed from the site straight away and permanently deleted from storage after 30 days.",
   },
   {
     id: "purge_all",
     title: "Delete all my logs and photos",
-    body: "Everything you logged and every photo you uploaded is permanently removed. Your account record is deleted.",
+    body: "Everything you logged is removed and your account record is deleted. Every photo you uploaded is removed from the site straight away and permanently deleted from storage after 30 days.",
   },
 ];
 

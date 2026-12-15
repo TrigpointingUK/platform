@@ -123,6 +123,22 @@ class Settings(BaseSettings):
     MAX_IMAGE_PIXELS: int = 64_000_000
     THUMBNAIL_SIZE: int = 120
 
+    # Photo hiding and CDN purging (api/services/photo_storage.py). Empty values
+    # skip that purge step; the bucket policy still refuses hidden objects.
+    PHOTOS_CLOUDFRONT_DISTRIBUTION_ID: str = ""
+    PHOTOS_CLOUDFLARE_ZONE_ID: str = ""
+    PHOTOS_CLOUDFLARE_API_TOKEN: str = ""
+    # Days a soft-deleted photo stays restorable before it is due for hard deletion.
+    PHOTO_DELETION_PERIOD_DAYS: int = 30
+    # While True, the hard-delete job only reports what it would delete.
+    PHOTO_HARD_DELETE_DRY_RUN: bool = True
+    # A batch job purging more objects than this purges the photo hostname instead
+    # of each URL (Cloudflare rate-limits purge requests).
+    PHOTO_PURGE_BULK_THRESHOLD: int = 300
+
+    # Where account-deletion and photo housekeeping reports are sent.
+    OPS_EMAIL: str = "trigpointing@teasel.org"
+
     # Avatar upload configuration
     AVATARS_S3_BUCKET: str = "trigpointinguk-avatars"
     AVATAR_MAX_SIZE: int = 2 * 1024 * 1024  # 2MB

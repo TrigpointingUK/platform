@@ -23,6 +23,7 @@ from api.models.user import User
 from api.schemas.tlog import TLogCreate, TLogResponse, TLogUpdate, TLogWithIncludes
 from api.schemas.tphoto import TPhotoResponse
 from api.services.coordinate_service import convert_osgb_to_wgs84
+from api.services.photo_storage import forget_opengraph_cards, hide_deleted_photos
 from api.utils.cache_decorator import cached
 from api.utils.geodesy import haversine_distance
 from api.utils.ip_address import get_client_ip_for_storage
@@ -777,10 +778,22 @@ def delete_log_endpoint(
         # Legacy tokens not supported - Auth0 only
 
     # Soft-delete photos then hard-delete log
+    photo_ids = [
+        int(pid)
+        for (pid,) in db.query(tphoto_crud.TPhoto.id)
+        .filter(
+            tphoto_crud.TPhoto.tlog_id == log_id,
+            tphoto_crud.TPhoto.deleted_ind != "Y",
+        )
+        .all()
+    ]
+    trig_id = int(existing.trig_id)
     tlog_crud.soft_delete_photos_for_log(db, log_id=log_id)
     ok = tlog_crud.delete_log_hard(db, log_id=log_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Log not found")
+    hide_deleted_photos(db, photo_ids, reason="log_deleted")
+    forget_opengraph_cards(log_ids=[log_id], trig_ids=[trig_id] if photo_ids else [])
     return None
 
 
@@ -799,7 +812,7 @@ def list_photos_for_log(
     total = (
         db.query(tphoto_crud.TPhoto)
         .filter(
-            tphoto_crud.TPhoto.tlog_id == log_id, tphoto_crud.TPhoto.deleted_ind != "Y"
+            tphoto_crud.TPhoto.tlog_id == log_id, tphoto_crud.TPhoto.deleted_ind == "N"
         )
         .count()
     )

@@ -65,9 +65,7 @@ def get_site_stats(db: Session = Depends(get_db)):
 
     # Exact count for photos (filtered by deleted_ind)
     total_photos = (
-        db.execute(
-            text("SELECT COUNT(*) FROM tphoto WHERE deleted_ind != 'Y'")
-        ).scalar()
+        db.execute(text("SELECT COUNT(*) FROM tphoto WHERE deleted_ind = 'N'")).scalar()
         or 0
     )
 

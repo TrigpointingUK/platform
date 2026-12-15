@@ -41,7 +41,8 @@ Deployment facts:
   (`web/src/main.tsx`).
 
 ## Assets
-- A1 Member personal data: email, real name (`firstname`, `surname`) and the Auth0 user ID in the `user` table.
+- A1 Member personal data: email and the Auth0 user ID in the `user` table.
+  Firstname and surname are optional profile fields and not considered sensitive.
 - A2 Legacy password hashes (`user.cryptpw`). Retired: `/v1/legacy/login` was removed and migration
   `d8b2f0e7a913` drops the column. Kept here so the numbering stays stable.
 - A3 Account binding: the mapping from an Auth0 identity to a TUK user (`user.auth0_user_id`). Whoever holds
@@ -53,7 +54,7 @@ Deployment facts:
 - A7 Availability of the shared RDS instance and of the export and cache paths.
 
 ## Wanted
-- W1 A member reads or changes another member's logs, photos, lists, avatar or profile. Where: S2. Why: A3, A4. `(assumed)`
+- W1 A member changes another member's logs, photos, lists, avatar or profile. Where: S2. Why: A3, A4. `(assumed)`
 - W2 A route performs an admin action, or returns admin data, without a validated `api:admin` scope. Where: S4. Why: A1, A4. `(assumed)`
 - W3 Anyone other than the member or an admin reads A1 or A2. This includes the chat SQL tool, public user
   routes, exports and logs. Where: S1, S2, S5. Why: data protection duty. `(assumed)`

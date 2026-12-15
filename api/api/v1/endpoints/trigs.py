@@ -1364,7 +1364,7 @@ def list_photos_for_trig(
         db.query(tphoto_crud.TPhoto)
         .join(tlog_crud.TLog, tlog_crud.TLog.id == tphoto_crud.TPhoto.tlog_id)
         .filter(
-            tlog_crud.TLog.trig_id == trig_id, tphoto_crud.TPhoto.deleted_ind != "Y"
+            tlog_crud.TLog.trig_id == trig_id, tphoto_crud.TPhoto.deleted_ind == "N"
         )
         .count()
     )

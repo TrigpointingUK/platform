@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from api.models.tphoto import TPhoto
 from api.models.user import TLog, User
+from api.services.photo_storage import HideResult
 
 
 def _make_mapped_user(db: Session, make_user):
@@ -145,14 +146,11 @@ def test_me_execute_anonymise_keep_photos(
     "api.services.account_deletion_service.auth0_service.delete_user",
     return_value=True,
 )
-@patch(
-    "api.services.account_deletion_service.S3Service.delete_photo_and_thumbnail",
-    return_value=True,
-)
+@patch("api.services.account_deletion_service.PhotoStorage.hide_photos")
 @patch("api.services.account_deletion_service.AvatarService.delete", return_value=True)
 def test_me_execute_anonymise_delete_photos(
     _mock_avatar,
-    _mock_s3,
+    mock_hide,
     _mock_auth0,
     _mock_email,
     client: TestClient,
@@ -160,9 +158,14 @@ def test_me_execute_anonymise_delete_photos(
     make_user,
     test_trig,
 ):
+    mock_hide.return_value = HideResult(photos=2)
     user = _make_mapped_user(db, make_user)
     log = _add_log(db, user, test_trig)
-    _add_photo(db, log)
+    live = _add_photo(db, log)
+    # A photo the member had already deleted must be hidden too (#4).
+    already_deleted = _add_photo(db, log)
+    setattr(already_deleted, "deleted_ind", "Y")
+    db.commit()
 
     r = client.post(
         "/v1/users/me/account-deletion",
@@ -170,8 +173,19 @@ def test_me_execute_anonymise_delete_photos(
         json={"mode": "anonymise_delete_photos"},
     )
     assert r.status_code == 200
-    assert r.json()["photos_deleted"] >= 1
-    assert db.query(TPhoto).filter(TPhoto.tlog_id == log.id).count() == 0
+    assert r.json()["photos_deleted"] == 1
+    assert r.json()["s3_photo_delete_failures"] == 0
+
+    # Rows are kept (restorable for the deletion period), marked deleted, with owner.
+    for photo in (live, already_deleted):
+        db.refresh(photo)
+        assert photo.deleted_ind == "Y"
+        assert photo.user_id == user.id
+    assert live.deleted_at is not None
+
+    hidden_ids = {int(p.id) for p in mock_hide.call_args.args[1]}
+    assert hidden_ids == {int(live.id), int(already_deleted.id)}
+    assert mock_hide.call_args.kwargs["reason"] == "account_deleted"
 
 
 @patch(
@@ -182,12 +196,13 @@ def test_me_execute_anonymise_delete_photos(
     "api.services.account_deletion_service.auth0_service.delete_user",
     return_value=True,
 )
-@patch(
-    "api.services.account_deletion_service.S3Service.delete_photo_and_thumbnail",
-    return_value=True,
-)
+@patch("api.services.account_deletion_service.PhotoStorage.hide_photos")
+@patch("api.services.account_deletion_service.AvatarService.delete", return_value=True)
+@patch("api.services.account_deletion_service.forget_opengraph_cards")
 def test_me_execute_purge_all(
-    _mock_s3,
+    mock_forget_og,
+    mock_avatar_delete,
+    mock_hide,
     _mock_auth0,
     _mock_email,
     client: TestClient,
@@ -195,11 +210,13 @@ def test_me_execute_purge_all(
     make_user,
     test_trig,
 ):
+    mock_hide.return_value = HideResult(photos=1)
     user = _make_mapped_user(db, make_user)
     log = _add_log(db, user, test_trig)
-    _add_photo(db, log)
+    photo = _add_photo(db, log)
     user_pk = int(user.id)
     log_pk = int(log.id)
+    photo_pk = int(photo.id)
 
     r = client.post(
         "/v1/users/me/account-deletion",
@@ -210,6 +227,17 @@ def test_me_execute_purge_all(
     assert r.json()["user_row_deleted"] is True
     assert db.query(User).filter(User.id == user_pk).first() is None
     assert db.query(TLog).filter(TLog.id == log_pk).first() is None
+
+    # The photo row outlives the log and the user, so it can still be restored (#35).
+    db.expire_all()
+    kept = db.query(TPhoto).filter(TPhoto.id == photo_pk).one()
+    assert kept.deleted_ind == "Y"
+    assert kept.tlog_id is None
+    assert kept.user_id == user_pk
+    assert mock_hide.called
+
+    mock_avatar_delete.assert_called_once_with(user_pk)  # #34
+    assert mock_forget_og.call_args.kwargs["log_ids"] == [log_pk]  # #32
 
 
 @patch(

@@ -142,7 +142,7 @@ Cache invalidation hooks added to:
 | Endpoint | TTL | Cache Key Pattern | Invalidated On |
 |----------|-----|-------------------|----------------|
 | `/v1/trigs/{trig_id}/map` | 4 hours | `trig:{id}:map:params_{hash}:v1` | Logs for this trig (shows logged status) |
-| `/v1/users/{user_id}/map` | 4 hours | `user:{id}:map:params_{hash}:v1` | User's logs change |
+| `/v1/users/{user_id}/map` | 4 hours | `user:{id}:map:params_{hash}:v2` | User's logs change |
 
 ## Cache Management
 
@@ -418,13 +418,13 @@ from api.services.cache_invalidator import invalidate_patterns
 def update_example(db: Session, resource_id: int, updates: dict):
     # Update logic
     ...
-    
+
     # Invalidate related caches
     invalidate_patterns([
         f"example:{resource_id}:*",
         "examples:list:*",
     ])
-    
+
     return updated_resource
 ```
 
@@ -433,4 +433,3 @@ def update_example(db: Session, resource_id: int, updates: dict):
 The Redis caching system provides significant performance improvements for the API while maintaining data consistency through instant invalidation. The system is production-ready with comprehensive monitoring, debugging tools, and graceful degradation.
 
 For questions or issues, check the logs for cache-related events or use the admin endpoints to inspect cache state.
-

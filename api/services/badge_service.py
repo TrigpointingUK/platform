@@ -48,7 +48,7 @@ class BadgeService:
             db.query(TPhoto)
             .join(TLog, TPhoto.tlog_id == TLog.id)
             .filter(TLog.user_id == user_id)
-            .filter(TPhoto.deleted_ind != "Y")  # Exclude soft-deleted photos
+            .filter(TPhoto.deleted_ind == "N")  # Exclude soft-deleted photos
             .count()
         )
 

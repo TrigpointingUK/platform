@@ -8,10 +8,11 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Optional, Tuple
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from api.core.config import settings
 from api.core.logging import get_logger
 from api.models.tphoto import TPhoto
 from api.models.user import TLog, TPhotoVote, User, UserArchive
@@ -22,9 +23,9 @@ from api.schemas.account_deletion import (
 )
 from api.services.auth0_service import auth0_service
 from api.services.avatar_service import AvatarService
-from api.services.cache_invalidator import invalidate_user_caches
+from api.services.cache_invalidator import invalidate_patterns, invalidate_user_caches
 from api.services.email_service import email_service
-from api.services.s3_service import S3Service
+from api.services.photo_storage import PhotoStorage, forget_opengraph_cards
 
 logger = get_logger(__name__)
 
@@ -42,7 +43,7 @@ def get_account_deletion_summary(
     photo_count = (
         db.query(func.count(TPhoto.id))
         .join(TLog, TPhoto.tlog_id == TLog.id)
-        .filter(TLog.user_id == user_id, TPhoto.deleted_ind != "Y")
+        .filter(TLog.user_id == user_id, TPhoto.deleted_ind == "N")
         .scalar()
         or 0
     )
@@ -70,15 +71,17 @@ def _pick_deleted_username(db: Session) -> str:
     raise RuntimeError("Could not allocate a unique anonymised username")
 
 
-def _collect_active_photo_ids_for_user(db: Session, user_id: int) -> list[int]:
-    rows = (
-        db.query(TPhoto.id)
-        .join(TLog, TPhoto.tlog_id == TLog.id)
-        .filter(TLog.user_id == user_id, TPhoto.deleted_ind != "Y")
-        .order_by(TPhoto.id)
-        .all()
+def _user_photos_query(db: Session, user_id: int):
+    """Every photo the member uploaded, whatever its state.
+
+    Matches on tphoto.user_id and, for rows written before that column existed, on
+    the log. Includes photos the member already deleted and photos left without a
+    log, which earlier versions of account deletion missed (#4, #50).
+    """
+    log_ids = db.query(TLog.id).filter(TLog.user_id == user_id)
+    return db.query(TPhoto).filter(
+        or_(TPhoto.user_id == user_id, TPhoto.tlog_id.in_(log_ids))
     )
-    return [int(r[0]) for r in rows]
 
 
 def _collect_log_ids_for_user(db: Session, user_id: int) -> list[int]:
@@ -86,52 +89,85 @@ def _collect_log_ids_for_user(db: Session, user_id: int) -> list[int]:
     return [int(r[0]) for r in rows]
 
 
-def _hard_delete_photos_by_ids(
-    db: Session, s3: S3Service, photo_ids: list[int]
-) -> Tuple[int, int]:
+def _soft_delete_and_hide_user_photos(db: Session, user_id: int) -> Tuple[int, int]:
     """
-    Hard-delete photos: S3 first, then DB via existing CRUD.
+    Mark all of the member's photos deleted and hide their S3 objects.
 
-    Returns (deleted_count, s3_failure_count).
+    Nothing is erased: the photos stay restorable for the deletion period and are
+    then listed by the hard-delete job. Rows are kept even if hiding fails, so the
+    scheduled photo task can retry (#35).
+
+    Returns (photos_newly_deleted, photos_not_yet_hidden).
     """
-    from api.crud import tphoto as tphoto_crud
+    photos = _user_photos_query(db, user_id).order_by(TPhoto.id).all()
+    now = datetime.now(UTC)
+    newly_deleted = 0
+    for photo in photos:
+        if photo.user_id is None:
+            setattr(photo, "user_id", user_id)
+        if photo.deleted_ind == "N":
+            setattr(photo, "deleted_ind", "Y")
+            setattr(photo, "deleted_at", now)
+            newly_deleted += 1
+        db.add(photo)
+    db.commit()
 
-    deleted = 0
-    s3_failures = 0
-    for pid in photo_ids:
-        if not s3.delete_photo_and_thumbnail(pid):
-            s3_failures += 1
-        if tphoto_crud.delete_photo(db, photo_id=pid, soft=False):
-            deleted += 1
-    return deleted, s3_failures
+    to_hide = [p for p in photos if p.storage_state == "public"]
+    not_hidden = 0
+    if to_hide:
+        try:
+            result = PhotoStorage().hide_photos(db, to_hide, reason="account_deleted")
+            not_hidden = len(result.failed_photo_ids)
+        except Exception:
+            logger.exception(
+                "Hiding photos during account deletion failed",
+                extra={"user_id": user_id},
+            )
+            not_hidden = len(to_hide)
+    return newly_deleted, not_hidden
 
 
-def _purge_user_logs_and_photos(
-    db: Session, s3: S3Service, user_id: int
-) -> Tuple[int, int, int]:
+def _purge_user_logs_and_photos(db: Session, user_id: int) -> Tuple[int, int, int]:
     """
-    Delete all photos (S3 + DB) and hard-delete all logs for the user.
+    Soft-delete and hide all photos, then hard-delete all logs for the user.
 
-    Returns (logs_deleted, photos_deleted, s3_failures).
+    The photo rows survive the logs (tlog_id becomes NULL, user_id is kept) so the
+    photos can still be restored, and are erased later by the hard-delete job.
+
+    Returns (logs_deleted, photos_deleted, photos_not_yet_hidden).
     """
     from api.crud import tlog as tlog_crud
 
+    photos_deleted, not_hidden = _soft_delete_and_hide_user_photos(db, user_id)
     log_ids = _collect_log_ids_for_user(db, user_id)
-    photos_deleted = 0
-    s3_failures = 0
     for log_id in log_ids:
-        photo_ids = (
-            db.query(TPhoto.id)
-            .filter(TPhoto.tlog_id == log_id, TPhoto.deleted_ind != "Y")
-            .order_by(TPhoto.id)
-            .all()
-        )
-        pids = [int(r[0]) for r in photo_ids]
-        pd, sf = _hard_delete_photos_by_ids(db, s3, pids)
-        photos_deleted += pd
-        s3_failures += sf
         tlog_crud.delete_log_hard(db, log_id=log_id)
-    return len(log_ids), photos_deleted, s3_failures
+    return len(log_ids), photos_deleted, not_hidden
+
+
+def _forget_member_everywhere(db: Session, user_id: int, log_ids: list[int]) -> None:
+    """Remove derived copies of the member's identity after deletion (#32, #33).
+
+    Deletes the OG cards of their logs (name and avatar) and clears every cached
+    response that can embed their username. This is a rare operation, so clearing
+    whole resource families is acceptable.
+    """
+    forget_opengraph_cards(log_ids=log_ids)
+    invalidate_user_caches(user_id=user_id)
+    invalidate_user_caches()
+    invalidate_patterns(
+        [
+            "log:*",
+            "logs:*",
+            "photo:*",
+            "photos:*",
+            "trig:*",
+            "search_users*",
+            "search_logs*",
+            "unified_search*",
+            "sitemap:photos*",
+        ]
+    )
 
 
 def _send_ops_email(
@@ -166,7 +202,7 @@ def _send_ops_email(
         previous_email.strip() if previous_email.strip() else "contact@trigpointing.uk"
     )
     ok = email_service.send_contact_email(
-        to_email="trigpointing@teasel.org",
+        to_email=settings.OPS_EMAIL,
         reply_to=reply_to,
         subject=f"Account deletion: {previous_username} (user {target_user_id})",
         message=message,
@@ -196,7 +232,6 @@ def execute_account_deletion(
     Auth0 is removed before anonymising local rows (when keeping a placeholder user).
     For full purge, the database user is removed first, then Auth0.
     """
-    s3 = S3Service()
     avatar = AvatarService()
 
     user_id = int(target_user.id)
@@ -213,8 +248,9 @@ def execute_account_deletion(
     )
 
     if mode == AccountDeletionMode.purge_all:
+        member_log_ids = _collect_log_ids_for_user(db, user_id)
         logs_deleted, photos_deleted, s3_failures = _purge_user_logs_and_photos(
-            db, s3, user_id
+            db, user_id
         )
         db.query(TPhotoVote).filter(TPhotoVote.user_id == user_id).delete(
             synchronize_session=False
@@ -228,14 +264,20 @@ def execute_account_deletion(
                 extra={"auth0_user_id": auth0_id, "user_id": user_id},
             )
 
-        invalidate_user_caches(user_id=user_id)
-        invalidate_user_caches()
+        try:
+            avatar.delete(user_id)  # avatars bucket is versioned, so recoverable (#34)
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.warning(
+                "Avatar delete failed during purge", extra={"error": str(exc)}
+            )
+        _forget_member_everywhere(db, user_id, member_log_ids)
 
         details = [
             "User row deleted: yes",
             f"Logs deleted: {logs_deleted}",
-            f"Photos deleted: {photos_deleted}",
-            f"S3 photo delete failures: {s3_failures}",
+            f"Photos deleted (hidden, erasable after "
+            f"{settings.PHOTO_DELETION_PERIOD_DAYS} days): {photos_deleted}",
+            f"Photos not yet hidden (retried by the photo task): {s3_failures}",
         ]
         _send_ops_email(
             target_user_id=user_id,
@@ -273,8 +315,7 @@ def execute_account_deletion(
     s3_failures = 0
 
     if mode == AccountDeletionMode.anonymise_delete_photos:
-        photo_ids = _collect_active_photo_ids_for_user(db, user_id)
-        photos_deleted, s3_failures = _hard_delete_photos_by_ids(db, s3, photo_ids)
+        photos_deleted, s3_failures = _soft_delete_and_hide_user_photos(db, user_id)
 
     new_name_final = ""
     for attempt in range(100):
@@ -321,15 +362,15 @@ def execute_account_deletion(
         db.query(func.count(TLog.id)).filter(TLog.user_id == user_id).scalar() or 0
     )
 
-    invalidate_user_caches(user_id=user_id)
-    invalidate_user_caches()
+    _forget_member_everywhere(db, user_id, _collect_log_ids_for_user(db, user_id))
 
     details = [
         "User row deleted: no",
         f"New username: {new_name_final}",
         f"Logs retained with ip_addr cleared: {int(logs_anonymised)}",
-        f"Photos deleted: {photos_deleted}",
-        f"S3 photo delete failures: {s3_failures}",
+        f"Photos deleted (hidden, erasable after "
+        f"{settings.PHOTO_DELETION_PERIOD_DAYS} days): {photos_deleted}",
+        f"Photos not yet hidden (retried by the photo task): {s3_failures}",
     ]
     _send_ops_email(
         target_user_id=user_id,
