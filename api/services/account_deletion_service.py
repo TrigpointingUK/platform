@@ -202,7 +202,7 @@ def _send_ops_email(
         previous_email.strip() if previous_email.strip() else "contact@trigpointing.uk"
     )
     ok = email_service.send_contact_email(
-        to_email="trigpointing@teasel.org",
+        to_email=settings.OPS_EMAIL,
         reply_to=reply_to,
         subject=f"Account deletion: {previous_username} (user {target_user_id})",
         message=message,

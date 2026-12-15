@@ -132,6 +132,12 @@ class Settings(BaseSettings):
     PHOTO_DELETION_PERIOD_DAYS: int = 30
     # While True, the hard-delete job only reports what it would delete.
     PHOTO_HARD_DELETE_DRY_RUN: bool = True
+    # A batch job purging more objects than this purges the photo hostname instead
+    # of each URL (Cloudflare rate-limits purge requests).
+    PHOTO_PURGE_BULK_THRESHOLD: int = 300
+
+    # Where account-deletion and photo housekeeping reports are sent.
+    OPS_EMAIL: str = "trigpointing@teasel.org"
 
     # Avatar upload configuration
     AVATARS_S3_BUCKET: str = "trigpointinguk-avatars"

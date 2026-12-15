@@ -25,6 +25,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Iterable, Optional
+from urllib.parse import urlparse
 
 import boto3
 import requests
@@ -79,11 +80,17 @@ class HideResult:
 class PhotoStorage:
     """Hide and restore photo objects in this environment's photo bucket."""
 
-    def __init__(self, s3_client=None, cloudfront_client=None) -> None:
+    def __init__(
+        self, s3_client=None, cloudfront_client=None, *, defer_purge: bool = False
+    ) -> None:
+        """``defer_purge`` collects CDN purges until flush_purges() is called, so a
+        batch job can switch to one bulk purge instead of thousands of URLs."""
         self.bucket = settings.PHOTOS_S3_BUCKET
         self.server_id = int(settings.PHOTOS_SERVER_ID)
         self.s3 = s3_client if s3_client is not None else boto3.client("s3")
         self._cloudfront = cloudfront_client
+        self.defer_purge = defer_purge
+        self.pending_purge: list[str] = []
 
     # ------------------------------------------------------------------ keys
 
@@ -309,8 +316,84 @@ class PhotoStorage:
         A failure is logged and otherwise ignored: the origin already refuses hidden
         objects, so a missed purge only lets an edge copy live until it expires.
         """
+        if self.defer_purge:
+            self.pending_purge.extend(keys)
+            return
         self._invalidate_cloudfront(keys)
         self._purge_cloudflare(db, keys)
+
+    def flush_purges(self, db: Session, *, bulk_threshold: int) -> str:
+        """Purge everything collected while defer_purge was set.
+
+        Up to ``bulk_threshold`` keys are purged one URL at a time. Beyond that the
+        whole photo hostname is purged instead: Cloudflare limits purge requests, and
+        thousands of URL purges would be cut off part way. Returns "none", "urls" or
+        "bulk".
+        """
+        keys, self.pending_purge = self.pending_purge, []
+        if not keys:
+            return "none"
+        if len(keys) > bulk_threshold:
+            self.purge_everything(db)
+            return "bulk"
+        self._invalidate_cloudfront(keys)
+        self._purge_cloudflare(db, keys)
+        return "urls"
+
+    def purge_everything(self, db: Session) -> None:
+        """Empty the CloudFront and Cloudflare caches of this environment's photos.
+
+        Only the photo hostname is purged on Cloudflare, not the whole zone, so the
+        long-lived map tile cache is kept. Edges refill from the origin on demand.
+        """
+        distribution = settings.PHOTOS_CLOUDFRONT_DISTRIBUTION_ID
+        if distribution:
+            client = self._cloudfront or boto3.client("cloudfront")
+            stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f")
+            try:
+                client.create_invalidation(
+                    DistributionId=distribution,
+                    InvalidationBatch={
+                        "Paths": {"Quantity": 1, "Items": ["/*"]},
+                        "CallerReference": f"photo-purge-all-{stamp}",
+                    },
+                )
+            except (ClientError, BotoCoreError) as e:
+                logger.warning(
+                    "CloudFront full invalidation failed", extra={"error": str(e)}
+                )
+        base = self._public_base_url(db)
+        host = urlparse(base).hostname if base else None
+        if host:
+            self._cloudflare_purge({"hosts": [host]}, what=f"host {host}")
+
+    def _cloudflare_purge(self, payload: dict, *, what: str) -> bool:
+        zone = settings.PHOTOS_CLOUDFLARE_ZONE_ID
+        token = settings.PHOTOS_CLOUDFLARE_API_TOKEN
+        if not zone or not token:
+            if zone:
+                logger.warning(
+                    "Cloudflare photo purge skipped: no API token configured"
+                )
+            return False
+        try:
+            resp = requests.post(
+                f"https://api.cloudflare.com/client/v4/zones/{zone}/purge_cache",
+                headers={"Authorization": f"Bearer {token}"},
+                json=payload,
+                timeout=10,
+            )
+            if resp.status_code == 200 and resp.json().get("success"):
+                return True
+            logger.warning(
+                "Cloudflare photo purge failed",
+                extra={"status": resp.status_code, "what": what},
+            )
+        except (requests.RequestException, ValueError) as e:
+            logger.warning(
+                "Cloudflare photo purge failed", extra={"what": what, "error": str(e)}
+            )
+        return False
 
     def _invalidate_cloudfront(self, keys: list[str]) -> None:
         distribution = settings.PHOTOS_CLOUDFRONT_DISTRIBUTION_ID
@@ -342,13 +425,10 @@ class PhotoStorage:
         return url if url.endswith("/") else f"{url}/"
 
     def _purge_cloudflare(self, db: Session, keys: list[str]) -> None:
-        zone = settings.PHOTOS_CLOUDFLARE_ZONE_ID
-        token = settings.PHOTOS_CLOUDFLARE_API_TOKEN
-        if not zone or not token:
-            if zone:
-                logger.warning(
-                    "Cloudflare photo purge skipped: no API token configured"
-                )
+        if not settings.PHOTOS_CLOUDFLARE_ZONE_ID:
+            return
+        if not settings.PHOTOS_CLOUDFLARE_API_TOKEN:
+            logger.warning("Cloudflare photo purge skipped: no API token configured")
             return
         base = self._public_base_url(db)
         if not base:
@@ -357,23 +437,7 @@ class PhotoStorage:
         urls = [f"{base}{k}" for k in keys]
         for i in range(0, len(urls), CLOUDFLARE_PURGE_BATCH):
             batch = urls[i : i + CLOUDFLARE_PURGE_BATCH]
-            try:
-                resp = requests.post(
-                    f"https://api.cloudflare.com/client/v4/zones/{zone}/purge_cache",
-                    headers={"Authorization": f"Bearer {token}"},
-                    json={"files": batch},
-                    timeout=10,
-                )
-                if resp.status_code != 200 or not resp.json().get("success"):
-                    logger.warning(
-                        "Cloudflare photo purge failed",
-                        extra={"status": resp.status_code, "urls": len(batch)},
-                    )
-            except (requests.RequestException, ValueError) as e:
-                logger.warning(
-                    "Cloudflare photo purge failed",
-                    extra={"urls": len(batch), "error": str(e)},
-                )
+            self._cloudflare_purge({"files": batch}, what=f"{len(batch)} urls")
 
     # ------------------------------------------------------------------ caches
 

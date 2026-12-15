@@ -2,114 +2,14 @@
 Tests for PhotoStorage: hiding, restoring and purging photo objects.
 """
 
-from datetime import datetime
-from unittest.mock import MagicMock
-
-import pytest
-from botocore.exceptions import ClientError
 from sqlalchemy.orm import Session
 
 from api.core.config import settings
 from api.models.photo_hidden_object import PhotoHiddenObject
 from api.models.server import Server
-from api.models.tphoto import TPhoto
-from api.services import photo_storage
 from api.services.photo_storage import PhotoStorage, photo_id_from_key
-
-
-class FakeS3:
-    """Just enough of the S3 client for PhotoStorage."""
-
-    def __init__(self, keys):
-        self.tags: dict[str, dict[str, str]] = {k: {} for k in keys}
-        self.fail_tagging: set[str] = set()
-
-    def get_paginator(self, name):
-        assert name == "list_objects_v2"
-        return self
-
-    def paginate(self, Bucket, Prefix):
-        yield {
-            "Contents": [{"Key": k} for k in sorted(self.tags) if k.startswith(Prefix)]
-        }
-
-    def head_object(self, Bucket, Key):
-        if Key not in self.tags:
-            raise ClientError({"Error": {"Code": "404"}}, "HeadObject")
-        return {}
-
-    def put_object_tagging(self, Bucket, Key, Tagging):
-        if Key in self.fail_tagging:
-            raise ClientError({"Error": {"Code": "AccessDenied"}}, "PutObjectTagging")
-        self.tags[Key] = {t["Key"]: t["Value"] for t in Tagging["TagSet"]}
-
-    def delete_object_tagging(self, Bucket, Key):
-        self.tags[Key] = {}
-
-
-HIDDEN = {"state": "deleted"}
-
-
-@pytest.fixture
-def cdn(monkeypatch):
-    """Configure both CDNs and capture purge and cache calls."""
-    monkeypatch.setattr(settings, "PHOTOS_CLOUDFRONT_DISTRIBUTION_ID", "EDIST")
-    monkeypatch.setattr(settings, "PHOTOS_CLOUDFLARE_ZONE_ID", "zone1")
-    monkeypatch.setattr(settings, "PHOTOS_CLOUDFLARE_API_TOKEN", "tok")
-    post = MagicMock()
-    post.return_value.status_code = 200
-    post.return_value.json.return_value = {"success": True}
-    monkeypatch.setattr(photo_storage.requests, "post", post)
-    patterns = MagicMock()
-    monkeypatch.setattr(photo_storage, "invalidate_patterns", patterns)
-    return {"cloudfront": MagicMock(), "cloudflare_post": post, "patterns": patterns}
-
-
-@pytest.fixture
-def photo_server(db: Session):
-    server = db.query(Server).filter(Server.id == settings.PHOTOS_SERVER_ID).first()
-    if server is None:
-        server = Server(
-            id=settings.PHOTOS_SERVER_ID,
-            url="https://photos.example.test/",
-            path="bucket",
-            name="Test S3",
-        )
-        db.add(server)
-        db.commit()
-    return server
-
-
-def _photo(db: Session, photo_id: int, *, server_id=None, **kw) -> TPhoto:
-    folder = photo_id // 1000
-    values = dict(
-        id=photo_id,
-        tlog_id=None,
-        server_id=settings.PHOTOS_SERVER_ID if server_id is None else server_id,
-        type="T",
-        filename=f"{folder:03d}/P{photo_id:05d}.jpg",
-        filesize=1,
-        height=1,
-        width=1,
-        icon_filename=f"{folder:03d}/I{photo_id:05d}.jpg",
-        icon_filesize=1,
-        icon_height=1,
-        icon_width=1,
-        name="n",
-        text_desc="",
-        ip_addr="127.0.0.1",
-        public_ind="Y",
-        deleted_ind="Y",
-        source="W",
-        crt_timestamp=datetime.now(),
-        user_id=7,
-    )
-    values.update(kw)
-    photo = TPhoto(**values)
-    db.add(photo)
-    db.commit()
-    db.refresh(photo)
-    return photo
+from api.tests.photo_helpers import HIDDEN, FakeS3
+from api.tests.photo_helpers import make_photo as _photo
 
 
 def _open_entries(db: Session, photo_id: int) -> list[PhotoHiddenObject]:
