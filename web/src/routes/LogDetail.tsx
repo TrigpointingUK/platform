@@ -68,7 +68,7 @@ export default function LogDetail() {
   } = useTrigDetail(log?.trig_id);
 
   const updateLogMutation = useUpdateLog(logIdNum!);
-  const deleteLogMutation = useDeleteLog(logIdNum!, log?.trig_id || 0);
+  const deleteLogMutation = useDeleteLog(logIdNum!);
 
   // Check admin role for admin buttons
   const { hasAdminRole } = useAdminAuth();

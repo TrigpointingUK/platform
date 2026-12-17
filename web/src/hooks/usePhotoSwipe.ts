@@ -2,8 +2,10 @@ import { useEffect, useRef } from 'react';
 import { useAuth0 } from '@auth0/auth0-react';
 import toast from 'react-hot-toast';
 import PhotoSwipe from 'photoswipe';
+import { useQueryClient } from '@tanstack/react-query';
 import type { Photo } from '../lib/api';
 import { authenticatedPost, authenticatedPut, authenticatedDelete } from '../lib/api';
+import { invalidatePhotoQueries } from '../lib/queryInvalidation';
 
 const API_BASE = import.meta.env.VITE_API_BASE as string;
 
@@ -126,6 +128,7 @@ export function usePhotoSwipe({ photos, initialIndex = 0, onClose, onPhotoRotate
   const pswpRef = useRef<PhotoSwipe | null>(null);
   const isClosingRef = useRef(false);
   const { getAccessTokenSilently, isAuthenticated } = useAuth0();
+  const queryClient = useQueryClient();
   // Cache of fetched ratings keyed by photo ID
   const ratingCacheRef = useRef<Map<number, RatingData>>(new Map());
 
@@ -369,6 +372,7 @@ export function usePhotoSwipe({ photos, initialIndex = 0, onClose, onPhotoRotate
                     pswp.refreshSlideContent(pswp.currSlide.index);
                   }
                   if (onPhotoRotated) onPhotoRotated(updatedPhoto);
+                  invalidatePhotoQueries(queryClient);
                 } catch (error) {
                   console.error('Failed to rotate photo:', error);
                   toast.error('Failed to rotate photo. Please try again.');
@@ -423,6 +427,7 @@ export function usePhotoSwipe({ photos, initialIndex = 0, onClose, onPhotoRotate
                     pswp.refreshSlideContent(pswp.currSlide.index);
                   }
                   if (onPhotoRotated) onPhotoRotated(updatedPhoto);
+                  invalidatePhotoQueries(queryClient);
                 } catch (error) {
                   console.error('Failed to rotate photo:', error);
                   toast.error('Failed to rotate photo. Please try again.');
@@ -483,7 +488,7 @@ export function usePhotoSwipe({ photos, initialIndex = 0, onClose, onPhotoRotate
         pswpRef.current = null;
       }
     };
-  }, [photos, initialIndex, onClose, getAccessTokenSilently, isAuthenticated, onPhotoRotated]);
+  }, [photos, initialIndex, onClose, getAccessTokenSilently, isAuthenticated, onPhotoRotated, queryClient]);
 
   return pswpRef;
 }

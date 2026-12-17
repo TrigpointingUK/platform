@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { invalidateLogQueries } from "../lib/queryInvalidation";
 import { useAuth0 } from "@auth0/auth0-react";
 import { authenticatedPatch, AuthenticationError, LogUpdateInput, Log } from "../lib/api";
 
@@ -16,12 +17,8 @@ export function useUpdateLog(logId: number) {
         getAccessTokenSilently
       );
     },
-    onSuccess: (updatedLog) => {
-      // Invalidate and update relevant queries
-      queryClient.invalidateQueries({ queryKey: ["log", logId] });
-      queryClient.invalidateQueries({ queryKey: ["logs", { trigId: updatedLog.trig_id }] });
-      queryClient.invalidateQueries({ queryKey: ["trig", updatedLog.trig_id] });
-      queryClient.invalidateQueries({ queryKey: ["user", "logged-trigs"] });
+    onSuccess: () => {
+      invalidateLogQueries(queryClient);
     },
     onError: (error) => {
       // Handle authentication errors by redirecting to login

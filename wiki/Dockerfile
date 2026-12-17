@@ -34,7 +34,9 @@ RUN rm -rf /var/www/html/mw-config
 RUN a2enmod rewrite
 COPY apache-shorturl-root.conf /etc/apache2/conf-available/shorturl-root.conf
 RUN a2enconf shorturl-root
- 
+COPY apache-performance.conf /etc/apache2/conf-available/performance.conf
+RUN a2enconf performance
+
 
 # Bake parameterised LocalSettings.php into image
 COPY LocalSettings.php /var/www/html/LocalSettings.php

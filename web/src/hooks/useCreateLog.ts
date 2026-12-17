@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { invalidateLogQueries } from "../lib/queryInvalidation";
 import { useAuth0 } from "@auth0/auth0-react";
 import { authenticatedPost, AuthenticationError, LogCreateInput, Log } from "../lib/api";
 
@@ -17,10 +18,7 @@ export function useCreateLog(trigId: number) {
       );
     },
     onSuccess: () => {
-      // Invalidate logs query to refresh the list
-      queryClient.invalidateQueries({ queryKey: ["logs", { trigId }] });
-      queryClient.invalidateQueries({ queryKey: ["trig", trigId] });
-      queryClient.invalidateQueries({ queryKey: ["user", "logged-trigs"] });
+      invalidateLogQueries(queryClient);
     },
     onError: (error) => {
       // Handle authentication errors by redirecting to login

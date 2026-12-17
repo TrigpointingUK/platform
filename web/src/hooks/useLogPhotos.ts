@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { invalidatePhotoQueries } from "../lib/queryInvalidation";
 import { useAuth0 } from "@auth0/auth0-react";
 import { 
   getLogPhotos, 
@@ -76,10 +77,7 @@ export function useUploadPhoto(logId: number) {
       return response.json() as Promise<Photo>;
     },
     onSuccess: () => {
-      // Invalidate and refetch log photos
-      queryClient.invalidateQueries({ queryKey: ["logPhotos", logId] });
-      // Also invalidate the log detail to update photo count
-      queryClient.invalidateQueries({ queryKey: ["log", logId] });
+      invalidatePhotoQueries(queryClient);
     },
     onError: (error) => {
       // Handle authentication errors by redirecting to login
@@ -118,10 +116,8 @@ export function useUpdatePhoto() {
         getAccessTokenSilently
       );
     },
-    onSuccess: (_, { photoId }) => {
-      // Invalidate photo queries
-      queryClient.invalidateQueries({ queryKey: ["photo", photoId] });
-      queryClient.invalidateQueries({ queryKey: ["logPhotos"] });
+    onSuccess: () => {
+      invalidatePhotoQueries(queryClient);
     },
     onError: (error) => {
       // Handle authentication errors by redirecting to login
@@ -149,9 +145,7 @@ export function useDeletePhoto() {
       );
     },
     onSuccess: () => {
-      // Invalidate all photo queries
-      queryClient.invalidateQueries({ queryKey: ["logPhotos"] });
-      queryClient.invalidateQueries({ queryKey: ["photo"] });
+      invalidatePhotoQueries(queryClient);
     },
     onError: (error) => {
       // Handle authentication errors by redirecting to login
@@ -204,9 +198,7 @@ export function useRotatePhoto() {
       return response.json() as Promise<Photo>;
     },
     onSuccess: () => {
-      // Invalidate photo queries
-      queryClient.invalidateQueries({ queryKey: ["logPhotos"] });
-      queryClient.invalidateQueries({ queryKey: ["photo"] });
+      invalidatePhotoQueries(queryClient);
     },
     onError: (error) => {
       // Handle authentication errors by redirecting to login

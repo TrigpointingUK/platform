@@ -131,8 +131,8 @@ export default function TrigDetail() {
 
   // Draft log mutations
   const createDraftMutation = useCreateDraftLog(trigIdNum!);
-  const publishMutation = usePublishLog(draftLog?.id ?? 0, trigIdNum!);
-  const cancelDraftMutation = useCancelDraftLog(draftLog?.id, trigIdNum!);
+  const publishMutation = usePublishLog(draftLog?.id ?? 0);
+  const cancelDraftMutation = useCancelDraftLog(draftLog?.id);
 
   // Intersection observer for infinite scroll
   const { ref: loadMoreRef, inView } = useInView({

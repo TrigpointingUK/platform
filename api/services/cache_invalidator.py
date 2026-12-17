@@ -121,6 +121,7 @@ def invalidate_photo_caches(
         f"user:{user_id}:*",  # All user-related caches (includes badge, photos)
         f"log:{log_id}:*",  # Specific log caches
         "photos:list:*",  # All photo list queries
+        "logs:list:*",  # Log lists embed photos with include=photos
     ]
 
     if photo_id is not None:

@@ -114,6 +114,10 @@ resource "aws_ecs_task_definition" "app" {
         {
           name  = "PHOTOS_CLOUDFLARE_ZONE_ID"
           value = var.photos_cloudflare_zone_id
+        },
+        {
+          name  = "PHOTO_HARD_DELETE_DRY_RUN"
+          value = tostring(var.photo_hard_delete_dry_run)
         }
         ],
         # Optional base environment variables

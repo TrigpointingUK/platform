@@ -169,3 +169,37 @@ def test_cloudflare_skipped_without_token(db: Session, cdn, monkeypatch):
 
     assert s3.tags["900/P900701.jpg"] == HIDDEN
     assert not cdn["cloudflare_post"].called
+
+
+def _covers(patterns, key: str) -> bool:
+    from fnmatch import fnmatch
+
+    prefix = key.split(":logs:")[0] + ":"
+    return any(fnmatch(key, prefix + p) for p in patterns)
+
+
+def test_photo_changes_clear_cached_log_lists(db: Session, cdn, monkeypatch):
+    """/v1/logs?include=photos embeds photos, so its cache must go too."""
+    from unittest.mock import MagicMock
+
+    from api.services import cache_invalidator
+    from api.services.cache_service import generate_cache_key
+
+    key = generate_cache_key(
+        "logs",
+        subresource="list",
+        params={"trig_id": 10077, "user_id": 1, "include": "photos"},
+    )
+
+    photo = _photo(db, 900111)
+    PhotoStorage(
+        s3_client=FakeS3(["900/P900111.jpg"]), cloudfront_client=cdn["cloudfront"]
+    ).hide_photos(db, [photo], reason="photo_deleted")
+    assert _covers(cdn["patterns"].call_args.args[0], key)
+
+    invalidate = MagicMock()
+    monkeypatch.setattr(cache_invalidator, "invalidate_patterns", invalidate)
+    cache_invalidator.invalidate_photo_caches(
+        trig_id=10077, user_id=1, log_id=150638, photo_id=143487
+    )
+    assert _covers(invalidate.call_args.args[0], key)

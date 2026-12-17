@@ -42,6 +42,11 @@ class FakeS3:
             raise ClientError({"Error": {"Code": "AccessDenied"}}, "PutObjectTagging")
         self.tags[Key] = {t["Key"]: t["Value"] for t in Tagging["TagSet"]}
 
+    def get_object_tagging(self, Bucket, Key):
+        if Key not in self.tags:
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObjectTagging")
+        return {"TagSet": [{"Key": k, "Value": v} for k, v in self.tags[Key].items()]}
+
     def delete_object_tagging(self, Bucket, Key):
         self.tags[Key] = {}
 
