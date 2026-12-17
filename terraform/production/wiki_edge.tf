@@ -12,7 +12,7 @@
 # - Logged-out requests carrying any other parameter get a Managed Challenge
 #   (http_request_firewall_custom). Most people pass it without noticing;
 #   crawlers don't. Feeds are never challenged, since feed readers can't solve
-#   one.
+#   one, and neither are the RecentChanges filter UI's background fetches.
 #
 # Logged-in members (a mediawiki_session cookie) bypass both. MediaWiki also
 # sets that cookie when someone opens the login page.
@@ -46,6 +46,14 @@ locals {
   # (action=feedrecentchanges).
   wiki_feed = "(any(http.request.uri.args.names[*] eq \"feed\") or lower(http.request.uri.query) contains \"action=feed\")"
 
+  # The RecentChanges filter UI fetches results in the background
+  # (resources/src/mediawiki.rcfilters/Controller.js _queryChangesList): always
+  # with action=render, via jQuery, which adds X-Requested-With. A background
+  # fetch can't show or pass a challenge, so challenging it just blanks the
+  # results. MediaWiki never links action=render URLs, so a crawler would have
+  # to forge both on purpose to get through.
+  wiki_filter_ui_fetch = "(lower(http.request.uri.query) contains \"action=render\" and any(http.request.headers[\"x-requested-with\"][*] eq \"XMLHttpRequest\"))"
+
   wiki_cache_expression     = "(${local.wiki_logged_out}) and ((${local.wiki_history_page} and ${local.wiki_plain_query}) or ${local.wiki_feed})"
-  wiki_challenge_expression = "(${local.wiki_logged_out}) and ${local.wiki_history_page} and not ${local.wiki_plain_query} and not ${local.wiki_feed}"
+  wiki_challenge_expression = "(${local.wiki_logged_out}) and ${local.wiki_history_page} and not ${local.wiki_plain_query} and not ${local.wiki_feed} and not ${local.wiki_filter_ui_fetch}"
 }
