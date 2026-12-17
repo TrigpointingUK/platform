@@ -97,6 +97,33 @@ resource "cloudflare_ruleset" "cache_rules" {
           disable_stale_while_updating = false
         }
       }
+    },
+
+    # Rule 5: Wiki history-style pages and feeds, logged-out visitors only.
+    # Expression and rationale in wiki_edge.tf. MediaWiki marks these responses
+    # private, so the edge TTL overrides the origin; browsers still follow the
+    # origin header and don't cache them. MediaWiki serves the mobile skin at
+    # the same URLs, so phones and desktops are cached separately. Like rule 4,
+    # this only matches its own host, so its position doesn't matter.
+    {
+      action      = "set_cache_settings"
+      expression  = local.wiki_cache_expression
+      description = "Cache wiki RecentChanges/history/diff pages and feeds for logged-out visitors"
+      enabled     = true
+
+      action_parameters = {
+        cache = true
+        edge_ttl = {
+          mode    = "override_origin"
+          default = 900 # 15 minutes: logged-out views of these pages may lag edits by this much
+        }
+        browser_ttl = {
+          mode = "respect_origin"
+        }
+        cache_key = {
+          cache_by_device_type = true
+        }
+      }
     }
   ]
 }

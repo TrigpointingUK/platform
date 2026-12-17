@@ -147,7 +147,13 @@ $redirectURI   = getenv('OIDC_REDIRECT_URI') ?: ($wgServer . '/wiki/Special:Plug
 //   'end_session_endpoint' => 'https://auth.trigpointing.uk/v2/logout?client_id=' . $clientID . '&returnTo=https://wiki.trigpointing.uk/TrigpointingUK',
 // ];
 
-$wgOpenIDConnect_ForceReauth                  = true;   // Reauthenticate users with auth0 every time
+// Reuse the member's Auth0 session, so someone already signed in to the main
+// site or forum gets onto the wiki without typing their password again (the
+// forum works the same way). Groupsync still runs on every login, so rights
+// stay current. The cost: with SingleLogout off, logging out of the wiki leaves
+// the Auth0 session alive, so "Log in" on the same browser signs the same
+// person straight back in until that session ends.
+$wgOpenIDConnect_ForceReauth                  = false;
 $wgOpenIDConnect_SingleLogout                 = false;  // Log out of all Auth0 applications
 // Link a first Auth0 login to an existing local wiki account only by an email
 // Auth0 has verified. The nickname is member-chosen, so never migrate by name.
@@ -176,8 +182,9 @@ $wgPluggableAuth_ButtonLabelLogout            = 'Log out';
 $wgRememberMe         = 'never';
 $wgEnableBotPasswords = false;
 # Session lifetime in Valkey, renewed by activity: a session ends after 12-24
-# hours without a request, or when the browser is closed. ForceReauth means
-# every wiki login asks for the Auth0 password, so keep this generous.
+# hours without a request, or when the browser is closed. Signing back in
+# reuses the Auth0 session if it's still alive (no ForceReauth), otherwise it
+# asks for the Auth0 password, so keep this generous.
 $wgObjectCacheSessionExpiry = 86400;
 
 $wgPluggableAuth_Config = [[

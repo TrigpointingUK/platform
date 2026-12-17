@@ -214,3 +214,15 @@ variable "opengraph_s3_bucket" {
   type        = string
   default     = "trigpointinguk-opengraph"
 }
+
+# Kept out of the public repo: set in waf.auto.tfvars (git-ignored); see
+# waf.example.tfvars.
+variable "waf_skip_ips" {
+  description = "Client IPs that skip rate limiting and the WAF (the 'Whitelist internal TrigpointingUK addresses' rule)"
+  type        = list(string)
+
+  validation {
+    condition     = length(var.waf_skip_ips) > 0
+    error_message = "Set waf_skip_ips in terraform/production/waf.auto.tfvars (an empty list makes an invalid Cloudflare expression)."
+  }
+}
