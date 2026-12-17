@@ -110,6 +110,10 @@ resource "aws_lb_target_group" "mediawiki" {
   vpc_id      = aws_vpc.main.id
   target_type = "ip"
 
+  # Boots MediaWiki, so a broken image never takes traffic. Lenient, because
+  # under a crawler burst requests queue for a few seconds: a busy task should
+  # stay in service, since its replacement starts with cold caches and copes
+  # worse. A task now needs to fail for 2.5 minutes before it's replaced.
   health_check {
     enabled             = true
     healthy_threshold   = 2
@@ -118,8 +122,8 @@ resource "aws_lb_target_group" "mediawiki" {
     path                = "/api.php?action=query&meta=siteinfo&format=json"
     port                = "traffic-port"
     protocol            = "HTTP"
-    timeout             = 5
-    unhealthy_threshold = 3
+    timeout             = 10
+    unhealthy_threshold = 5
   }
 
   tags = {
@@ -156,8 +160,8 @@ module "mediawiki" {
   project_name                 = var.project_name
   environment                  = "common"
   aws_region                   = var.aws_region
-  cpu                          = 256
-  memory                       = 512
+  cpu                          = 512 # Apache's worker pool is sized to match: wiki/apache-performance.conf
+  memory                       = 1024
   desired_count                = 1
   min_capacity                 = 1
   max_capacity                 = 3

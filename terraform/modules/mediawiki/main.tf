@@ -140,8 +140,11 @@ resource "aws_ecs_task_definition" "mediawiki" {
           awslogs-stream-prefix = "ecs"
         }
       }
+      # Apache liveness only. The ALB target group checks that MediaWiki
+      # itself works; rendering the main page here as well gave a second,
+      # stricter way to kill a task that was only busy.
       healthCheck = {
-        command     = ["CMD-SHELL", "curl -f http://localhost/ || exit 1"]
+        command     = ["CMD-SHELL", "curl -fsS -o /dev/null http://localhost/robots.txt || exit 1"]
         interval    = 30
         timeout     = 10
         retries     = 3
@@ -164,6 +167,10 @@ resource "aws_ecs_service" "mediawiki" {
   desired_count          = var.desired_count
   launch_type            = "FARGATE"
   enable_execute_command = true
+
+  # A new task builds its localisation cache and warms opcache on its first
+  # requests, so don't let ALB health checks condemn it while it's starting.
+  health_check_grace_period_seconds = 180
 
 
   network_configuration {
