@@ -26,7 +26,7 @@ boto3==1.45.0
 types-requests==2.33.0.20261030
 
 # Redis/ElastiCache for token caching
-redis==8.2.0
+redis==8.2.1
 
 # Image processing
 Pillow==13.0.0
