@@ -149,6 +149,18 @@ class TLog(Base):
     )  # Nullable for PostgreSQL compatibility
 
 
+# Draft logs (and the photos on them) are private to their owner until they
+# are published. Public queries filter with TLOG_NOT_DRAFT rather than
+# ``TLog.status == "P"``: the two match the same rows, but with nearly every
+# row published Postgres can choose ix_tlog_status for ``= 'P'`` (badly so
+# when tlog.status has no statistics, as found on RDS in Dec 2026) and walk
+# the whole table, where ``<> 'D'`` keeps the plan it would use without the
+# filter. Where tlog isn't otherwise joined, NOT EXISTS on status = 'D'
+# (drafts are few, and ix_tlog_status finds them) is cheaper than a join.
+TLOG_DRAFT_STATUS = "D"
+TLOG_NOT_DRAFT = TLog.status != TLOG_DRAFT_STATUS
+
+
 class TPhotoVote(Base):
     """TPhotoVote model for the tphotovote table."""
 

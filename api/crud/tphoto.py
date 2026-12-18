@@ -5,12 +5,12 @@ CRUD operations for tphoto table.
 from datetime import UTC, datetime
 from typing import Dict, List, Optional
 
-from sqlalchemy import func
+from sqlalchemy import exists, func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from api.models.tphoto import TPhoto
-from api.models.user import TLog, TPhotoVote
+from api.models.user import TLOG_DRAFT_STATUS, TLOG_NOT_DRAFT, TLog, TPhotoVote
 from api.services.cache_invalidator import invalidate_photo_caches
 
 # Import update_trigstats lazily to avoid circular imports
@@ -112,6 +112,44 @@ def delete_photo(db: Session, photo_id: int, soft: bool = True) -> bool:
     return True
 
 
+def _filtered_photos_query(
+    db: Session,
+    *,
+    trig_id: Optional[int] = None,
+    log_id: Optional[int] = None,
+    user_id: Optional[int] = None,
+    include_drafts: bool = False,
+):
+    """Base query for photo listings.
+
+    Photos on draft logs (``tlog.status = 'D'``) are left out unless
+    ``include_drafts`` is set. Only pass that when the caller has already
+    checked that the viewer owns the log.
+
+    See TLOG_NOT_DRAFT for why drafts are excluded in two different ways.
+    """
+    q = db.query(TPhoto).filter(TPhoto.deleted_ind == "N", TPhoto.tlog_id.isnot(None))
+    if log_id is not None:
+        q = q.filter(TPhoto.tlog_id == log_id)
+
+    if user_id is not None or trig_id is not None:
+        q = q.join(TLog, TLog.id == TPhoto.tlog_id)
+        if user_id is not None:
+            q = q.filter(TLog.user_id == user_id)
+        if trig_id is not None:
+            q = q.filter(TLog.trig_id == trig_id)
+        if not include_drafts:
+            q = q.filter(TLOG_NOT_DRAFT)
+    elif not include_drafts:
+        on_draft = (
+            exists()
+            .where(TLog.id == TPhoto.tlog_id)
+            .where(TLog.status == TLOG_DRAFT_STATUS)
+        )
+        q = q.filter(~on_draft)
+    return q
+
+
 def list_photos_filtered(
     db: Session,
     *,
@@ -120,18 +158,36 @@ def list_photos_filtered(
     user_id: Optional[int] = None,
     skip: int = 0,
     limit: int = 10,
+    include_drafts: bool = False,
 ) -> List[TPhoto]:
-    q = db.query(TPhoto).filter(TPhoto.deleted_ind == "N", TPhoto.tlog_id.isnot(None))
-    if log_id is not None:
-        q = q.filter(TPhoto.tlog_id == log_id)
-    if user_id is not None:
-        q = q.join(TLog, TLog.id == TPhoto.tlog_id).filter(TLog.user_id == user_id)
-    if trig_id is not None:
-        q = q.join(TLog, TLog.id == TPhoto.tlog_id).filter(TLog.trig_id == trig_id)
-
+    q = _filtered_photos_query(
+        db,
+        trig_id=trig_id,
+        log_id=log_id,
+        user_id=user_id,
+        include_drafts=include_drafts,
+    )
     # Default newest first by id
     q = q.order_by(TPhoto.id.desc())
     return q.offset(skip).limit(limit).all()
+
+
+def count_photos_filtered(
+    db: Session,
+    *,
+    trig_id: Optional[int] = None,
+    log_id: Optional[int] = None,
+    user_id: Optional[int] = None,
+    include_drafts: bool = False,
+) -> int:
+    """Count the photos ``list_photos_filtered`` would return without paging."""
+    return _filtered_photos_query(
+        db,
+        trig_id=trig_id,
+        log_id=log_id,
+        user_id=user_id,
+        include_drafts=include_drafts,
+    ).count()
 
 
 def list_all_photos_for_log(db: Session, *, log_id: int) -> List[TPhoto]:

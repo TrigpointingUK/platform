@@ -1363,14 +1363,7 @@ def list_photos_for_trig(
     items = tphoto_crud.list_photos_filtered(
         db, trig_id=trig_id, skip=skip, limit=limit
     )
-    total = (
-        db.query(tphoto_crud.TPhoto)
-        .join(tlog_crud.TLog, tlog_crud.TLog.id == tphoto_crud.TPhoto.tlog_id)
-        .filter(
-            tlog_crud.TLog.trig_id == trig_id, tphoto_crud.TPhoto.deleted_ind == "N"
-        )
-        .count()
-    )
+    total = tphoto_crud.count_photos_filtered(db, trig_id=trig_id)
     result_items = []
     # Get trig info once (for all photos)
     trig = db.query(Trig).filter(Trig.id == trig_id).first()

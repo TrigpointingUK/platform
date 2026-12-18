@@ -36,7 +36,7 @@ from api.models.server import Server
 from api.models.tphoto import TPhoto
 from api.models.trig import Trig
 from api.models.trig_type import TrigCategory, TrigType
-from api.models.user import TLog, User
+from api.models.user import TLOG_NOT_DRAFT, TLog, User
 from api.schemas.account_deletion import (
     AccountDeletionEmailBackupResponse,
     AccountDeletionExecuteRequest,
@@ -1593,21 +1593,19 @@ def get_user(
 
     if "stats" in tokens:
         # Calculate basic stats
+        # Published logs only: drafts are not public
         total_logs = (
-            db.query(user_crud.TLog).filter(user_crud.TLog.user_id == user_id).count()
+            db.query(user_crud.TLog)
+            .filter(user_crud.TLog.user_id == user_id, TLOG_NOT_DRAFT)
+            .count()
         )
         total_trigs = (
             db.query(user_crud.TLog.trig_id)
-            .filter(user_crud.TLog.user_id == user_id)
+            .filter(user_crud.TLog.user_id == user_id, TLOG_NOT_DRAFT)
             .distinct()
             .count()
         )
-        total_photos = (
-            db.query(TPhoto)
-            .join(user_crud.TLog, TPhoto.tlog_id == user_crud.TLog.id)
-            .filter(user_crud.TLog.user_id == user_id, TPhoto.deleted_ind == "N")
-            .count()
-        )
+        total_photos = tphoto_crud.count_photos_filtered(db, user_id=user_id)
 
         result.stats = UserStats(
             total_logs=int(total_logs),
@@ -1622,7 +1620,7 @@ def get_user(
                 Trig.current_use, func.count(func.distinct(user_crud.TLog.trig_id))
             )
             .join(user_crud.TLog, user_crud.TLog.trig_id == Trig.id)
-            .filter(user_crud.TLog.user_id == user_id)
+            .filter(user_crud.TLog.user_id == user_id, TLOG_NOT_DRAFT)
             .group_by(Trig.current_use)
             .all()
         )
@@ -1635,7 +1633,7 @@ def get_user(
                 Trig.historic_use, func.count(func.distinct(user_crud.TLog.trig_id))
             )
             .join(user_crud.TLog, user_crud.TLog.trig_id == Trig.id)
-            .filter(user_crud.TLog.user_id == user_id)
+            .filter(user_crud.TLog.user_id == user_id, TLOG_NOT_DRAFT)
             .group_by(Trig.historic_use)
             .all()
         )
@@ -1657,7 +1655,7 @@ def get_user(
             .join(user_crud.TLog, user_crud.TLog.trig_id == Trig.id)
             .join(TrigType, Trig.type_id == TrigType.id)
             .join(TrigCategory, TrigType.category_id == TrigCategory.id)
-            .filter(user_crud.TLog.user_id == user_id)
+            .filter(user_crud.TLog.user_id == user_id, TLOG_NOT_DRAFT)
             .group_by(
                 TrigCategory.code,
                 TrigCategory.name,
@@ -1697,7 +1695,7 @@ def get_user(
         # Calculate breakdown by log condition (all logs counted)
         condition_counts_raw = (
             db.query(user_crud.TLog.condition, func.count(user_crud.TLog.id))
-            .filter(user_crud.TLog.user_id == user_id)
+            .filter(user_crud.TLog.user_id == user_id, TLOG_NOT_DRAFT)
             .group_by(user_crud.TLog.condition)
             .all()
         )
@@ -1792,7 +1790,10 @@ def list_users(
             # Calculate basic stats for all users at once
             total_logs_query = (
                 db.query(user_crud.TLog.user_id, func.count(user_crud.TLog.id))
-                .filter(user_crud.TLog.user_id.in_(user_ids))
+                .filter(
+                    user_crud.TLog.user_id.in_(user_ids),
+                    TLOG_NOT_DRAFT,
+                )
                 .group_by(user_crud.TLog.user_id)
                 .all()
             )
@@ -1802,7 +1803,10 @@ def list_users(
                     user_crud.TLog.user_id,
                     func.count(func.distinct(user_crud.TLog.trig_id)),
                 )
-                .filter(user_crud.TLog.user_id.in_(user_ids))
+                .filter(
+                    user_crud.TLog.user_id.in_(user_ids),
+                    TLOG_NOT_DRAFT,
+                )
                 .group_by(user_crud.TLog.user_id)
                 .all()
             )
@@ -1810,7 +1814,11 @@ def list_users(
             total_photos_query = (
                 db.query(user_crud.TLog.user_id, func.count(TPhoto.id))
                 .join(TPhoto, TPhoto.tlog_id == user_crud.TLog.id)
-                .filter(user_crud.TLog.user_id.in_(user_ids), TPhoto.deleted_ind == "N")
+                .filter(
+                    user_crud.TLog.user_id.in_(user_ids),
+                    TLOG_NOT_DRAFT,
+                    TPhoto.deleted_ind == "N",
+                )
                 .group_by(user_crud.TLog.user_id)
                 .all()
             )
@@ -2023,14 +2031,7 @@ def list_photos_for_user(
     items = tphoto_crud.list_photos_filtered(
         db, user_id=user_id, skip=skip, limit=limit
     )
-    total = (
-        db.query(tphoto_crud.TPhoto)
-        .join(user_crud.TLog, user_crud.TLog.id == tphoto_crud.TPhoto.tlog_id)
-        .filter(
-            user_crud.TLog.user_id == user_id, tphoto_crud.TPhoto.deleted_ind == "N"
-        )
-        .count()
-    )
+    total = tphoto_crud.count_photos_filtered(db, user_id=user_id)
     result_items = []
     for p in items:
         # Get log and trig info for this photo
@@ -2332,7 +2333,7 @@ def get_user_map(
                 Trig.wgs_long,
             )
             .join(Trig, Trig.id == user_crud.TLog.trig_id)
-            .filter(user_crud.TLog.user_id == user_id)
+            .filter(user_crud.TLog.user_id == user_id, TLOG_NOT_DRAFT)
             .all()
         )
 
@@ -2437,7 +2438,7 @@ def get_user_log_timeline(
         .select_from(TLog)
         .join(Trig, TLog.trig_id == Trig.id)
         .outerjoin(Condition, TLog.condition == Condition.code)
-        .filter(TLog.user_id == user_id)
+        .filter(TLog.user_id == user_id, TLOG_NOT_DRAFT)
         .filter(Trig.wgs_lat.isnot(None))
         .filter(Trig.wgs_long.isnot(None))
         .order_by(TLog.date.asc(), TLog.id.asc())

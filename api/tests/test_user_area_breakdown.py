@@ -465,6 +465,22 @@ class TestUserAreaBreakdownCRUD:
             db.delete(no_logs_user)
             db.commit()
 
+    def test_get_user_log_counts_by_area_excludes_drafts(
+        self, db: Session, area_breakdown_test_data
+    ):
+        """A trig the member has only a draft log for is not counted."""
+        data = area_breakdown_test_data
+        manchester_log = data["logs"][-1]
+        manchester_log.status = "D"
+        db.commit()
+
+        result = area_crud.get_user_log_counts_by_area(
+            db, int(data["user"].id), str(data["county_type"].code)
+        )
+
+        area_names = [r["area_name"] for r in result]
+        assert area_names == [str(data["london_area"].name)]
+
 
 class TestUserAreaBreakdownEndpoint:
     """Tests for GET /v1/users/{user_id}/area-breakdown endpoint."""

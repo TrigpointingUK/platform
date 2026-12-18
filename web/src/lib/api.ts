@@ -18,6 +18,8 @@
  * The new approach handles 401 errors by automatically refreshing the token and retrying.
  */
 
+import { authenticatedGet, type GetAccessTokenSilently } from './authenticatedFetch';
+
 // Re-export authenticated fetch utilities for convenience
 export {
   authenticatedFetch,
@@ -281,16 +283,22 @@ export async function deletePhoto(
 /**
  * Get photos for a log
  */
-export async function getLogPhotos(logId: number): Promise<Photo[]> {
+/**
+ * Fetch the photos on one of the signed-in member's logs, for the log form.
+ *
+ * Sends the member's token because the log may still be a draft: the API
+ * shows a draft's photos only to its owner, and only on this uncached route
+ * (the public /v1/photos listing leaves draft photos out).
+ */
+export async function getLogPhotos(
+  logId: number,
+  getAccessTokenSilently: GetAccessTokenSilently
+): Promise<Photo[]> {
   const apiBase = import.meta.env.VITE_API_BASE as string;
-  const response = await fetch(`${apiBase}/v1/photos?log_id=${logId}`);
-  
-  if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    throw new Error(`HTTP ${response.status}: ${text || response.statusText}`);
-  }
-  
-  const data = await response.json();
+  const data = await authenticatedGet<{ items?: Photo[] }>(
+    `${apiBase}/v1/logs/${logId}/photos?limit=100`,
+    getAccessTokenSilently
+  );
   return data.items || [];
 }
 

@@ -96,26 +96,14 @@ def list_photos(
     items = tphoto_crud.list_photos_filtered(
         db, trig_id=trig_id, log_id=log_id, user_id=user_id, skip=skip, limit=limit
     )
-    # total estimate with same filters - properly exclude deleted photos
-    if len(items) < limit:
-        total = len(items)
+    # Photos on draft logs are left out of both the page and the total
+    if len(items) < limit and (items or skip == 0):
+        # A short, non-empty page is the last one, so the total is exact
+        total = skip + len(items)
     else:
-        # Need to count with same filters as list_photos_filtered
-        total_query = db.query(tphoto_crud.TPhoto).filter(
-            tphoto_crud.TPhoto.deleted_ind == "N",
-            tphoto_crud.TPhoto.tlog_id.isnot(None),
+        total = tphoto_crud.count_photos_filtered(
+            db, trig_id=trig_id, log_id=log_id, user_id=user_id
         )
-        if log_id is not None:
-            total_query = total_query.filter(tphoto_crud.TPhoto.tlog_id == log_id)
-        if user_id is not None:
-            total_query = total_query.join(
-                TLog, TLog.id == tphoto_crud.TPhoto.tlog_id
-            ).filter(TLog.user_id == user_id)
-        if trig_id is not None:
-            total_query = total_query.join(
-                TLog, TLog.id == tphoto_crud.TPhoto.tlog_id
-            ).filter(TLog.trig_id == trig_id)
-        total = total_query.count()
 
     # Serialise with URLs populated
     result_items = []
@@ -497,6 +485,11 @@ def get_photo(photo_id: int, db: Session = Depends(get_db)):
 
     # Lookup user_id from tlog
     tlog: TLog | None = db.query(TLog).filter(TLog.id == photo.tlog_id).first()
+    # Photos on an unpublished draft log are not public yet. The response is
+    # cached per photo id for every caller, so this cannot make an exception
+    # for the owner.
+    if tlog is not None and tlog.status != "P":
+        raise HTTPException(status_code=404, detail="Photo not found")
     user = (
         db.query(User).filter(User.id == tlog.user_id).first()
         if tlog and tlog.user_id is not None

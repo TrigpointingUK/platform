@@ -12,7 +12,7 @@ from sqlalchemy import cast, func
 from sqlalchemy.orm import Session
 
 from api.models.area import Area, AreaType
-from api.models.user import TLog
+from api.models.user import TLOG_NOT_DRAFT, TLog
 
 # Reference to the trig_area table for efficient trig-to-area lookups
 # (Previously a materialized view, now a table with triggers for incremental updates)
@@ -278,6 +278,7 @@ def get_user_log_counts_by_area(
         .join(Area, Area.id == TRIG_AREA.c.area_id)
         .filter(
             TLog.user_id == user_id,
+            TLOG_NOT_DRAFT,  # drafts are not public
             TRIG_AREA.c.area_type_code == area_type_code,
         )
         .group_by(Area.name)
