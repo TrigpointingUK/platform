@@ -1,63 +1,36 @@
 # MediaWiki Docker Image
 
-This directory contains the Dockerfile and configuration for building a custom MediaWiki image with OpenID Connect authentication and AWS S3 storage support.
+[wiki/](../../wiki/) builds the custom MediaWiki image that runs `wiki.trigpointing.uk` (production only). For infrastructure, secrets, deployment and maintenance, see [docs/mediawiki-deployment.md](../mediawiki-deployment.md).
 
-## Extensions Included
+## What's in the image
 
-- **PluggableAuth** (REL1_43) - Pluggable authentication framework
-- **OpenIDConnect** (REL1_43) - OpenID Connect authentication
-- **AWS** - AWS S3 storage backend for file uploads
+- A pinned `mediawiki:<version>` base image (Apache + mod_php)
+- Extensions cloned from Wikimedia Gerrit on the `REL1_xx` branch that matches the base image: **PluggableAuth**, **OpenIDConnect**, **ChangeAuthor** and **MobileFrontend**. Cite, SyntaxHighlight_GeSHi, VisualEditor, WikiEditor and the skins come bundled with MediaWiki.
+- `jumbojett/openid-connect-php`, installed through [composer.local.json](../../wiki/composer.local.json)
+- The `redis` PHP extension, for Valkey
+- [LocalSettings.php](../../wiki/LocalSettings.php), built into the image. It holds no secrets and reads everything sensitive from environment variables, which ECS fills from Secrets Manager.
+- The Apache config for root-level short URLs and worker sizing, the homepage video assets (`trig-assets/`), the `deprovisionAuth0User` maintenance script and `robots.txt`
+- No web installer: `mw-config/` is deleted
 
-## Building the Image
+Uploads aren't in the image. They live on EFS, mounted at `/var/www/html/images`.
 
-The image is automatically built by GitHub Actions when changes are pushed to the `develop` or `main` branches:
-- Changes to `develop` branch build a `develop` tagged image
-- Changes to `main` branch build a `main` tagged image and `latest` tag
+## Building
 
-The image is published to: `ghcr.io/ianh/fastapi/mediawiki`
+GitHub Actions ([mediawiki-build.yml](../../.github/workflows/mediawiki-build.yml)) builds on pushes to `develop` or `main` that touch `wiki/**`, and pushes to `ghcr.io/trigpointinguk/platform/wiki`:
 
-## Deployment
+- `develop` → `:develop` (built only, never deployed)
+- `main` → `:main` and `:latest`, then a forced redeployment of the ECS service
 
-The image is deployed to ECS Fargate in the `common` infrastructure. The ECS task:
-- Runs in private subnets with no public IP
-- Connects to the shared RDS MySQL instance (`mediawiki` database)
-- Mounts `LocalSettings.php` from AWS Secrets Manager
-- Is accessible via the ALB at `wiki.trigpointing.uk`
+To check a change locally before pushing:
 
-## LocalSettings.php Configuration
-
-The `LocalSettings.php` file is stored in AWS Secrets Manager and mounted into the container at runtime. To update it:
-
-1. Use AWS Console or CLI to update the secret: `trigpointing-mediawiki-localsettings`
-2. Restart the ECS service to pick up the new configuration
-
-Example AWS CLI command:
 ```bash
-aws secretsmanager update-secret --secret-id trigpointing-mediawiki-localsettings \
-  --secret-string file://LocalSettings.php \
-  --region eu-west-1
+cd wiki && docker build -t tuk-wiki-test .
 ```
 
-## Database Configuration
+The container won't serve pages on its own. `LocalSettings.php` needs a MySQL database and real `MW_SECRET_KEY` / `MW_UPGRADE_KEY` values, and it refuses to start on missing or placeholder keys.
 
-Database credentials are managed in the `terraform/mysql/` directory:
-- Database name: `mediawiki`
-- Database user: `mediawiki_user`
-- Credentials stored in AWS Secrets Manager: `trigpointing-mediawiki-credentials`
+## Security notes
 
-## Manual Testing
-
-To test the image locally:
-```bash
-docker build -t mediawiki-test .
-docker run -p 8080:80 mediawiki-test
-```
-
-Note: You'll need to provide a `LocalSettings.php` file or mount one for the wiki to work properly.
-
-## Security Notes
-
-- Never commit `LocalSettings.php` to the repository
-- Database credentials are automatically generated and stored in AWS Secrets Manager
-- The ECS task runs with minimal IAM permissions
-- All traffic goes through CloudFlare and the ALB with HTTPS
+- Keep secrets out of `LocalSettings.php`. Add new ones to the `trigpointing-mediawiki-app-secrets` secret and the task definition in [terraform/modules/mediawiki/main.tf](../../terraform/modules/mediawiki/main.tf).
+- Pin every cloned extension to a release branch or commit. Never clone a default branch.
+- Auth0 controls rights through groupsync at sign-in. See [docs/runbooks/wiki-deprovision.md](../runbooks/wiki-deprovision.md) for how to remove someone's access.
