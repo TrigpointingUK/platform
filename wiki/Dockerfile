@@ -18,10 +18,9 @@ RUN set -eux; \
   git clone -b REL1_45 https://gerrit.wikimedia.org/r/mediawiki/extensions/PluggableAuth; \
   git clone -b REL1_45 https://gerrit.wikimedia.org/r/mediawiki/extensions/OpenIDConnect; \
   git clone -b REL1_45 https://gerrit.wikimedia.org/r/mediawiki/extensions/ChangeAuthor; \
-  git clone -b REL1_45 https://gerrit.wikimedia.org/r/mediawiki/extensions/MobileFrontend; \
-  git clone https://github.com/edwardspec/mediawiki-aws-s3 AWS
+  git clone -b REL1_45 https://gerrit.wikimedia.org/r/mediawiki/extensions/MobileFrontend
 
-# Install composer and update dependencies for OIDC/AWS extensions
+# Install composer and update dependencies for the OIDC extension
 COPY composer.local.json /var/www/html/
 RUN php -r "copy('https://getcomposer.org/installer','composer-setup.php');" \
  && php composer-setup.php --install-dir=/usr/local/bin --filename=composer \

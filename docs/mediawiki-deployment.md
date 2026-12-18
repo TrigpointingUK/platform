@@ -5,7 +5,8 @@ This document outlines the MediaWiki deployment on AWS ECS for TrigpointingUK.
 ## Overview
 
 MediaWiki runs as an ECS Fargate service in the `common` infrastructure, accessible at `wiki.trigpointing.uk`. It uses:
-- Custom Docker image with OpenID Connect and AWS S3 extensions
+- Custom Docker image with the PluggableAuth and OpenID Connect extensions
+- EFS for file uploads, mounted at `/var/www/html/images`
 - Shared RDS MySQL instance (dedicated `mediawiki` database)
 - AWS Secrets Manager for configuration and credentials
 - CloudFlare CDN and AWS ALB for traffic routing
@@ -64,13 +65,15 @@ ECS Fargate Task (common environment)
 - **Type**: CNAME to ALB
 - **Managed by**: CloudFlare (proxied)
 
-### 7. S3 Storage
-- **Bucket**: `trigpointinguk-wiki`
+### 7. Upload Storage (EFS)
+- **File system**: `mediawiki-efs` (dedicated to the wiki, separate from phpBB's)
 - **Purpose**: MediaWiki file uploads and attachments
-- **Features**: Versioning enabled, encrypted at rest (AES256)
-- **Access**: Read/write from MediaWiki ECS task via IAM role
-- **Lifecycle**: Old versions expire after 90 days
-- **CORS**: Configured for `https://wiki.trigpointing.uk`
+- **Mount**: `/var/www/html/images` in the MediaWiki container, through an access point rooted at `/mediawiki` that writes as `www-data` (uid/gid 33)
+- **Features**: Encrypted at rest; files move to Infrequent Access after 30 days
+- **Access**: NFS from MediaWiki ECS tasks and the bastion only (`efs-mediawiki-sg`)
+- **Terraform**: `/terraform/common/efs.tf`
+
+Uploads moved from S3 to EFS in October 2025 (`87da1cea`), and the `mediawiki-aws-s3` extension was removed from the image in December 2026.
 
 ### 8. ElastiCache (Valkey)
 - **Type**: Serverless Valkey 7
@@ -138,12 +141,10 @@ $wgDBname = "mediawiki";
 $wgDBuser = "mediawiki_user";
 $wgDBpassword = "PASSWORD_FROM_SECRETS_MANAGER";
 
-# S3 Configuration (using AWS S3 extension with IAM role)
-wfLoadExtension('AWS');
-# Use IAM role credentials (already configured in ECS task)
-$wgAWSCredentials = false; // Use IAM role
-$wgAWSRegion = getenv('AWS_REGION') ?: 'eu-west-1';
-$wgAWSBucketName = getenv('AWS_S3_BUCKET') ?: 'trigpointinguk-wiki';
+# Uploads on local storage (EFS-backed)
+$wgEnableUploads   = true;
+$wgUploadDirectory = "/var/www/html/images";
+$wgUploadPath      = "/images";
 
 # ElastiCache Valkey Configuration
 $wgMainCacheType = CACHE_REDIS;
@@ -270,14 +271,12 @@ mysql -h <rds-endpoint> -u mediawiki_user -p mediawiki
 
 ### Things You May Have Forgotten
 
-1. **S3 Bucket for Uploads** ✅ CREATED
-   - S3 bucket: `trigpointinguk-wiki`
-   - IAM permissions: Configured for ECS task role (read/write access)
-   - Environment variables: `AWS_S3_BUCKET` and `AWS_REGION` automatically set
-   - Update LocalSettings.php to use the AWS S3 extension with bucket name
+1. **Upload Storage** ✅ CREATED
+   - EFS file system `mediawiki-efs` mounted at `/var/www/html/images`
+   - No IAM permissions or S3 extension needed; LocalSettings.php uses local upload paths
 
 2. **IAM Permissions for ECS Task**
-   - If using S3: Add S3 read/write permissions to ECS task role
+   - Uploads use EFS, so the task role needs no S3 permissions
    - If using SES: Add SES permissions for email notifications
    - Update `terraform/common/ecs.tf` task role policy
 
@@ -287,7 +286,7 @@ mysql -h <rds-endpoint> -u mediawiki_user -p mediawiki
 
 4. **Backup Strategy**
    - Database: RDS automated backups (7-day retention)
-   - Files: S3 versioning if using S3 extension
+   - Files: EFS has no backup policy in Terraform yet; consider enabling AWS Backup for `mediawiki-efs`
    - LocalSettings.php: Versioned in Secrets Manager
    - Consider weekly manual exports
 
@@ -312,7 +311,6 @@ mysql -h <rds-endpoint> -u mediawiki_user -p mediawiki
 
 8. **Extensions Configuration**
    - OpenIDConnect: Requires Auth0 or other OIDC provider setup
-   - AWS S3: Requires bucket and IAM configuration
    - Test all extensions after deployment
 
 9. **MediaWiki Maintenance Tasks**
@@ -337,7 +335,7 @@ mysql -h <rds-endpoint> -u mediawiki_user -p mediawiki
     - Current config: 1 task always running (~$15-20/month)
     - Consider scale-to-zero if low traffic (min_capacity = 0)
     - Monitor RDS costs - may need right-sizing
-    - S3 costs if using upload storage
+    - EFS storage costs for uploads (Infrequent Access after 30 days)
 
 ## Troubleshooting
 
@@ -368,4 +366,3 @@ aws logs tail /aws/ecs/trigpointing-mediawiki-common --follow
 - [MediaWiki Docker Official Image](https://hub.docker.com/_/mediawiki)
 - [MediaWiki Installation Guide](https://www.mediawiki.org/wiki/Manual:Installation_guide)
 - [OpenIDConnect Extension](https://www.mediawiki.org/wiki/Extension:OpenIDConnect)
-- [AWS S3 Extension](https://github.com/edwardspec/mediawiki-aws-s3)
