@@ -138,6 +138,56 @@ class TestKeyGeneration:
         assert key == "fastapi:staging:tiles:usage:weekly:2025-45:ip:1.2.3.4"
 
 
+class TestIpKey:
+    @pytest.fixture(autouse=True)
+    def _fixed_key_parts(self):
+        with patch.object(tile_usage.settings, "ENVIRONMENT", "staging"):
+            with patch(
+                "api.services.tile_usage.get_week_number", return_value="2025-45"
+            ):
+                yield
+
+    def test_ipv4_key_uses_full_address(self, tracker):
+        assert (
+            tracker._ip_key("1.2.3.4", "premium")
+            == "fastapi:staging:tiles:usage:weekly:2025-45:ip:1.2.3.4:premium"
+        )
+
+    def test_ipv6_key_uses_64(self, tracker):
+        assert (
+            tracker._ip_key("2001:db8:1:2:aaaa:bbbb:cccc:dddd", "premium")
+            == "fastapi:staging:tiles:usage:weekly:2025-45:ip:2001:db8:1:2::/64:premium"
+        )
+
+    def test_rotating_within_64_hits_the_same_limit(self, tracker):
+        """Audit run-2 #10: a new address in the same /64 is still limited."""
+        counts = {}
+
+        def incr(key):
+            counts[key] = counts.get(key, 0) + 1
+            return counts[key]
+
+        tracker.redis_client.incr.side_effect = incr
+        tracker.redis_client.get.side_effect = lambda key: counts.get(key)
+        limit = tracker.limits["per_ip_premium"]
+
+        for i in range(limit):
+            ip = f"2001:db8:1:2::{i + 1:x}"
+            allowed, _ = tracker.check_limits("Outdoor_3857", 20, False, ip)
+            assert allowed is True
+            tracker.record_usage("Outdoor_3857", 20, False, ip)
+
+        allowed, msg = tracker.check_limits(
+            "Outdoor_3857", 20, False, "2001:db8:1:2::beef"
+        )
+        assert allowed is False
+        assert "IP address premium" in msg
+
+        # A different /64 has its own quota.
+        allowed, _ = tracker.check_limits("Outdoor_3857", 20, False, "2001:db8:1:3::1")
+        assert allowed is True
+
+
 class TestCheckLimits:
     def test_fails_open_when_redis_unavailable(self, tracker):
         tracker.redis_client = None
