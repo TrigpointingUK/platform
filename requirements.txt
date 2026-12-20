@@ -46,11 +46,11 @@ pyroscope-io==2.0.1
 # `_IncludedRouter` objects FastAPI now puts in `app.routes` (AttributeError ->
 # unhandled 500 on every CORS-preflight/method-mismatch request). 0.64b0
 # flattens routers first. See api/tests/test_otel_instrumentation.py.
-opentelemetry-api==1.46.1
-opentelemetry-sdk==1.46.1
-opentelemetry-instrumentation-fastapi==0.67b1
-opentelemetry-instrumentation-sqlalchemy==0.67b1
-opentelemetry-exporter-otlp-proto-http==1.46.1
+opentelemetry-api==1.46.2
+opentelemetry-sdk==1.46.2
+opentelemetry-instrumentation-fastapi==0.67b2
+opentelemetry-instrumentation-sqlalchemy==0.67b2
+opentelemetry-exporter-otlp-proto-http==1.46.2
 
 # AI / RAG Chat Agent
 openai>=3.72.0
