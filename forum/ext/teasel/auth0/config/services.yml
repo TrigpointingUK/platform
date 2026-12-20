@@ -36,6 +36,21 @@ services:
             - '%tables.groups%'
             - '%tables.user_group%'
 
+    # Operator tool: bin/phpbbcli.php teasel:auth0:deprovision 'auth0|…'.
+    # Console commands are only built by phpbbcli, never on a web request.
+    teasel.auth0.command.deprovision:
+        class: teasel\auth0\console\deprovision
+        arguments:
+            - '@user'
+            - '@dbal.conn'
+            - '@teasel.auth0.group_sync'
+            - '%tables.users%'
+            - '%tables.auth_provider_oauth_account_assoc%'
+            - '%tables.sessions%'
+            - '%tables.sessions_keys%'
+        tags:
+            - { name: console.command }
+
     # Event listeners must carry the event.listener tag; phpBB ignores any
     # other tag, which is why the old subscriber never ran.
     teasel.auth0.session_listener:

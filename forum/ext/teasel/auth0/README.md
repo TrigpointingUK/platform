@@ -83,6 +83,25 @@ so they also appear in the ACP admin log.
 Both outcomes are written to the ACP admin log (`LOG_ADMIN_AUTH_SUCCESS` /
 `LOG_ADMIN_AUTH_FAIL`).
 
+## Removing someone's access at once
+
+Role sync only runs at sign-in, and sign-ins are persistent, so removing a
+role or blocking someone in Auth0 changes nothing on the forum until their
+next sign-in. To cut them off now, run
+`make forum-deprovision SUB='auth0|…' [DRY_RUN=1]`, which runs
+`bin/phpbbcli.php teasel:auth0:deprovision` (`console/deprovision.php`) in
+the running task, as `www-data`. For each forum account linked to that
+Auth0 identity it:
+
+- removes the role-managed groups (founders excepted), as sign-in would with
+  no roles;
+- deletes every session and persistent-login key, using phpBB's own
+  `reset_login_keys()` (what a password change does).
+
+The next visit goes back through Auth0, which re-syncs the roles, or refuses
+a blocked or deleted identity. Nothing runs it automatically; see
+`docs/runbooks/forum-deprovision.md`.
+
 ## Break-glass: founder password sign-in
 
 For when Auth0 is down or misconfigured:
@@ -139,8 +158,8 @@ Recommended board settings (ACP → General → Server configuration):
   (`forum/tests/unit/run.php`).
 - `make forum-e2e`: builds the real image and installs phpBB on MySQL.
   Against a fake Auth0, it drives every route above: CSRF, PKCE, linking,
-  deactivation, role sync, the break-glass form, ACP re-authentication and
-  persistent sessions. See `forum/tests/e2e/run.sh`.
+  deactivation, role sync, the break-glass form, ACP re-authentication,
+  persistent sessions and the deprovision command. See `forum/tests/e2e/run.sh`.
 
 CI runs both before building the image. Merging to `main` deploys straight to
 production, and the forum has no staging.

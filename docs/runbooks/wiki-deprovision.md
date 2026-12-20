@@ -30,6 +30,8 @@ activity). Run the step below to end it.
    script by name from `make ecs-exec-mediawiki`:
    `php maintenance/run.php deprovisionAuth0User --user 'Name'`.
 
+The forum needs the same step: [forum-deprovision.md](forum-deprovision.md).
+
 On their next login the person goes back through Auth0. Groupsync gives `sysop` back
 if they still have the role, and a blocked or deleted identity can't log in at all.
 
