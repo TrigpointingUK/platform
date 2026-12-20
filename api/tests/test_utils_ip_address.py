@@ -7,6 +7,7 @@ from api.utils.ip_address import (
     get_client_ip_for_storage,
     get_client_ip_normalized,
     normalize_ip_for_storage,
+    rate_limit_ip_bucket,
 )
 
 
@@ -138,3 +139,32 @@ class TestGetClientIp:
         request = self._request({})
         request.client = None
         assert get_client_ip(request) == "unknown"
+
+
+class TestRateLimitIpBucket:
+    """IPv6 clients share one per-IP quota across their /64."""
+
+    def test_ipv4_unchanged(self):
+        assert rate_limit_ip_bucket("203.0.113.7") == "203.0.113.7"
+
+    def test_ipv6_reduced_to_64(self):
+        assert (
+            rate_limit_ip_bucket("2001:db8:1:2:aaaa:bbbb:cccc:dddd")
+            == "2001:db8:1:2::/64"
+        )
+
+    def test_addresses_in_one_64_share_a_bucket(self):
+        a = rate_limit_ip_bucket("2001:db8:1:2::1")
+        b = rate_limit_ip_bucket("2001:db8:1:2:ffff:ffff:ffff:ffff")
+        assert a == b
+
+    def test_neighbouring_64s_are_separate(self):
+        assert rate_limit_ip_bucket("2001:db8:1:2::1") != rate_limit_ip_bucket(
+            "2001:db8:1:3::1"
+        )
+
+    def test_ipv4_mapped_ipv6_uses_ipv4(self):
+        assert rate_limit_ip_bucket("::ffff:203.0.113.7") == "203.0.113.7"
+
+    def test_unparseable_returned_unchanged(self):
+        assert rate_limit_ip_bucket("unknown") == "unknown"

@@ -567,6 +567,64 @@ def test_unsafe_return_targets_are_ignored():
         check(session(browser)["user_id"] == IDS["alice"], f"{target}: sign-in failed")
 
 
+def deprovision(sub, *flags):
+    result = subprocess.run(
+        ["docker", "exec", "-u", "www-data", ARGS.forum_container,
+         "php", "/var/www/html/bin/phpbbcli.php", "teasel:auth0:deprovision", sub, *flags],
+        capture_output=True, text=True,
+    )
+    check(result.returncode == 0, f"deprovision exited {result.returncode}: {result.stdout}{result.stderr}")
+    return result.stdout
+
+
+def count_for(table, column, user_id):
+    return int(sql_value(f"SELECT COUNT(*) FROM {table} WHERE {column} = {int(user_id)}"))
+
+
+def test_deprovision_ends_sessions_and_admin_rights():
+    set_config(allow_autologin=1, max_autologin_time=30)
+    try:
+        identity("auth0|teasel", "teasel@example.org", roles=["forum-admin"])
+        browser = Browser()
+        sign_in(browser)
+        info = session(browser)
+        check(info["user_id"] == IDS["Teasel"] and info["autologin"], f"Teasel not signed in persistently: {info}")
+        check(is_admin_member(IDS["Teasel"]), "Teasel should be an administrator")
+        check(count_for("phpbb_sessions_keys", "user_id", IDS["Teasel"]) > 0, "no persistent-login key")
+
+        out = deprovision("auth0|teasel", "--dry-run")
+        check("Dry run" in out and "ADMINISTRATORS" in out, f"dry run output: {out}")
+        check(is_admin_member(IDS["Teasel"]), "dry run removed administrator")
+        check(session(browser)["user_id"] == IDS["Teasel"], "dry run ended the session")
+
+        deprovision("auth0|teasel")
+        check(not is_admin_member(IDS["Teasel"]), "administrator kept after deprovision")
+        check(count_for("phpbb_sessions", "session_user_id", IDS["Teasel"]) == 0, "sessions left")
+        check(count_for("phpbb_sessions_keys", "user_id", IDS["Teasel"]) == 0, "persistent-login keys left")
+        # The cookies still name the old session and key; neither works now
+        check(session(browser)["user_id"] == 1, "browser still signed in after deprovision")
+    finally:
+        set_config(allow_autologin=0, max_autologin_time=1)
+        identity("auth0|teasel", "teasel@example.org", roles=["forum-admin"])
+        sign_in(Browser())  # role sync puts Teasel back in ADMINISTRATORS
+
+    check(is_admin_member(IDS["Teasel"]), "signing in again with the role did not restore administrator")
+
+
+def test_deprovision_leaves_founders_groups_and_ignores_unknown_identities():
+    identity("auth0|founder2", "founder2@example.org", roles=[])
+    browser = Browser()
+    sign_in(browser)
+    check(session(browser)["user_id"] == IDS["TrigpointingUK"], "linked founder not signed in")
+
+    out = deprovision("auth0|founder2")
+    check("founder" in out, f"founder not reported: {out}")
+    check(is_admin_member(IDS["TrigpointingUK"]), "a founder's groups were changed")
+    check(session(browser)["user_id"] == 1, "founder's session not ended")
+
+    check("Nothing to do" in deprovision("auth0|nobody-here"), "unknown identity not reported")
+
+
 def main():
     global ARGS, IDS
     parser = argparse.ArgumentParser()

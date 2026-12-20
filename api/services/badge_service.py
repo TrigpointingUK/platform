@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from api.crud.user import get_user_by_id
 from api.models import TLog, TPhoto
+from api.models.user import TLOG_NOT_DRAFT
 
 
 class BadgeService:
@@ -38,16 +39,20 @@ class BadgeService:
         Returns:
             Tuple of (distinct_trigpoints_logged, total_photos)
         """
-        # Count distinct trigpoints logged by the user
+        # Count distinct trigpoints logged by the user (published logs only:
+        # drafts are not public)
         distinct_trigs = (
-            db.query(TLog.trig_id).filter(TLog.user_id == user_id).distinct().count()
+            db.query(TLog.trig_id)
+            .filter(TLog.user_id == user_id, TLOG_NOT_DRAFT)
+            .distinct()
+            .count()
         )
 
         # Count total photos uploaded by the user (via tlog relationship)
         total_photos = (
             db.query(TPhoto)
             .join(TLog, TPhoto.tlog_id == TLog.id)
-            .filter(TLog.user_id == user_id)
+            .filter(TLog.user_id == user_id, TLOG_NOT_DRAFT)
             .filter(TPhoto.deleted_ind == "N")  # Exclude soft-deleted photos
             .count()
         )

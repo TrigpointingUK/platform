@@ -740,73 +740,14 @@ def migrate_user_to_auth0(
     )
 
 
-@router.post(
-    "/legacy-migration/reissue-email",
-    response_model=AdminMigrationResponse,
-    status_code=status.HTTP_200_OK,
-    openapi_extra=openapi_lifecycle(
-        "beta",
-        note="Re-issue an Auth0 account against a new email for an already-migrated legacy user.",
-    ),
-)
-def reissue_legacy_user_email(
-    request: AdminReissueEmailRequest,
-    admin_user: User = Depends(require_admin()),
-    db: Session = Depends(get_db),
-) -> AdminMigrationResponse:
-    """Replace an existing Auth0 account with one bound to a new email."""
+def _reissue_bind_new_auth0_user(
+    db: Session, user: User, *, user_id: int, new_email: str
+) -> str:
+    """Create the new Auth0 user for a re-issue and bind the member to it.
 
-    logger.info(
-        json.dumps(
-            {
-                "event": "admin_legacy_reissue_start",
-                "admin_user_id": int(admin_user.id),
-                "target_user_id": request.user_id,
-                "email": request.email,
-            }
-        )
-    )
-
-    user = user_crud.get_user_by_id(db, request.user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found.",
-        )
-
-    user_id = int(user.id)
-
-    if not user.auth0_user_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This user does not have an Auth0 account; use the standard migration flow.",
-        )
-
-    new_email = request.email.strip()
-    current_email = (str(user.email) if user.email else "").strip()
-
-    if new_email.lower() == current_email.lower():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="New email must differ from the current address.",
-        )
-
-    existing = next(
-        (
-            u
-            for u in user_crud.get_users_by_email(db, new_email)
-            if int(u.id) != user_id
-        ),
-        None,
-    )
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"The email address {new_email} is already in use by another user.",
-        )
-
-    old_auth0_user_id = str(user.auth0_user_id)
-
+    Raises HTTPException on failure, after deleting any new Auth0 user it
+    created, so the member row is left bound to the old identity.
+    """
     try:
         auth0_user = auth0_service.create_user_for_admin_migration(
             username=str(user.name),
@@ -930,11 +871,151 @@ def reissue_legacy_user_email(
             detail="Failed to persist Auth0 re-issue details in the database.",
         ) from exc
 
+    return new_auth0_user_id_str
+
+
+@router.post(
+    "/legacy-migration/reissue-email",
+    response_model=AdminMigrationResponse,
+    status_code=status.HTTP_200_OK,
+    openapi_extra=openapi_lifecycle(
+        "beta",
+        note="Re-issue an Auth0 account against a new email for an already-migrated legacy user.",
+    ),
+)
+def reissue_legacy_user_email(
+    request: AdminReissueEmailRequest,
+    admin_user: User = Depends(require_admin()),
+    db: Session = Depends(get_db),
+) -> AdminMigrationResponse:
+    """Replace an existing Auth0 account with one bound to a new email."""
+
+    logger.info(
+        json.dumps(
+            {
+                "event": "admin_legacy_reissue_start",
+                "admin_user_id": int(admin_user.id),
+                "target_user_id": request.user_id,
+                "email": request.email,
+            }
+        )
+    )
+
+    user = user_crud.get_user_by_id(db, request.user_id)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found.",
+        )
+
+    user_id = int(user.id)
+
+    if not user.auth0_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This user does not have an Auth0 account; use the standard migration flow.",
+        )
+
+    new_email = request.email.strip()
+    current_email = (str(user.email) if user.email else "").strip()
+
+    if new_email.lower() == current_email.lower():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New email must differ from the current address.",
+        )
+
+    existing = next(
+        (
+            u
+            for u in user_crud.get_users_by_email(db, new_email)
+            if int(u.id) != user_id
+        ),
+        None,
+    )
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"The email address {new_email} is already in use by another user.",
+        )
+
+    old_auth0_user_id = str(user.auth0_user_id)
+
+    # Block the old identity before anything else changes. The member's old
+    # address is usually out of their control, so whoever holds it could reset
+    # the old account's password, and the forum and wiki still link the old
+    # Auth0 subject to the member. If the later delete fails, the account is
+    # already unusable (security audit run-2 #6).
+    old_state = auth0_service.get_user_blocked_state(old_auth0_user_id)
+    if old_state is None:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Could not check the existing Auth0 account. Nothing was changed; please try again.",
+        )
+    blocked_by_us = False
+    if old_state == "active":
+        if not auth0_service.set_user_blocked(old_auth0_user_id, True):
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Could not block the existing Auth0 account. Nothing was changed; please try again.",
+            )
+        blocked_by_us = True
+    logger.info(
+        json.dumps(
+            {
+                "event": "admin_legacy_reissue_old_auth0_blocked",
+                "user_id": user_id,
+                "old_auth0_user_id": old_auth0_user_id,
+                "previous_state": old_state,
+            }
+        )
+    )
+
+    def restore_old_auth0_user() -> None:
+        """Unblock the old account if this request blocked it and then failed."""
+        if not blocked_by_us:
+            return
+        try:
+            restored = bool(auth0_service.set_user_blocked(old_auth0_user_id, False))
+        except Exception:  # pragma: no cover - best effort
+            restored = False
+        log_payload = {
+            "event": "admin_legacy_reissue_old_auth0_unblocked",
+            "user_id": user_id,
+            "old_auth0_user_id": old_auth0_user_id,
+            "unblocked": restored,
+        }
+        if restored:
+            logger.info(json.dumps(log_payload))
+        else:
+            logger.error(json.dumps(log_payload))
+
+    try:
+        new_auth0_user_id_str = _reissue_bind_new_auth0_user(
+            db, user, user_id=user_id, new_email=new_email
+        )
+    except HTTPException:
+        restore_old_auth0_user()
+        raise
+
     db.refresh(user)
     invalidate_user_caches(user_id=int(user.id))
 
-    try:
-        deleted_old = auth0_service.delete_user(old_auth0_user_id)
+    warning: Optional[str] = None
+    if old_state != "missing":
+        try:
+            deleted_old = bool(auth0_service.delete_user(old_auth0_user_id))
+        except Exception as cleanup_exc:
+            deleted_old = False
+            logger.error(
+                "Failed to delete old Auth0 user after successful re-issue",
+                extra={
+                    "user_id": user_id,
+                    "old_auth0_user_id": old_auth0_user_id,
+                    "error": str(cleanup_exc),
+                },
+                exc_info=True,
+            )
         if deleted_old:
             logger.info(
                 json.dumps(
@@ -955,16 +1036,10 @@ def reissue_legacy_user_email(
                     }
                 )
             )
-    except Exception as cleanup_exc:  # pragma: no cover - best effort
-        logger.error(
-            "Failed to delete old Auth0 user after successful re-issue",
-            extra={
-                "user_id": user_id,
-                "old_auth0_user_id": old_auth0_user_id,
-                "error": str(cleanup_exc),
-            },
-            exc_info=True,
-        )
+            warning = (
+                f"The old Auth0 account {old_auth0_user_id} is blocked but could not "
+                "be deleted. Please delete it in the Auth0 dashboard."
+            )
 
     message = (
         f"Hi {user.name}! Your account has been migrated to the new login system. "
@@ -993,6 +1068,7 @@ def reissue_legacy_user_email(
         email=new_email,
         auth0_user_id=new_auth0_user_id_str,
         message=message,
+        warning=warning,
     )
 
 

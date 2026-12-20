@@ -1210,13 +1210,17 @@ def publish_draft_log(
     db.commit()
     db.refresh(log)
 
-    # Now that it's published, invalidate caches and update stats
+    # Now that it's published, invalidate caches and update stats.
+    # invalidate_log_caches covers the trig, user and log keys; photo lists
+    # need clearing too, because they leave out draft photos and so any list
+    # cached while this was a draft is missing the photos it now publishes.
     if log.trig_id and log.user_id:
         invalidate_log_caches(
             trig_id=int(log.trig_id),
             user_id=int(log.user_id),
             log_id=log_id,
         )
+        invalidate_patterns(["photos:list:*"])
         _get_trigstats_crud().update_trigstats(db, int(log.trig_id))
 
     return log

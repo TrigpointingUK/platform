@@ -3,7 +3,7 @@ orientation-model:
 	python -m pip install -q -r requirements-train.txt
 	python scripts/train_export_orientation.py --data ./res/orientation_data --output ./res/models/orientation_classifier.onnx --epochs 3 --batch-size 64 --lr 1e-3
 	@echo "Model exported to res/models/orientation_classifier.onnx"
-.PHONY: help wiki-deprovision install install-dev test test-cov lint format type-check security build clean docker-build \
+.PHONY: help wiki-deprovision forum-deprovision install install-dev test test-cov lint format type-check security build clean docker-build \
 	run-staging postgres-tunnel bastion-ssm-shell bastion-allow-my-ip \
 	redis-tunnel redis-cli \
 	dev-stack dev-stack-attach dev-stack-stop dev-stack-status \
@@ -159,6 +159,14 @@ wiki-deprovision: ## End a user's wiki sessions and remove Auth0-managed groups:
 	[ "$$TASK_ARN" != "None" ] && [ -n "$$TASK_ARN" ] || { echo "❌ No running mediawiki task found"; exit 1; }; \
 	aws ecs execute-command --region $(AWS_REGION) --cluster trigpointing-cluster --task "$$TASK_ARN" --container trigpointing-mediawiki --interactive \
 	  --command "bash -c 'cd /var/www/html && php maintenance/run.php deprovisionAuth0User --sub \"$(SUB)\" $(if $(DRY_RUN),--dry-run,); sleep 3'"
+
+forum-deprovision: ## End a user's forum sessions and remove Auth0-managed groups: SUB='auth0|…' [DRY_RUN=1]
+	@command -v aws >/dev/null 2>&1 || { echo "❌ aws CLI not found."; exit 1; }
+	@printf '%s' '$(SUB)' | grep -Eq '^[A-Za-z0-9_-]+\|[A-Za-z0-9_.-]+$$' || { echo "❌ Set SUB to an Auth0 user_id, e.g. make forum-deprovision SUB='auth0|abc123'"; exit 1; }
+	@TASK_ARN=$$(aws ecs list-tasks --region $(AWS_REGION) --cluster trigpointing-cluster --service-name trigpointing-phpbb-common --desired-status RUNNING --query 'taskArns[0]' --output text); \
+	[ "$$TASK_ARN" != "None" ] && [ -n "$$TASK_ARN" ] || { echo "❌ No running phpBB task found"; exit 1; }; \
+	aws ecs execute-command --region $(AWS_REGION) --cluster trigpointing-cluster --task "$$TASK_ARN" --container trigpointing-phpbb --interactive \
+	  --command "bash -c 'cd /var/www/html && runuser -u www-data -- php bin/phpbbcli.php teasel:auth0:deprovision \"$(SUB)\" $(if $(DRY_RUN),--dry-run,); sleep 3'"
 
 # Development setup
 install: ## Install production dependencies

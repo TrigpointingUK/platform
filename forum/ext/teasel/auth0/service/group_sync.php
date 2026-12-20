@@ -8,6 +8,7 @@ use phpbb\db\driver\driver_interface;
  *
  * Runs on every Auth0 sign-in, before phpBB creates the session, so a role
  * removed in Auth0 takes the matching forum rights away at the next sign-in.
+ * To take them away at once, run make forum-deprovision (console/deprovision.php).
  */
 class group_sync
 {
@@ -127,6 +128,17 @@ class group_sync
         ));
 
         return $plan;
+    }
+
+    /**
+     * Managed groups (those in ROLE_GROUPS) the member belongs to.
+     *
+     * @return string[]
+     */
+    public function managed_groups($user_id)
+    {
+        $group_ids = $this->special_group_ids(array_unique(array_values(self::ROLE_GROUPS)));
+        return $this->current_groups((int) $user_id, $group_ids);
     }
 
     /**

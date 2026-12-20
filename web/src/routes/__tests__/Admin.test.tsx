@@ -347,5 +347,104 @@ describe("Admin route", () => {
       fetchMock.mockRestore();
     }
   });
+  it("shows the warning when a re-issue could not delete the old Auth0 account", async () => {
+    const tokenWithAdminScope = createToken({
+      scope: `${baseScopes} api:admin`,
+    });
+    const getAccessTokenSilently = vi.fn().mockResolvedValue(tokenWithAdminScope);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    const warning =
+      "The old Auth0 account auth0|bob-old is blocked but could not be deleted. Please delete it in the Auth0 dashboard.";
+
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const json = (body: unknown) =>
+          Promise.resolve(
+            new Response(JSON.stringify(body), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            })
+          );
+
+        if (url.includes("/v1/admin/legacy-migration/users")) {
+          return json({
+            items: [
+              {
+                id: 2,
+                name: "bob",
+                email: "bob-old@example.com",
+                email_valid: "Y",
+                auth0_user_id: "auth0|bob-old",
+                has_auth0_account: true,
+              },
+            ],
+          });
+        }
+
+        if (url.includes("/v1/admin/legacy-migration/reissue-email")) {
+          return json({
+            user_id: 2,
+            username: "bob",
+            email: "bob-new@example.com",
+            auth0_user_id: "auth0|bob-new",
+            message: "Hi bob! Your account has been migrated.",
+            warning,
+          });
+        }
+
+        return Promise.reject(new Error(`Unexpected request: ${url}`));
+      });
+
+    mockUseAuth0.mockReturnValue({
+      user: {
+        name: "Admin User",
+        "https://trigpointing.uk/roles": ["api-admin"],
+      },
+      getAccessTokenSilently,
+      loginWithRedirect: vi.fn(),
+      isLoading: false,
+      isAuthenticated: true,
+      logout: vi.fn(),
+    } as unknown as ReturnType<typeof useAuth0>);
+
+    try {
+      render(<Admin />);
+
+      await waitFor(() => {
+        expect(getAccessTokenSilently).toHaveBeenCalled();
+      });
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Legacy User Migration/i })
+      );
+      fireEvent.click(
+        screen.getByLabelText(
+          "Include users who already have an Auth0 account (re-issue email)"
+        )
+      );
+      fireEvent.change(screen.getByLabelText("Search legacy users"), {
+        target: { value: "bob" },
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText(/bob — bob-old@example.com/)).toBeInTheDocument();
+      });
+      fireEvent.change(screen.getByLabelText("Matching users"), {
+        target: { value: "2" },
+      });
+      fireEvent.change(screen.getByLabelText("Email address"), {
+        target: { value: "bob-new@example.com" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "New email" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(warning);
+      expect(screen.getByText("Email re-issued successfully.")).toBeInTheDocument();
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
 });
 

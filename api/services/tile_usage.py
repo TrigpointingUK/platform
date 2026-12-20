@@ -3,7 +3,7 @@ Tile usage tracking service with Redis-based rate limiting.
 
 Tracks OS Maps API tile usage for cost control:
 - Global totals (premium + free)
-- Per-IP totals (premium + free)
+- Per-IP totals (premium + free), with IPv6 clients counted per /64
 
 Note: All tile requests are anonymous because browser image requests
 don't send Authorization headers. User-based tracking is not possible.
@@ -23,6 +23,7 @@ from redis.exceptions import RedisError
 
 from api.core.config import settings
 from api.core.logging import get_logger
+from api.utils.ip_address import rate_limit_ip_bucket
 
 logger = get_logger(__name__)
 
@@ -124,6 +125,15 @@ class TileUsageTracker:
         else:
             return f"fastapi:{env}:tiles:usage:weekly:{week}:{metric_type}"
 
+    def _ip_key(self, client_ip: str, tile_type: str) -> str:
+        """
+        Redis key for one client's counter.
+
+        IPv6 clients are counted per /64 (see rate_limit_ip_bucket), so moving
+        to another address in the same prefix does not reset the quota.
+        """
+        return self._get_key(f"ip:{rate_limit_ip_bucket(client_ip)}:{tile_type}")
+
     def _get_counter(self, key: str) -> int:
         """
         Get current counter value from Redis.
@@ -203,7 +213,7 @@ class TileUsageTracker:
         global_key = self._get_key(f"total:{tile_type}")
         global_count = self._get_counter(global_key)
 
-        ip_key = self._get_key(f"ip:{client_ip}:{tile_type}")
+        ip_key = self._ip_key(client_ip, tile_type)
         ip_count = self._get_counter(ip_key)
 
         # Check global limit
@@ -219,7 +229,11 @@ class TileUsageTracker:
         # Check per-IP limit
         if ip_count >= self.limits[f"per_ip_{tile_type}"]:
             self._log_limit_breach(
-                "ip", tile_type, ip_count, self.limits[f"per_ip_{tile_type}"], client_ip
+                "ip",
+                tile_type,
+                ip_count,
+                self.limits[f"per_ip_{tile_type}"],
+                rate_limit_ip_bucket(client_ip),
             )
             return False, f"IP address {tile_type} tile limit exceeded for this week"
 
@@ -254,7 +268,7 @@ class TileUsageTracker:
         self._increment_counter(global_key)
 
         # Increment IP counter
-        ip_key = self._get_key(f"ip:{client_ip}:{tile_type}")
+        ip_key = self._ip_key(client_ip, tile_type)
         self._increment_counter(ip_key)
 
     def get_usage_stats(self, client_ip: Optional[str] = None) -> dict:
@@ -288,11 +302,11 @@ class TileUsageTracker:
         if client_ip:
             stats["ip"] = {
                 "premium": {
-                    "used": self._get_counter(self._get_key(f"ip:{client_ip}:premium")),
+                    "used": self._get_counter(self._ip_key(client_ip, "premium")),
                     "limit": self.limits["per_ip_premium"],
                 },
                 "free": {
-                    "used": self._get_counter(self._get_key(f"ip:{client_ip}:free")),
+                    "used": self._get_counter(self._ip_key(client_ip, "free")),
                     "limit": self.limits["per_ip_free"],
                 },
             }

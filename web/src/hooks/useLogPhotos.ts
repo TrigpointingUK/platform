@@ -15,9 +15,10 @@ const API_BASE = import.meta.env.VITE_API_BASE as string;
  * Hook to fetch photos for a log
  */
 export function useLogPhotos(logId: number | undefined) {
+  const { getAccessTokenSilently } = useAuth0();
   return useQuery<Photo[]>({
     queryKey: ["logPhotos", logId],
-    queryFn: () => getLogPhotos(logId!),
+    queryFn: () => getLogPhotos(logId!, getAccessTokenSilently),
     enabled: !!logId,
     staleTime: 60000, // 1 minute
   });

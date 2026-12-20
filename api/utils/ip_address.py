@@ -110,6 +110,7 @@ def get_client_ip(request: Request) -> str:
     by sending a fresh value with each request.
 
     Use this for every per-IP limit and every stored or logged client IP.
+    Per-IP limits should count against rate_limit_ip_bucket() of the result.
     """
     cf_ip = request.headers.get(CLOUDFLARE_CLIENT_IP_HEADER, "").strip()
     if cf_ip:
@@ -119,6 +120,39 @@ def get_client_ip(request: Request) -> str:
             pass
 
     return request.client.host if request.client else "unknown"
+
+
+IPV6_RATE_LIMIT_PREFIX = 64
+
+
+def rate_limit_ip_bucket(ip_str: str) -> str:
+    """
+    Return the identifier a per-IP rate limit should count against.
+
+    An IPv6 client is normally given a whole /64 (or more), so it can use a
+    new address for every request. Counting per full address would give it a
+    fresh quota each time, so IPv6 addresses are grouped by their /64. IPv4
+    addresses, and IPv4 addresses mapped into IPv6, are used as they are.
+    Anything that does not parse (such as "unknown") is returned unchanged.
+
+    Examples:
+        >>> rate_limit_ip_bucket("203.0.113.7")
+        '203.0.113.7'
+        >>> rate_limit_ip_bucket("2001:db8:1:2:aaaa:bbbb:cccc:dddd")
+        '2001:db8:1:2::/64'
+    """
+    try:
+        ip = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return ip_str
+
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped:
+            return str(ip.ipv4_mapped)
+        network = ipaddress.IPv6Network(f"{ip}/{IPV6_RATE_LIMIT_PREFIX}", strict=False)
+        return str(network)
+
+    return str(ip)
 
 
 def get_client_ip_for_storage(request: Request) -> str:

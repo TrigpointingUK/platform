@@ -55,6 +55,10 @@ class AdminMigrationResponse(BaseModel):
         ...,
         description="Prepared message for the administrator to share with the user.",
     )
+    warning: Optional[str] = Field(
+        default=None,
+        description="Anything the administrator still needs to do by hand.",
+    )
 
 
 class AdminMergeUsersRequest(BaseModel):

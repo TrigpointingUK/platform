@@ -477,7 +477,10 @@ def get_log(
     db: Session = Depends(get_db),
 ) -> TLogWithIncludes:
     log = tlog_crud.get_log_by_id(db, log_id)
-    if not log:
+    # Drafts are not public. The response is cached per log id for every
+    # caller, so the owner gets a 404 here too: they hold the draft from the
+    # create response and read its photos from GET /v1/logs/{id}/photos.
+    if not log or log.status != "P":
         raise HTTPException(status_code=404, detail="Log not found")
 
     # Use helper to add denormalized fields
@@ -806,15 +809,31 @@ def list_photos_for_log(
     skip: int = Query(0, ge=0),
     limit: int = Query(10, ge=1, le=100),
     db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional),
 ):
-    items = tphoto_crud.list_photos_filtered(db, log_id=log_id, skip=skip, limit=limit)
-    # Note: total is estimated as count of non-deleted photos for log
-    total = (
-        db.query(tphoto_crud.TPhoto)
-        .filter(
-            tphoto_crud.TPhoto.tlog_id == log_id, tphoto_crud.TPhoto.deleted_ind == "N"
+    """List a log's photos.
+
+    A draft log's photos are visible only to the member who owns the draft
+    (the log form reads them here while the member is writing the log).
+    For everyone else a draft lists no photos, as a log that does not exist
+    does. This route is not cached, so the owner's view never reaches other
+    callers.
+    """
+    own_draft = False
+    if current_user is not None:
+        log = tlog_crud.get_log_by_id(db, log_id)
+        own_draft = (
+            log is not None
+            and str(log.status) != "P"
+            and log.user_id is not None
+            and int(log.user_id) == int(current_user.id)
         )
-        .count()
+
+    items = tphoto_crud.list_photos_filtered(
+        db, log_id=log_id, skip=skip, limit=limit, include_drafts=own_draft
+    )
+    total = tphoto_crud.count_photos_filtered(
+        db, log_id=log_id, include_drafts=own_draft
     )
     # Build response shape similar to other collections
     # Need user_id from joining TLog for each photo
