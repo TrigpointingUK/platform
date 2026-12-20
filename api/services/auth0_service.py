@@ -579,6 +579,46 @@ class Auth0Service:
         logger.warning(json.dumps(log_data))
         return False
 
+    def get_user_blocked_state(self, user_id: str) -> Optional[str]:
+        """
+        Report whether an Auth0 user is blocked.
+
+        Returns:
+            "blocked", "active", or "missing" (Auth0 answered 404), or None
+            when Auth0 could not be asked.
+        """
+
+        endpoint = f"users/{quote(user_id, safe='')}?fields=user_id,blocked&include_fields=true"
+        # Cleared first: a failure that never reaches Auth0 (token or network)
+        # does not set it, and a stale 404 must not read as "missing".
+        self._last_error = None
+        response = self._make_auth0_request("GET", endpoint)
+        if response is None:
+            error = self._last_error if isinstance(self._last_error, dict) else {}
+            if error.get("status_code") == 404:
+                return "missing"
+            return None
+        return "blocked" if response.get("blocked") else "active"
+
+    def set_user_blocked(self, user_id: str, blocked: bool) -> bool:
+        """
+        Block or unblock an Auth0 user. A blocked user cannot sign in to any
+        application on the tenant.
+
+        Returns:
+            True if Auth0 accepted the change, False otherwise.
+        """
+
+        response = self._make_auth0_request(
+            "PATCH", f"users/{quote(user_id, safe='')}", {"blocked": blocked}
+        )
+        event = "auth0_user_blocked" if blocked else "auth0_user_unblocked"
+        if response is not None:
+            logger.info(json.dumps({"event": event, "auth0_user_id": user_id}))
+            return True
+        logger.error(json.dumps({"event": f"{event}_failed", "auth0_user_id": user_id}))
+        return False
+
     def list_user_grants(self, user_id: str) -> Optional[List[Dict]]:
         """
         List the authorisation grants (consented applications) for a user.
@@ -1276,6 +1316,29 @@ class DisabledAuth0Service:
                 {
                     "event": "auth0_disabled_delete_user",
                     "auth0_user_id": user_id,
+                }
+            )
+        )
+        return False
+
+    def get_user_blocked_state(self, user_id: str) -> Optional[str]:
+        logger.warning(
+            json.dumps(
+                {
+                    "event": "auth0_disabled_get_user_blocked_state",
+                    "auth0_user_id": user_id,
+                }
+            )
+        )
+        return None
+
+    def set_user_blocked(self, user_id: str, blocked: bool) -> bool:
+        logger.warning(
+            json.dumps(
+                {
+                    "event": "auth0_disabled_set_user_blocked",
+                    "auth0_user_id": user_id,
+                    "blocked": blocked,
                 }
             )
         )

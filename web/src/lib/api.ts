@@ -554,6 +554,8 @@ export interface AdminMigrationResponse {
   email: string;
   auth0_user_id: string;
   message: string;
+  /** Anything the admin still needs to do by hand, e.g. delete an orphaned Auth0 account. */
+  warning?: string | null;
 }
 
 export async function migrateLegacyUser(

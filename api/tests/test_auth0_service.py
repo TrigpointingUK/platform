@@ -465,3 +465,79 @@ def test_admin_migration_creates_verified_user_without_verification_email(
     # Real names are public-profile fields in TUK only, never stored in Auth0.
     assert "given_name" not in body
     assert "family_name" not in body
+
+
+class TestUserBlocking:
+    """get_user_blocked_state / set_user_blocked (security audit run-2 #6)."""
+
+    @pytest.fixture
+    def service(self):
+        with patch("api.services.auth0_service.settings") as mock_settings:
+            mock_settings.AUTH0_TENANT_DOMAIN = "test-domain.auth0.com"
+            mock_settings.AUTH0_CONNECTION = "Username-Password-Authentication"
+            yield Auth0Service()
+
+    @pytest.mark.parametrize(
+        "response, expected",
+        [
+            ({"blocked": True}, "blocked"),
+            ({"blocked": False}, "active"),
+            ({}, "active"),
+        ],
+    )
+    def test_blocked_state(self, service, response, expected):
+        with patch.object(
+            service, "_make_auth0_request", return_value=response
+        ) as mock_request:
+            assert service.get_user_blocked_state("auth0|abc") == expected
+        mock_request.assert_called_once_with(
+            "GET", "users/auth0%7Cabc?fields=user_id,blocked&include_fields=true"
+        )
+
+    def test_blocked_state_missing_on_404(self, service):
+        def not_found(*_args):
+            service._last_error = {"status_code": 404, "error_response": {}}
+            return None
+
+        with patch.object(service, "_make_auth0_request", side_effect=not_found):
+            assert service.get_user_blocked_state("auth0|abc") == "missing"
+
+    def test_blocked_state_none_on_other_failure(self, service):
+        def failed(*_args):
+            service._last_error = {"status_code": 429, "error_response": {}}
+            return None
+
+        with patch.object(service, "_make_auth0_request", side_effect=failed):
+            assert service.get_user_blocked_state("auth0|abc") is None
+
+    @pytest.mark.parametrize("blocked", [True, False])
+    def test_set_user_blocked(self, service, blocked):
+        with patch.object(
+            service, "_make_auth0_request", return_value={"user_id": "auth0|abc"}
+        ) as mock_request:
+            assert service.set_user_blocked("auth0|abc", blocked) is True
+        mock_request.assert_called_once_with(
+            "PATCH", "users/auth0%7Cabc", {"blocked": blocked}
+        )
+
+    def test_set_user_blocked_failure(self, service):
+        with patch.object(service, "_make_auth0_request", return_value=None):
+            assert service.set_user_blocked("auth0|abc", True) is False
+
+    def test_disabled_service_fails_closed(self):
+        from api.services.auth0_service import DisabledAuth0Service
+
+        disabled = DisabledAuth0Service()
+        assert disabled.get_user_blocked_state("auth0|abc") is None
+        assert disabled.set_user_blocked("auth0|abc", True) is False
+
+
+def test_blocked_state_ignores_stale_404():
+    """A token or network failure after an earlier 404 is not 'missing'."""
+    with patch("api.services.auth0_service.settings") as mock_settings:
+        mock_settings.AUTH0_TENANT_DOMAIN = "test-domain.auth0.com"
+        mock_settings.AUTH0_CONNECTION = "Username-Password-Authentication"
+        service = Auth0Service()
+    service._last_error = {"status_code": 404, "error_response": {}}
+    with patch.object(service, "_get_access_token", return_value=None):
+        assert service.get_user_blocked_state("auth0|abc") is None

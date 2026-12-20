@@ -64,6 +64,21 @@ def admin_user(db: Session) -> User:
     return admin
 
 
+@pytest.fixture(autouse=True)
+def auth0_blocking():
+    """Default the old Auth0 account to active and blocking to succeed."""
+    with patch.object(
+        admin_endpoints.auth0_service,
+        "get_user_blocked_state",
+        return_value="active",
+    ) as mock_state, patch.object(
+        admin_endpoints.auth0_service,
+        "set_user_blocked",
+        return_value=True,
+    ) as mock_block:
+        yield mock_state, mock_block
+
+
 @pytest.fixture
 def admin_auth_patch(admin_user: User):
     """Patch Auth0 token validation to impersonate an admin-scoped user."""
@@ -489,6 +504,7 @@ def test_reissue_email_old_auth0_delete_failure_does_not_rollback(
     assert response.status_code == 200
     body = response.json()
     assert body["auth0_user_id"] == "auth0|pete-new"
+    assert "auth0|pete-old is blocked but could not be deleted" in body["warning"]
 
     db.refresh(target_user)
     assert target_user.auth0_user_id == "auth0|pete-new"
@@ -538,3 +554,210 @@ def test_reissue_email_database_failure_cleans_up_new_auth0(
     assert response.status_code == 500
     assert "Failed to persist Auth0 re-issue details" in response.json()["detail"]
     mock_delete.assert_called_once_with("auth0|quin-new")
+
+
+# ---------------------------------------------------------------------------
+# Old identity is blocked before the rebind (security audit run-2 #6)
+# ---------------------------------------------------------------------------
+
+
+def _reissue_target(db: Session, name: str) -> User:
+    import uuid
+
+    suffix = uuid.uuid4().hex[:6]
+    return _create_user(
+        db,
+        username=f"{name}_{suffix}",
+        email=f"{name}_old_{suffix}@example.com",
+        auth0_user_id=f"auth0|{name}-old",
+        email_valid="Y",
+    )
+
+
+def _reissue(client: TestClient, admin_user: User, target: User):
+    return client.post(
+        "/v1/admin/legacy-migration/reissue-email",
+        json={"user_id": target.id, "email": f"new_{target.name}@example.com"},
+        headers=_admin_headers(admin_user),
+    )
+
+
+def test_reissue_blocks_old_identity_before_creating_new(
+    db: Session, client: TestClient, admin_user: User, admin_auth_patch, auth0_blocking
+):
+    from unittest.mock import MagicMock, call
+
+    _, mock_block = auth0_blocking
+    target = _reissue_target(db, "rhea")
+    order = MagicMock()
+    order.attach_mock(mock_block, "set_user_blocked")
+
+    with patch.object(
+        admin_endpoints.auth0_service,
+        "create_user_for_admin_migration",
+        return_value={"user_id": "auth0|rhea-new"},
+    ) as mock_create, patch.object(
+        admin_endpoints.auth0_service, "delete_user", return_value=True
+    ) as mock_delete:
+        order.attach_mock(mock_create, "create")
+        order.attach_mock(mock_delete, "delete")
+        response = _reissue(client, admin_user, target)
+
+    assert response.status_code == 200
+    assert response.json()["warning"] is None
+    names = [c[0] for c in order.mock_calls]
+    assert names == ["set_user_blocked", "create", "delete"]
+    assert order.mock_calls[0] == call.set_user_blocked("auth0|rhea-old", True)
+    assert order.mock_calls[2] == call.delete("auth0|rhea-old")
+
+
+@pytest.mark.parametrize(
+    "state, blocked, detail",
+    [
+        (None, True, "Could not check the existing Auth0 account"),
+        ("active", False, "Could not block the existing Auth0 account"),
+    ],
+)
+def test_reissue_aborts_when_old_identity_cannot_be_blocked(
+    db: Session,
+    client: TestClient,
+    admin_user: User,
+    admin_auth_patch,
+    auth0_blocking,
+    state,
+    blocked,
+    detail,
+):
+    mock_state, mock_block = auth0_blocking
+    mock_state.return_value = state
+    mock_block.return_value = blocked
+    target = _reissue_target(db, "sian")
+
+    with patch.object(
+        admin_endpoints.auth0_service, "create_user_for_admin_migration"
+    ) as mock_create, patch.object(
+        admin_endpoints.auth0_service, "delete_user"
+    ) as mock_delete:
+        response = _reissue(client, admin_user, target)
+
+    assert response.status_code == 502
+    assert detail in response.json()["detail"]
+    assert "Nothing was changed" in response.json()["detail"]
+    mock_create.assert_not_called()
+    mock_delete.assert_not_called()
+    db.refresh(target)
+    assert target.auth0_user_id == "auth0|sian-old"
+
+
+def test_reissue_unblocks_old_identity_when_new_account_fails(
+    db: Session, client: TestClient, admin_user: User, admin_auth_patch, auth0_blocking
+):
+    from unittest.mock import call
+
+    _, mock_block = auth0_blocking
+    target = _reissue_target(db, "tess")
+
+    with patch.object(
+        admin_endpoints.auth0_service,
+        "create_user_for_admin_migration",
+        side_effect=Auth0EmailAlreadyExistsError("taken@example.com"),
+    ):
+        response = _reissue(client, admin_user, target)
+
+    assert response.status_code == 400
+    assert mock_block.call_args_list == [
+        call("auth0|tess-old", True),
+        call("auth0|tess-old", False),
+    ]
+    db.refresh(target)
+    assert target.auth0_user_id == "auth0|tess-old"
+
+
+def test_reissue_unblocks_old_identity_when_commit_fails(
+    db: Session,
+    client: TestClient,
+    admin_user: User,
+    admin_auth_patch,
+    auth0_blocking,
+    monkeypatch,
+):
+    from unittest.mock import call
+
+    _, mock_block = auth0_blocking
+    target = _reissue_target(db, "uma")
+
+    def failing_commit(self):
+        raise RuntimeError("db commit failed")
+
+    monkeypatch.setattr(Session, "commit", failing_commit, raising=False)
+
+    with patch.object(
+        admin_endpoints.auth0_service,
+        "create_user_for_admin_migration",
+        return_value={"user_id": "auth0|uma-new"},
+    ), patch.object(
+        admin_endpoints.auth0_service, "delete_user", return_value=True
+    ) as mock_delete:
+        response = _reissue(client, admin_user, target)
+
+    assert response.status_code == 500
+    mock_delete.assert_called_once_with("auth0|uma-new")
+    assert mock_block.call_args_list[-1] == call("auth0|uma-old", False)
+
+
+def test_reissue_leaves_already_blocked_identity_blocked_on_failure(
+    db: Session, client: TestClient, admin_user: User, admin_auth_patch, auth0_blocking
+):
+    """An account blocked before the re-issue (say, by an admin) is never unblocked."""
+    mock_state, mock_block = auth0_blocking
+    mock_state.return_value = "blocked"
+    target = _reissue_target(db, "vera")
+
+    with patch.object(
+        admin_endpoints.auth0_service,
+        "create_user_for_admin_migration",
+        side_effect=Auth0EmailAlreadyExistsError("taken@example.com"),
+    ):
+        response = _reissue(client, admin_user, target)
+
+    assert response.status_code == 400
+    mock_block.assert_not_called()
+
+
+def test_reissue_warns_when_old_delete_returns_false(
+    db: Session, client: TestClient, admin_user: User, admin_auth_patch
+):
+    target = _reissue_target(db, "wren")
+
+    with patch.object(
+        admin_endpoints.auth0_service,
+        "create_user_for_admin_migration",
+        return_value={"user_id": "auth0|wren-new"},
+    ), patch.object(admin_endpoints.auth0_service, "delete_user", return_value=False):
+        response = _reissue(client, admin_user, target)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert "auth0|wren-old is blocked but could not be deleted" in body["warning"]
+    db.refresh(target)
+    assert target.auth0_user_id == "auth0|wren-new"
+
+
+def test_reissue_skips_delete_when_old_identity_already_gone(
+    db: Session, client: TestClient, admin_user: User, admin_auth_patch, auth0_blocking
+):
+    mock_state, mock_block = auth0_blocking
+    mock_state.return_value = "missing"
+    target = _reissue_target(db, "xena")
+
+    with patch.object(
+        admin_endpoints.auth0_service,
+        "create_user_for_admin_migration",
+        return_value={"user_id": "auth0|xena-new"},
+    ), patch.object(admin_endpoints.auth0_service, "delete_user") as mock_delete:
+        response = _reissue(client, admin_user, target)
+
+    assert response.status_code == 200
+    assert response.json()["warning"] is None
+    mock_block.assert_not_called()
+    mock_delete.assert_not_called()

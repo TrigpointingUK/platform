@@ -153,6 +153,8 @@ function LegacyMigrationCard({ getAccessTokenSilently }: LegacyMigrationCardProp
   const [isMigrating, setIsMigrating] = useState(false);
   const [migrationError, setMigrationError] = useState<string | null>(null);
   const [migrationMessage, setMigrationMessage] = useState<string | null>(null);
+  // Only shown alongside migrationMessage, so clearing that hides it too.
+  const [migrationWarning, setMigrationWarning] = useState<string | null>(null);
   const [migrationWasReissue, setMigrationWasReissue] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [allowMigrated, setAllowMigrated] = useState(false);
@@ -320,6 +322,7 @@ function LegacyMigrationCard({ getAccessTokenSilently }: LegacyMigrationCardProp
             );
 
         setMigrationMessage(response.message);
+        setMigrationWarning(response.warning ?? null);
         setMigrationWasReissue(isReissue);
         setEmail(response.email);
         setResults((prev) =>
@@ -551,6 +554,15 @@ function LegacyMigrationCard({ getAccessTokenSilently }: LegacyMigrationCardProp
                 </p>
               ) : null}
             </div>
+
+            {migrationMessage && migrationWarning ? (
+              <div
+                role="alert"
+                className="rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/30 px-3 py-2 text-sm text-amber-800 dark:text-amber-300"
+              >
+                {migrationWarning}
+              </div>
+            ) : null}
 
             {migrationMessage ? (
               <div>
