@@ -8,12 +8,22 @@ from typing import Optional, Tuple
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from api.core.config import settings
-from api.utils.image_limits import check_decode_limits
+from api.utils.image_limits import check_decode_limits, check_raw_limits
 
 logger = logging.getLogger(__name__)
+
+# Only these Pillow plugins may parse an avatar upload, so member bytes never
+# reach the other format parsers (TIFF, PSD, EPS, ...). iOS Safari converts
+# HEIC to JPEG when the file input doesn't ask for HEIC, and Pillow can't read
+# HEIC without the pillow-heif plugin anyway.
+AVATAR_OPEN_FORMATS = ("JPEG", "PNG", "WEBP")
+# MPO (the JPEG variant iPhones write for photos with depth data) has no
+# opener of its own: the JPEG plugin returns it, so it is accepted here only.
+AVATAR_FORMATS = (*AVATAR_OPEN_FORMATS, "MPO")
+UNSUPPORTED_FORMAT = "Only JPEG, PNG, and WebP images are supported"
 
 
 class AvatarService:
@@ -43,16 +53,22 @@ class AvatarService:
         if len(image_bytes) < 100:
             return False, "File is too small to be a valid image"
 
+        # Cap the JPEG marker and scan count on the raw bytes: Pillow's header
+        # parse in Image.open walks every marker itself. PNG/WebP pass through.
+        reason = check_raw_limits(image_bytes)
+        if reason:
+            return False, reason
+
         try:
-            with Image.open(io.BytesIO(image_bytes)) as img:
-                if img.format not in ("JPEG", "PNG", "WEBP", "MPO"):
-                    return False, "Only JPEG, PNG, and WebP images are supported"
+            with Image.open(
+                io.BytesIO(image_bytes), formats=AVATAR_OPEN_FORMATS
+            ) as img:
+                if img.format not in AVATAR_FORMATS:
+                    return False, UNSUPPORTED_FORMAT
                 width, height = img.size
                 if width < 50 or height < 50:
                     return False, "Image must be at least 50x50 pixels"
-                reason = check_decode_limits(
-                    image_bytes, img, settings.AVATAR_MAX_PIXELS
-                )
+                reason = check_decode_limits(img, settings.AVATAR_MAX_PIXELS)
                 if reason:
                     return False, reason
                 # Decode fully to catch corrupt data; for JPEGs, decode at up
@@ -60,6 +76,8 @@ class AvatarService:
                 img.draft(None, (1, 1))
                 img.load()
             return True, "Image is valid"
+        except UnidentifiedImageError:
+            return False, UNSUPPORTED_FORMAT
         except Exception as e:
             logger.error(f"Avatar image validation failed: {e}")
             return False, f"Invalid image file: {e}"
@@ -68,11 +86,16 @@ class AvatarService:
         """
         Process avatar: apply EXIF orientation, resize to square, convert to JPEG.
         """
+        reason = check_raw_limits(image_bytes)
+        if reason:
+            logger.error(f"Avatar image rejected before processing: {reason}")
+            return None
+
         try:
-            with Image.open(io.BytesIO(image_bytes)) as img:
-                reason = check_decode_limits(
-                    image_bytes, img, settings.AVATAR_MAX_PIXELS
-                )
+            with Image.open(
+                io.BytesIO(image_bytes), formats=AVATAR_OPEN_FORMATS
+            ) as img:
+                reason = check_decode_limits(img, settings.AVATAR_MAX_PIXELS)
                 if reason:
                     logger.error(f"Avatar image rejected before processing: {reason}")
                     return None

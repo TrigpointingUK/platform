@@ -9,7 +9,7 @@ from typing import Optional, Tuple
 from PIL import Image, ImageOps
 
 from api.core.config import settings
-from api.utils.image_limits import check_decode_limits
+from api.utils.image_limits import check_decode_limits, check_raw_limits
 
 logger = logging.getLogger(__name__)
 
@@ -37,11 +37,15 @@ class ImageProcessor:
             Tuple of (processed_image_bytes, thumbnail_bytes, image_dimensions, thumbnail_dimensions)
         """
         try:
+            # Bound Pillow's header parse before it starts (see check_raw_limits)
+            reason = check_raw_limits(image_bytes)
+            if reason:
+                logger.error(f"Image rejected before processing: {reason}")
+                return None, None, None, None
+
             # Open image and apply EXIF orientation
             with Image.open(io.BytesIO(image_bytes)) as img:
-                reason = check_decode_limits(
-                    image_bytes, img, settings.MAX_IMAGE_PIXELS
-                )
+                reason = check_decode_limits(img, settings.MAX_IMAGE_PIXELS)
                 if reason:
                     logger.error(f"Image rejected before processing: {reason}")
                     return None, None, None, None
@@ -177,13 +181,16 @@ class ImageProcessor:
             ):
                 return False, "Only JPEG images are supported"
 
+            # Cap the JPEG marker and scan count on the raw bytes: Pillow's
+            # header parse in Image.open walks every marker itself.
+            reason = check_raw_limits(image_bytes)
+            if reason:
+                return False, reason
+
             # Try to open and validate the image with PIL
             with Image.open(io.BytesIO(image_bytes)) as img:
-                # Check the header-declared size and JPEG scan count before
-                # decoding anything.
-                reason = check_decode_limits(
-                    image_bytes, img, settings.MAX_IMAGE_PIXELS
-                )
+                # Check the header-declared size before decoding anything.
+                reason = check_decode_limits(img, settings.MAX_IMAGE_PIXELS)
                 if reason:
                     return False, reason
 

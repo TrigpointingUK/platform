@@ -1,6 +1,6 @@
 """
-Tests for pre-decode image limits (pixel count and JPEG scan count) and their
-use in photo and avatar uploads.
+Tests for pre-decode image limits (pixel count, JPEG scan and marker count)
+and their use in photo and avatar uploads.
 """
 
 import io
@@ -16,6 +16,7 @@ from api.utils.image_limits import (
     MAX_JPEG_MARKERS,
     MAX_JPEG_SCANS,
     check_decode_limits,
+    check_raw_limits,
     jpeg_exceeds_scan_limit,
 )
 
@@ -38,6 +39,21 @@ def _many_scan_jpeg(extra_scans: int = MAX_JPEG_SCANS + 50) -> bytes:
     assert data.endswith(b"\xff\xd9")
     last_scan = data[data.rfind(b"\xff\xda") : -2]
     return data[:-2] + last_scan * extra_scans + b"\xff\xd9"
+
+
+def _exif_flood_jpeg(segments: int = MAX_JPEG_MARKERS + 1) -> bytes:
+    """SOI followed by many tiny 'Exif' APP1 segments and no frame or scan.
+
+    Pillow's header parser joins every Exif APP1 payload with ``+=``, so the
+    cost of Image.open grows with the square of the segment count.
+    """
+    app1 = b"\xff\xe1\x00\x10" + b"Exif\x00\x00" + b"\x00" * 8
+    return b"\xff\xd8" + app1 * segments
+
+
+def _no_open():
+    """Fail the test if Image.open is reached."""
+    return patch.object(Image, "open", side_effect=AssertionError("opened"))
 
 
 def _bomb_jpeg(width: int = 10_000, height: int = 7_000) -> bytes:
@@ -124,25 +140,45 @@ class TestJpegScanLimit:
             jpeg_exceeds_scan_limit(data[:cut])
 
 
+class TestCheckRawLimits:
+    def test_normal_jpeg_passes(self):
+        assert check_raw_limits(_jpeg()) is None
+        assert check_raw_limits(_jpeg(progressive=True)) is None
+
+    def test_non_jpeg_passes(self):
+        buf = io.BytesIO()
+        Image.new("RGB", (60, 60)).save(buf, format="PNG")
+        assert check_raw_limits(buf.getvalue()) is None
+
+    def test_too_many_scans(self):
+        reason = check_raw_limits(_many_scan_jpeg())
+        assert reason and "scans" in reason
+
+    def test_exif_segment_flood(self):
+        reason = check_raw_limits(_exif_flood_jpeg())
+        assert reason and "markers" in reason
+
+    def test_large_exif_segment_flood_is_fast(self):
+        """A 20 MB flood would take Image.open hours; the cap stops early."""
+        data = _exif_flood_jpeg(segments=1_100_000)
+        start = time.perf_counter()
+        assert check_raw_limits(data) is not None
+        assert time.perf_counter() - start < 1.0
+
+
 class TestCheckDecodeLimits:
     def test_normal_jpeg_passes(self):
         data = _jpeg()
         with Image.open(io.BytesIO(data)) as img:
-            assert check_decode_limits(data, img, 1_000_000) is None
+            assert check_decode_limits(img, 1_000_000) is None
 
     def test_pixel_limit_inclusive(self):
         data = _jpeg(300, 200)
         with Image.open(io.BytesIO(data)) as img:
-            assert check_decode_limits(data, img, 60_000) is None
+            assert check_decode_limits(img, 60_000) is None
         with Image.open(io.BytesIO(data)) as img:
-            reason = check_decode_limits(data, img, 59_999)
+            reason = check_decode_limits(img, 59_999)
         assert reason and "megapixels" in reason
-
-    def test_too_many_scans(self):
-        data = _many_scan_jpeg()
-        with Image.open(io.BytesIO(data)) as img:
-            reason = check_decode_limits(data, img, 1_000_000)
-        assert reason and "scans" in reason
 
     def test_global_pillow_backstop_lowered(self):
         assert Image.MAX_IMAGE_PIXELS == max(
@@ -164,6 +200,17 @@ class TestPhotoUploadLimits:
             ok, msg = ImageProcessor().validate_image(data)
         assert ok is False
         assert "scans" in msg
+
+    def test_validate_rejects_exif_flood_before_open(self):
+        with _no_open():
+            ok, msg = ImageProcessor().validate_image(_exif_flood_jpeg())
+        assert ok is False
+        assert "markers" in msg
+
+    def test_process_rejects_exif_flood_before_open(self):
+        with _no_open():
+            result = ImageProcessor().process_image(_exif_flood_jpeg())
+        assert result == (None, None, None, None)
 
     def test_validate_accepts_progressive_jpeg(self):
         ok, _ = ImageProcessor().validate_image(_jpeg(progressive=True))
@@ -196,7 +243,7 @@ class TestPhotoUploadLimits:
         assert dims == (375, 500)
 
 
-class TestAvatarUploadScanLimit:
+class TestAvatarUploadLimits:
     def test_validate_rejects_many_scans_without_decoding(self):
         data = _many_scan_jpeg()
         with patch.object(Image.Image, "load", side_effect=AssertionError("decoded")):
@@ -208,3 +255,19 @@ class TestAvatarUploadScanLimit:
         data = _many_scan_jpeg()
         with patch.object(Image.Image, "load", side_effect=AssertionError("decoded")):
             assert AvatarService().process_image(data) is None
+
+    def test_validate_rejects_exif_flood_before_open(self):
+        with _no_open():
+            ok, msg = AvatarService().validate_image(_exif_flood_jpeg())
+        assert ok is False
+        assert "markers" in msg
+
+    def test_process_rejects_exif_flood_before_open(self):
+        with _no_open():
+            assert AvatarService().process_image(_exif_flood_jpeg()) is None
+
+    def test_validate_accepts_png(self):
+        buf = io.BytesIO()
+        Image.new("RGB", (60, 60), color="red").save(buf, format="PNG")
+        ok, _ = AvatarService().validate_image(buf.getvalue())
+        assert ok is True

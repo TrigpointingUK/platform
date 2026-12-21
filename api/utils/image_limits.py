@@ -1,7 +1,7 @@
 """
 Pre-decode limits for user-uploaded images.
 
-Pillow's Image.open only parses the header, so the checks here run before any
+Pillow's Image.open only parses the header, so these checks run before any
 pixel data is decoded. They bound two kinds of decode cost that the upload
 byte-size limits don't:
 
@@ -11,6 +11,9 @@ byte-size limits don't:
   decoder walks every block of a component for each one. A few MB of cheap
   scans can hold a worker for minutes, even under the pixel limit. We count
   SOS markers before decoding.
+- CPU in the header parse itself: Image.open walks every JPEG marker before
+  the first scan, so the marker count must be capped on the raw bytes, before
+  Image.open is called.
 """
 
 import re
@@ -33,8 +36,6 @@ MAX_JPEG_MARKERS = 2000
 # warns above MAX_IMAGE_PIXELS and raises DecompressionBombError above twice
 # that. Our explicit per-upload limits are at or below this value.
 Image.MAX_IMAGE_PIXELS = max(settings.MAX_IMAGE_PIXELS, settings.AVATAR_MAX_PIXELS)
-
-_JPEG_FORMATS = ("JPEG", "MPO")
 
 # The next real marker: 0xFF followed by a code that isn't byte stuffing (00),
 # TEM (01), RSTn (D0-D7), a stray SOI (D8) or another 0xFF, none of which
@@ -85,19 +86,27 @@ def jpeg_exceeds_scan_limit(
     return True
 
 
-def check_decode_limits(
-    image_bytes: bytes, img: Image.Image, max_pixels: int
-) -> Optional[str]:
+def check_raw_limits(image_bytes: bytes) -> Optional[str]:
+    """Return a user-facing reason to reject ``image_bytes``, or None.
+
+    Call this on the raw upload *before* ``Image.open``. Pillow's JPEG header
+    parser walks every marker up to the first scan, with no segment limit, and
+    joins repeated EXIF APP1 segments by copying the whole buffer each time
+    (quadratic in the number of segments, with the GIL held). The marker cap
+    here bounds that walk. Non-JPEG data passes through.
+    """
+    if jpeg_exceeds_scan_limit(image_bytes):
+        return "JPEG has too many progressive scans or markers"
+    return None
+
+
+def check_decode_limits(img: Image.Image, max_pixels: int) -> Optional[str]:
     """Return a user-facing reason to reject ``img`` before decoding, or None.
 
-    ``img`` must be freshly opened from ``image_bytes`` and not yet loaded.
+    ``img`` must be freshly opened and not yet loaded, from bytes that have
+    already passed ``check_raw_limits``.
     """
     width, height = img.size
     if width * height > max_pixels:
         return f"Image exceeds maximum of {max_pixels // 1_000_000} megapixels"
-
-    if img.format in _JPEG_FORMATS:
-        if jpeg_exceeds_scan_limit(image_bytes):
-            return "JPEG has too many progressive scans or markers"
-
     return None

@@ -59,6 +59,37 @@ class TestAvatarValidation:
         ok, msg = service.validate_image(_make_png())
         assert ok is True
 
+    def test_valid_webp(self):
+        img = Image.new("RGB", (300, 300), color=(10, 20, 30))
+        buf = io.BytesIO()
+        img.save(buf, format="WEBP")
+        ok, _ = AvatarService().validate_image(buf.getvalue())
+        assert ok is True
+
+    def test_valid_mpo(self):
+        """iPhone photos with depth data are MPO: JPEG frames plus an index."""
+        frames = [Image.new("RGB", (300, 300), color=c) for c in ("red", "blue")]
+        buf = io.BytesIO()
+        frames[0].save(buf, format="MPO", save_all=True, append_images=frames[1:])
+        data = buf.getvalue()
+        with Image.open(io.BytesIO(data)) as img:
+            assert img.format == "MPO"
+        service = AvatarService()
+        ok, _ = service.validate_image(data)
+        assert ok is True
+        assert service.process_image(data) is not None
+
+    def test_other_format_rejected_without_other_parsers(self):
+        """A GIF (or TIFF, PSD, ...) never reaches its Pillow plugin."""
+        img = Image.new("RGB", (300, 300), color=(10, 20, 30))
+        for fmt in ("GIF", "TIFF", "BMP"):
+            buf = io.BytesIO()
+            img.save(buf, format=fmt)
+            ok, msg = AvatarService().validate_image(buf.getvalue())
+            assert ok is False, fmt
+            assert msg == "Only JPEG, PNG, and WebP images are supported"
+            assert AvatarService().process_image(buf.getvalue()) is None
+
     def test_too_small_file(self):
         service = AvatarService()
         ok, msg = service.validate_image(b"tiny")
