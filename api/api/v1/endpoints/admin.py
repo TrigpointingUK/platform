@@ -2156,6 +2156,7 @@ def delete_orphaned_log_endpoint(
     )
 
     from api.models.tphoto import TPhoto
+    from api.models.user import TLog
     from api.services.photo_storage import forget_opengraph_cards, hide_deleted_photos
 
     photo_ids = [
@@ -2164,6 +2165,7 @@ def delete_orphaned_log_endpoint(
         .filter(TPhoto.tlog_id == log_id, TPhoto.deleted_ind != "Y")
         .all()
     ]
+    orphan_trig_id = db.query(TLog.trig_id).filter(TLog.id == log_id).scalar()
 
     success = tlog_crud.delete_orphaned_log(db, log_id)
 
@@ -2175,7 +2177,9 @@ def delete_orphaned_log_endpoint(
 
     # delete_orphaned_log soft-deleted the photos; now hide their files (#50).
     hide_deleted_photos(db, photo_ids, reason="orphaned_log_deleted")
-    forget_opengraph_cards(log_ids=[log_id])
+    # When the log still names its (deleted) trig, that trig's card and its other
+    # logs' cards may show these photos. A NULL trig_id is skipped.
+    forget_opengraph_cards(db, log_ids=[log_id], trig_ids=[orphan_trig_id])
 
     logger.info(
         json.dumps(

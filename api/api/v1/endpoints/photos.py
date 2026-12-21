@@ -658,9 +658,9 @@ def delete_photo(
     if not ok:
         raise HTTPException(status_code=404, detail="Photo not found")
     hide_deleted_photos(db, [photo_id], reason="photo_deleted")
-    # The log's card and the trig's card may show this photo; they regenerate
-    # without it on the next request.
-    forget_opengraph_cards(log_ids=[int(tlog.id)], trig_ids=[int(tlog.trig_id)])
+    # The trig's card and the cards of logs on the trig may show this photo; they
+    # regenerate without it on the next request.
+    forget_opengraph_cards(db, log_ids=[int(tlog.id)], trig_ids=[int(tlog.trig_id)])
     return None
 
 

@@ -9,16 +9,17 @@ content-rich SEO HTML for search engine crawlers (Googlebot, bingbot).
 import logging
 import time
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from api.crud.area import get_county_name_for_trig
 from api.db.database import get_db
 from api.models import TLog, Trig
-from api.models.user import User
+from api.models.user import TLOG_NOT_DRAFT, User
 from api.services.opengraph_service import OpenGraphService
 from api.utils.condition_mapping import get_condition_description
+from api.utils.ip_address import get_client_ip
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,7 @@ def _canonical_base() -> str:
 )
 def get_trig_opengraph_html(
     trig_id: int,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     """Return an HTML page with OG meta tags and structured data for a trig.
@@ -55,7 +57,9 @@ def get_trig_opengraph_html(
 
     svc = OpenGraphService()
     try:
-        image_url = svc.get_or_create_trig_image(trig_id, db)
+        image_url = svc.get_or_create_trig_image(
+            trig_id, db, client_ip=get_client_ip(request)
+        )
     except Exception as e:
         logger.error("Failed to generate OG image for trig %d: %s", trig_id, e)
         image_url = ""
@@ -95,6 +99,7 @@ def get_trig_opengraph_html(
 )
 def get_trig_opengraph_image(
     trig_id: int,
+    request: Request,
     refresh: bool = False,
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
@@ -107,7 +112,9 @@ def get_trig_opengraph_image(
     try:
         if refresh:
             svc.delete_image("trigs", trig_id)
-        image_url = svc.get_or_create_trig_image(trig_id, db)
+        image_url = svc.get_or_create_trig_image(
+            trig_id, db, client_ip=get_client_ip(request)
+        )
     except Exception as e:
         logger.error("Failed to generate OG image for trig %d: %s", trig_id, e)
         raise HTTPException(status_code=500, detail="Image generation failed")
@@ -124,10 +131,12 @@ def get_trig_opengraph_image(
 )
 def get_log_opengraph_html(
     log_id: int,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     """Return an HTML page with OG meta tags for a log (consumed by social media crawlers)."""
-    log = db.query(TLog).filter(TLog.id == log_id).first()
+    # Draft logs are private to their owner, so they are not found here (as in get_log).
+    log = db.query(TLog).filter(TLog.id == log_id, TLOG_NOT_DRAFT).first()
     if not log:
         raise HTTPException(status_code=404, detail="Log not found")
 
@@ -136,7 +145,9 @@ def get_log_opengraph_html(
 
     svc = OpenGraphService()
     try:
-        image_url = svc.get_or_create_log_image(log_id, db)
+        image_url = svc.get_or_create_log_image(
+            log_id, db, client_ip=get_client_ip(request)
+        )
     except Exception as e:
         logger.error("Failed to generate OG image for log %d: %s", log_id, e)
         image_url = ""
@@ -169,11 +180,13 @@ def get_log_opengraph_html(
 )
 def get_log_opengraph_image(
     log_id: int,
+    request: Request,
     refresh: bool = False,
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     """Generate the OG image if needed and redirect to the S3 URL."""
-    log = db.query(TLog).filter(TLog.id == log_id).first()
+    # Draft logs are private to their owner, so they are not found here (as in get_log).
+    log = db.query(TLog).filter(TLog.id == log_id, TLOG_NOT_DRAFT).first()
     if not log:
         raise HTTPException(status_code=404, detail="Log not found")
 
@@ -181,7 +194,9 @@ def get_log_opengraph_image(
     try:
         if refresh:
             svc.delete_image("logs", log_id)
-        image_url = svc.get_or_create_log_image(log_id, db)
+        image_url = svc.get_or_create_log_image(
+            log_id, db, client_ip=get_client_ip(request)
+        )
     except Exception as e:
         logger.error("Failed to generate OG image for log %d: %s", log_id, e)
         raise HTTPException(status_code=500, detail="Image generation failed")

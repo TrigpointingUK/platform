@@ -489,20 +489,32 @@ def hide_deleted_photos(db: Session, photo_ids: Iterable[int], *, reason: str) -
 
 
 def forget_opengraph_cards(
-    *, log_ids: Iterable[int] = (), trig_ids: Iterable[int] = ()
+    db: Session, *, log_ids: Iterable[int] = (), trig_ids: Iterable[Optional[int]] = ()
 ) -> None:
     """Delete the OG cards that may show deleted photos or a deleted member (#27, #32).
 
-    Cards are regenerated on demand, so deleting one is always safe. A card for a log
-    that no longer exists is never regenerated, which is the point.
+    A photo can appear in more cards than its own log's. A trig card shows photos
+    from any log on the trig, and a log card fills its empty slots with photos
+    from other logs on the same trig. So for each trig given, the trig card and
+    the card of every log on that trig are deleted. Pass the trigs whenever
+    photos were deleted, and only the logs when just the member's name or avatar
+    must go.
+
+    Cards are regenerated on demand, so deleting one is always safe. A card for a
+    log that no longer exists is never regenerated, which is the point.
     """
     from api.services.opengraph_service import OpenGraphService
 
+    trigs = {int(t) for t in trig_ids if t is not None}
+    logs = {int(i) for i in log_ids}
     try:
-        og = OpenGraphService()
-        for log_id in set(log_ids):
-            og.delete_image("logs", int(log_id))
-        for trig_id in set(trig_ids):
-            og.delete_image("trigs", int(trig_id))
+        if trigs:
+            logs.update(
+                int(lid)
+                for (lid,) in db.query(TLog.id).filter(TLog.trig_id.in_(trigs)).all()
+            )
+        OpenGraphService().delete_images(
+            [("trigs", t) for t in trigs] + [("logs", i) for i in logs]
+        )
     except Exception:
         logger.exception("Deleting OpenGraph cards failed")

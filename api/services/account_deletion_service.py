@@ -89,6 +89,16 @@ def _collect_log_ids_for_user(db: Session, user_id: int) -> list[int]:
     return [int(r[0]) for r in rows]
 
 
+def _collect_trig_ids_for_user(db: Session, user_id: int) -> list[int]:
+    rows = (
+        db.query(TLog.trig_id)
+        .filter(TLog.user_id == user_id, TLog.trig_id.isnot(None))
+        .distinct()
+        .all()
+    )
+    return sorted(int(r[0]) for r in rows)
+
+
 def _soft_delete_and_hide_user_photos(db: Session, user_id: int) -> Tuple[int, int]:
     """
     Mark all of the member's photos deleted and hide their S3 objects.
@@ -145,14 +155,18 @@ def _purge_user_logs_and_photos(db: Session, user_id: int) -> Tuple[int, int, in
     return len(log_ids), photos_deleted, not_hidden
 
 
-def _forget_member_everywhere(db: Session, user_id: int, log_ids: list[int]) -> None:
+def _forget_member_everywhere(
+    db: Session, user_id: int, log_ids: list[int], photo_trig_ids: list[int]
+) -> None:
     """Remove derived copies of the member's identity after deletion (#32, #33).
 
-    Deletes the OG cards of their logs (name and avatar) and clears every cached
-    response that can embed their username. This is a rare operation, so clearing
-    whole resource families is acceptable.
+    Deletes the OG cards of their logs (name and avatar) and, when their photos
+    were deleted, the cards of the trigs they logged and of every log on those
+    trigs, any of which may show their photos. Then clears every cached response
+    that can embed their username. This is a rare operation, so clearing whole
+    resource families is acceptable.
     """
-    forget_opengraph_cards(log_ids=log_ids)
+    forget_opengraph_cards(db, log_ids=log_ids, trig_ids=photo_trig_ids)
     invalidate_user_caches(user_id=user_id)
     invalidate_user_caches()
     invalidate_patterns(
@@ -249,6 +263,7 @@ def execute_account_deletion(
 
     if mode == AccountDeletionMode.purge_all:
         member_log_ids = _collect_log_ids_for_user(db, user_id)
+        member_trig_ids = _collect_trig_ids_for_user(db, user_id)
         logs_deleted, photos_deleted, s3_failures = _purge_user_logs_and_photos(
             db, user_id
         )
@@ -270,7 +285,7 @@ def execute_account_deletion(
             logger.warning(
                 "Avatar delete failed during purge", extra={"error": str(exc)}
             )
-        _forget_member_everywhere(db, user_id, member_log_ids)
+        _forget_member_everywhere(db, user_id, member_log_ids, member_trig_ids)
 
         details = [
             "User row deleted: yes",
@@ -362,7 +377,16 @@ def execute_account_deletion(
         db.query(func.count(TLog.id)).filter(TLog.user_id == user_id).scalar() or 0
     )
 
-    _forget_member_everywhere(db, user_id, _collect_log_ids_for_user(db, user_id))
+    _forget_member_everywhere(
+        db,
+        user_id,
+        _collect_log_ids_for_user(db, user_id),
+        (
+            _collect_trig_ids_for_user(db, user_id)
+            if mode == AccountDeletionMode.anonymise_delete_photos
+            else []
+        ),
+    )
 
     details = [
         "User row deleted: no",

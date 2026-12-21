@@ -204,6 +204,7 @@ def get_sitemap_photos(db: Session = Depends(get_db)):
         JOIN tphoto tp ON tp.tlog_id = tl.id
         WHERE tp.deleted_ind = 'N'
           AND tp.public_ind = 'Y'
+          AND tl.status <> 'D'  -- drafts are private (see TLOG_NOT_DRAFT)
         ORDER BY t.id
     """)).fetchall()
 
