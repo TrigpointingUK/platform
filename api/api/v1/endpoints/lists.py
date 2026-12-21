@@ -18,6 +18,9 @@ from api.crud import trig_list as trig_list_crud
 from api.models.trig_list import TrigList
 from api.models.user import User
 from api.schemas.trig_list import (
+    DefaultListSyncRequest,
+    DefaultListSyncResponse,
+    DefaultListSyncSkipped,
     DefaultListTrigIdsResponse,
     TrigListCreate,
     TrigListItemCreate,
@@ -34,6 +37,7 @@ from api.schemas.trig_list import (
     TrigSummary,
 )
 from api.services.cache_service import cache_delete, cache_get, cache_set
+from api.services.list_limits import alert_list_cap_breach
 
 logger = get_logger(__name__)
 
@@ -68,6 +72,31 @@ def _invalidate_default_cache_if_list_is_default(
     )
     if owner_default_id == trig_list.id:
         _invalidate_default_list_trig_ids_cache(int(trig_list.owner_id))  # type: ignore[arg-type]
+
+
+def _report_cap_breach(
+    db: Session, trig_list: TrigList, actor: User, refused: int, source: str
+) -> None:
+    """Tell ops that ``actor`` tried to add ``refused`` trigs to a full list."""
+    owner = (
+        actor
+        if actor.id == trig_list.owner_id
+        else db.query(User).filter(User.id == trig_list.owner_id).first()
+    )
+    alert_list_cap_breach(
+        list_id=int(trig_list.id),  # type: ignore[arg-type]
+        list_name=str(trig_list.name),
+        owner_id=int(trig_list.owner_id),  # type: ignore[arg-type]
+        owner_name=str(owner.name) if owner is not None else "?",
+        actor_id=int(actor.id),  # type: ignore[arg-type]
+        refused=refused,
+        source=source,
+    )
+
+
+_LIST_FULL_DETAIL = (
+    f"This list already holds the maximum of {trig_list_crud.MAX_ITEMS_PER_LIST} trigs"
+)
 
 
 router = APIRouter()
@@ -322,8 +351,15 @@ def toggle_trig_in_default_list(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Toggle a trig in/out of the user's default list (lazy-creates if needed)."""
-    default_list = trig_list_crud.ensure_default_list(db, current_user.id)  # type: ignore[arg-type]
+    """Toggle a trig in/out of the user's default list (lazy-creates if needed).
+
+    Not idempotent: a retried request undoes the first. Clients that queue
+    changes (the Android app) should use ``POST /lists/default/sync``.
+    """
+    try:
+        default_list = trig_list_crud.ensure_default_list(db, current_user.id)  # type: ignore[arg-type]
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     existing = trig_list_crud.get_item_by_list_and_trig(db, default_list.id, trig_id)  # type: ignore[arg-type]
     if existing:
         trig_list_crud.remove_item(db, existing)
@@ -331,10 +367,62 @@ def toggle_trig_in_default_list(
         _invalidate_default_list_trig_ids_cache(int(current_user.id))  # type: ignore[arg-type]
         return {"action": "removed", "list_id": default_list.id, "trig_id": trig_id}
     else:
-        trig_list_crud.add_item(db, default_list.id, trig_id, current_user.id)  # type: ignore[arg-type]
+        try:
+            trig_list_crud.add_item(db, default_list.id, trig_id, current_user.id)  # type: ignore[arg-type]
+        except trig_list_crud.ListFullError:
+            _report_cap_breach(db, default_list, current_user, 1, "default toggle")
+            raise HTTPException(status_code=400, detail=_LIST_FULL_DETAIL)
         db.commit()
         _invalidate_default_list_trig_ids_cache(int(current_user.id))  # type: ignore[arg-type]
         return {"action": "added", "list_id": default_list.id, "trig_id": trig_id}
+
+
+@router.post("/default/sync", response_model=DefaultListSyncResponse)
+def sync_default_list(
+    data: DefaultListSyncRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Apply adds and removes to the user's default list and return its contents.
+
+    Built for clients that keep marks offline and send them later (the Android
+    app), so it is idempotent: adding a trig already on the list, or removing
+    one that is not, does nothing, and a retried request changes nothing more.
+    ``remove`` is applied before ``add``. Send empty lists to just read the
+    state.
+
+    The default list ("Marked") is created only when there is something to
+    add. Trigs that cannot be added are reported in ``skipped`` rather than
+    failing the request: ``unknown_trig``, ``list_full`` (the list holds the
+    maximum number of trigs; ops are alerted) or ``no_default_list`` (no
+    default list, and the user already has the maximum number of lists).
+    """
+    result = trig_list_crud.sync_default_list(
+        db,
+        int(current_user.id),  # type: ignore[arg-type]
+        add=data.add,
+        remove=data.remove,
+    )
+    trig_list = result.trig_list
+    list_id = int(trig_list.id) if trig_list is not None else None  # type: ignore[arg-type]
+    list_name = str(trig_list.name) if trig_list is not None else None
+    db.commit()
+    if result.changed:
+        _invalidate_default_list_trig_ids_cache(int(current_user.id))  # type: ignore[arg-type]
+    if result.over_cap and trig_list is not None:
+        _report_cap_breach(
+            db, trig_list, current_user, result.over_cap, "default list sync"
+        )
+    return DefaultListSyncResponse(
+        list_id=list_id,
+        list_name=list_name,
+        trig_ids=result.trig_ids,
+        skipped=[
+            DefaultListSyncSkipped(trig_id=t, reason=reason)  # type: ignore[arg-type]
+            for t, reason in result.skipped
+        ],
+    )
 
 
 @router.post("/{list_id}/set-default", status_code=200)
@@ -367,7 +455,11 @@ def toggle_trig_in_list(
         _invalidate_default_cache_if_list_is_default(db, trig_list)
         return {"action": "removed", "list_id": list_id, "trig_id": trig_id}
     else:
-        trig_list_crud.add_item(db, list_id, trig_id, current_user.id)  # type: ignore[arg-type]
+        try:
+            trig_list_crud.add_item(db, list_id, trig_id, current_user.id)  # type: ignore[arg-type]
+        except trig_list_crud.ListFullError:
+            _report_cap_breach(db, trig_list, current_user, 1, "list toggle")
+            raise HTTPException(status_code=400, detail=_LIST_FULL_DETAIL)
         db.commit()
         _invalidate_default_cache_if_list_is_default(db, trig_list)
         return {"action": "added", "list_id": list_id, "trig_id": trig_id}
@@ -507,6 +599,9 @@ def add_item(
             metadata=data.metadata,
         )
         db.commit()
+    except trig_list_crud.ListFullError as e:
+        _report_cap_breach(db, trig_list, current_user, 1, "add list item")
+        raise HTTPException(status_code=400, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     _invalidate_default_cache_if_list_is_default(db, trig_list)
