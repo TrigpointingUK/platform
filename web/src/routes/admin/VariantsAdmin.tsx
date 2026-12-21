@@ -16,6 +16,7 @@ import Spinner from "../../components/ui/Spinner";
 import Input from "../../components/ui/Input";
 import Label from "../../components/ui/Label";
 import AlertDialog from "../../components/ui/AlertDialog";
+import { apiErrorMessage } from "../../lib/apiError";
 import {
   Dialog,
   DialogContent,
@@ -56,18 +57,6 @@ function toCode(name: string): string {
     .replace(/[^A-Z0-9]+/g, "_")
     .replace(/^[0-9_]+|_+$/g, "")
     .slice(0, 20);
-}
-
-/** The API's explanation from a failed request, if it gave one */
-function errorMessage(err: unknown, fallback: string): string {
-  if (!(err instanceof Error)) return fallback;
-  try {
-    const detail: unknown = JSON.parse(err.message.replace(/^HTTP \d+: /, "")).detail;
-    if (typeof detail === "string") return detail;
-  } catch {
-    // Not a JSON error body
-  }
-  return err.message;
 }
 
 function nextSortOrder(group: VariantGroupAdmin | undefined): number {
@@ -583,7 +572,7 @@ export default function VariantsAdmin() {
       return true;
     } catch (err) {
       console.error(`${failure}:`, err);
-      toast.error(errorMessage(err, failure));
+      toast.error(apiErrorMessage(err, failure));
       return false;
     } finally {
       setIsSubmitting(false);

@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAuth0 } from "@auth0/auth0-react";
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
+import { apiErrorMessage } from "../lib/apiError";
 import Card from "../components/ui/Card";
 import Spinner from "../components/ui/Spinner";
 import EditableField from "../components/ui/EditableField";
@@ -47,7 +48,7 @@ export default function UserProfile() {
   const { getAccessTokenSilently, user: authUser } = useAuth0();
   const [tokenScopes, setTokenScopes] = useState<string[]>([]);
   const [uploadedAvatarUrl, setUploadedAvatarUrl] = useState<string | null>(null);
-  
+
   // Always fetch "me" for the viewer's own prefs and identity
   const { data: currentUserProfile } = useUserProfile("me");
 
@@ -124,6 +125,8 @@ export default function UserProfile() {
       queryClient.invalidateQueries({ queryKey: ["user", "profile"] });
     } catch (error) {
       console.error(`Failed to update ${field}:`, error);
+      // EditableField puts the old value back; tell the member why
+      toast.error(apiErrorMessage(error, "Could not save your change. Please try again."));
       throw error;
     }
   };
@@ -303,7 +306,7 @@ export default function UserProfile() {
             <div className="flex flex-col gap-6 xl:w-auto xl:flex-shrink-0 min-w-0">
               <AnimatedUserMap userId={displayUserId} height={400} autoPlay />
               <div className="flex justify-center items-center w-full">
-                <img 
+                <img
                   src={`${apiBase}/v1/users/${displayUserId}/badge`}
                   alt={`${user.name}'s badge`}
                   width="200"
@@ -492,4 +495,3 @@ export default function UserProfile() {
     </div>
   );
 }
-
