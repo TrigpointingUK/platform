@@ -382,9 +382,10 @@ def cached(
                 )
 
         # Return appropriate wrapper based on whether function is async
-        if inspect.iscoroutinefunction(func):
-            return async_wrapper
-        else:
-            return sync_wrapper
+        wrapper = async_wrapper if inspect.iscoroutinefunction(func) else sync_wrapper
+        # Lets tests find every cached route and check it varies on the caller
+        # whenever it depends on one
+        setattr(wrapper, "cache_vary_on_user", vary_on_user)
+        return wrapper
 
     return decorator

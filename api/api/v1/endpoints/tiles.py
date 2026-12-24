@@ -9,6 +9,7 @@ Proxies requests to OS Maps API while:
 """
 
 from pathlib import Path
+from typing import Optional
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -94,15 +95,24 @@ async def proxy_os_tile(
     # Construct tile path
     tile_path = Path(settings.TILE_CACHE_DIR) / layer / str(z) / str(x) / f"{y}.png"
 
-    # Try to serve from cache first (faster than exists() check)
+    tracker = get_tile_usage_tracker()
+
+    # Try to serve from cache first (faster than exists() check). Only the read
+    # is guarded: a limit refusal below must end the request, never fall
+    # through to a paid OS fetch for a tile we already hold.
+    cached_tile: Optional[bytes] = None
     try:
         with open(tile_path, "rb") as f:
-            tile_data = f.read()
+            cached_tile = f.read()
+    except FileNotFoundError:
+        pass  # Tile not cached - proxy from OS API below
+    except Exception as e:
+        logger.error(f"Failed to read cached tile {tile_path}: {e}")
+        # Fall through to proxy if cache read fails
 
-        # Check usage limits (cached tile = free, so likely to pass)
-        tracker = get_tile_usage_tracker()
-        allowed, error_message = tracker.check_limits(layer, z, True, client_ip)
-
+    if cached_tile is not None:
+        # Cached tile = free, counted against the free limits
+        allowed, error_message = tracker.consume(layer, z, True, client_ip)
         if not allowed:
             logger.warning(
                 f"Tile request blocked: {error_message} "
@@ -110,11 +120,8 @@ async def proxy_os_tile(
             )
             raise HTTPException(status_code=429, detail=error_message)
 
-        # Record usage (cached tile = free)
-        tracker.record_usage(layer, z, True, client_ip)
-
         return Response(
-            content=tile_data,
+            content=cached_tile,
             media_type="image/png",
             headers={
                 "Cache-Control": "public, max-age=31536000",  # 1 year for Cloudflare
@@ -123,30 +130,23 @@ async def proxy_os_tile(
                 "X-Tile-Type": "free",  # Cached tiles are always free
             },
         )
-    except FileNotFoundError:
-        # Tile not cached - continue to proxy from OS API
-        pass
-    except Exception as e:
-        logger.error(f"Failed to read cached tile {tile_path}: {e}")
-        # Fall through to proxy if cache read fails
 
-    # Tile not cached - check limits before proxying
-    tracker = get_tile_usage_tracker()
-    allowed, error_message = tracker.check_limits(layer, z, False, client_ip)
+    if not settings.OS_API_KEY:
+        raise HTTPException(
+            status_code=500,
+            detail="OS API key not configured",
+        )
 
+    # Count the upstream attempt before making it, whether or not it succeeds,
+    # so requests in flight cannot all pass the same check and failures cannot
+    # be retried without limit.
+    allowed, error_message = tracker.consume(layer, z, False, client_ip)
     if not allowed:
         logger.warning(
             f"Tile request blocked: {error_message} "
             f"(layer={layer}, z={z}, ip={client_ip})"
         )
         raise HTTPException(status_code=429, detail=error_message)
-
-    # Proxy from OS API
-    if not settings.OS_API_KEY:
-        raise HTTPException(
-            status_code=500,
-            detail="OS API key not configured",
-        )
 
     # The key goes in the `key` header that OS supports, never in the URL, so
     # the URL can appear in our logs (and httpx's request log) without the key.
@@ -159,9 +159,6 @@ async def proxy_os_tile(
         response.raise_for_status()
 
         tile_data = response.content
-
-        # Record usage (proxied tile = premium or free based on zoom)
-        tracker.record_usage(layer, z, False, client_ip)
 
         # Save to EFS cache for future requests (don't wait for this)
         try:

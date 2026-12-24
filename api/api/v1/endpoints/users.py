@@ -27,6 +27,7 @@ from api.api.deps import (
     verify_webhook_auth,
 )
 from api.api.lifecycle import openapi_lifecycle
+from api.core.logging import get_logger
 from api.crud import area as area_crud
 from api.crud import tlog as tlog_crud
 from api.crud import tphoto as tphoto_crud
@@ -86,6 +87,7 @@ EMAIL_NOT_VERIFIED_DETAIL = (
 
 
 router = APIRouter()
+logger = get_logger(__name__)
 security = HTTPBearer(auto_error=False)
 
 
@@ -257,10 +259,9 @@ def create_user_from_auth0(
             },
             exc_info=True,  # Include full traceback
         )
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to create user: {str(e)}",
-        )
+        # The cause is in the log above; database errors must not reach the
+        # caller (SQL text and bound parameters).
+        raise HTTPException(status_code=500, detail="Failed to create user")
 
 
 @router.get(
@@ -642,13 +643,16 @@ def update_current_user_profile(
     if email_changed:
         current_user.email_valid = "N"  # type: ignore
 
+    # Read before the commit: after a failed commit and rollback, the expired
+    # instance would need another query just to log who it was.
+    user_id = int(current_user.id)
     try:
         db.commit()
         db.refresh(current_user)
         logger.info(
             "User profile updated in database",
             extra={
-                "user_id": current_user.id,
+                "user_id": user_id,
                 "updated_fields": list(update_data.keys()),
             },
         )
@@ -656,9 +660,12 @@ def update_current_user_profile(
         db.rollback()
         logger.error(
             "Database update failed",
-            extra={"user_id": current_user.id, "error": str(e)},
+            extra={"user_id": user_id, "error": str(e)},
+            exc_info=True,
         )
-        raise HTTPException(status_code=500, detail=f"Failed to update user: {str(e)}")
+        # The cause is in the log; database errors must not reach the caller
+        # (SQL text and bound parameters).
+        raise HTTPException(status_code=500, detail="Failed to update user")
 
     # The public profile (GET /users/{id}) and user lists are cached for hours;
     # drop them so removed names, homepage or about text stop being served.
@@ -1377,10 +1384,9 @@ def get_user_badge(
     except ValueError:
         # Normalise not-found message for consistency across tests
         raise HTTPException(status_code=404, detail="User not found")
-    except FileNotFoundError as e:
-        raise HTTPException(status_code=500, detail=f"Server configuration error: {e}")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error generating badge: {e}")
+    except Exception:
+        logger.exception("Badge generation failed", extra={"user_id": user_id})
+        raise HTTPException(status_code=500, detail="Error generating badge")
 
 
 @router.get(
@@ -2394,10 +2400,9 @@ def get_user_map(
         base.save(buf, format="PNG")
         buf.seek(0)
         return StreamingResponse(buf, media_type="image/png")
-    except FileNotFoundError as e:
-        raise HTTPException(status_code=500, detail=f"Server configuration error: {e}")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error rendering user map: {e}")
+    except Exception:
+        logger.exception("User map rendering failed", extra={"user_id": user_id})
+        raise HTTPException(status_code=500, detail="Error rendering user map")
 
 
 @router.get(

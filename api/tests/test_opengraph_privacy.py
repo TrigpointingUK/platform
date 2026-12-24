@@ -210,7 +210,7 @@ def test_unchanged_card_is_uploaded(db: Session, make_user, test_trig):
 
 def _tracker(allowed: bool) -> MagicMock:
     tracker = MagicMock()
-    tracker.check_limits.return_value = (
+    tracker.consume.return_value = (
         (True, None) if allowed else (False, "IP address premium tile limit exceeded")
     )
     return tracker
@@ -228,14 +228,13 @@ def test_tile_over_the_limit_is_not_fetched(mock_urlopen, tmp_path):
 
     assert img is None
     mock_urlopen.assert_not_called()
-    tracker.check_limits.assert_called_once_with(
+    tracker.consume.assert_called_once_with(
         "Leisure_27700", 8, False, "2001:db8:1:2::7", source="OpenGraph card"
     )
-    tracker.record_usage.assert_not_called()
 
 
 @patch("urllib.request.urlopen")
-def test_fetched_tile_is_recorded(mock_urlopen, tmp_path):
+def test_fetched_tile_is_counted(mock_urlopen, tmp_path):
     import io
 
     from PIL import Image
@@ -253,7 +252,9 @@ def test_fetched_tile_is_recorded(mock_urlopen, tmp_path):
         )
 
     assert img is not None
-    tracker.record_usage.assert_called_once_with("Leisure_27700", 8, False, CLIENT_IP)
+    tracker.consume.assert_called_once_with(
+        "Leisure_27700", 8, False, CLIENT_IP, source="OpenGraph card"
+    )
     # The OS key travels in the `key` header, never in the URL.
     req = mock_urlopen.call_args.args[0]
     assert "key=" not in req.full_url
@@ -276,7 +277,23 @@ def test_cached_tile_skips_the_limits(tmp_path):
         )
 
     assert img is not None
-    tracker.check_limits.assert_not_called()
+    tracker.consume.assert_not_called()
+
+
+@patch("urllib.request.urlopen", side_effect=OSError("upstream down"))
+def test_failed_fetch_is_still_counted(mock_urlopen, tmp_path):
+    tracker = _tracker(allowed=True)
+    with (
+        patch.object(opengraph_service, "get_tile_usage_tracker", return_value=tracker),
+        patch.object(opengraph_service.settings, "OS_API_KEY", "og-test-key"),
+    ):
+        img = _fetch_single_tile(
+            "Leisure_27700", 8, 1, 2, tmp_path, client_ip=CLIENT_IP
+        )
+
+    assert img is None
+    mock_urlopen.assert_called_once()
+    tracker.consume.assert_called_once()
 
 
 # --- #39, #57, #54: deleting a photo forgets every card that may show it -----------

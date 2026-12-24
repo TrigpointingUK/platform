@@ -8,6 +8,7 @@ from api.utils.ip_address import (
     get_client_ip_normalized,
     normalize_ip_for_storage,
     rate_limit_ip_bucket,
+    rate_limit_ip_wide_bucket,
 )
 
 
@@ -168,3 +169,32 @@ class TestRateLimitIpBucket:
 
     def test_unparseable_returned_unchanged(self):
         assert rate_limit_ip_bucket("unknown") == "unknown"
+
+
+class TestRateLimitIpWideBucket:
+    """Audit run-3 #63: an IPv6 /48 is also capped as a whole."""
+
+    def test_ipv6_reduced_to_48(self):
+        assert (
+            rate_limit_ip_wide_bucket("2001:db8:1:2:aaaa:bbbb:cccc:dddd")
+            == "2001:db8:1::/48"
+        )
+
+    def test_64s_in_one_48_share_a_bucket(self):
+        assert rate_limit_ip_wide_bucket(
+            "2001:db8:1:0::1"
+        ) == rate_limit_ip_wide_bucket("2001:db8:1:ffff::1")
+
+    def test_neighbouring_48s_are_separate(self):
+        assert rate_limit_ip_wide_bucket("2001:db8:1::1") != rate_limit_ip_wide_bucket(
+            "2001:db8:2::1"
+        )
+
+    def test_ipv4_has_no_wide_bucket(self):
+        assert rate_limit_ip_wide_bucket("203.0.113.7") is None
+
+    def test_ipv4_mapped_ipv6_has_no_wide_bucket(self):
+        assert rate_limit_ip_wide_bucket("::ffff:203.0.113.7") is None
+
+    def test_unparseable_has_no_wide_bucket(self):
+        assert rate_limit_ip_wide_bucket("unknown") is None

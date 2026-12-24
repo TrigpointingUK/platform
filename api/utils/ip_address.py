@@ -7,6 +7,7 @@ as possible.
 """
 
 import ipaddress
+from typing import Optional
 
 from starlette.requests import Request
 
@@ -153,6 +154,36 @@ def rate_limit_ip_bucket(ip_str: str) -> str:
         return str(network)
 
     return str(ip)
+
+
+IPV6_RATE_LIMIT_WIDE_PREFIX = 48
+
+
+def rate_limit_ip_wide_bucket(ip_str: str) -> Optional[str]:
+    """
+    Return the IPv6 /48 a client belongs to, or None for anything else.
+
+    ISPs and tunnel brokers commonly route a /56 or /48 to one customer, which
+    is 256 or 65,536 separate /64s. A limit that should also cap such a
+    customer as a whole counts against this bucket alongside
+    rate_limit_ip_bucket(). IPv4 addresses (mapped or not) and unparseable
+    values have no wider bucket.
+
+    Examples:
+        >>> rate_limit_ip_wide_bucket("2001:db8:1:2:aaaa:bbbb:cccc:dddd")
+        '2001:db8:1::/48'
+        >>> rate_limit_ip_wide_bucket("203.0.113.7") is None
+        True
+    """
+    try:
+        ip = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return None
+
+    if not isinstance(ip, ipaddress.IPv6Address) or ip.ipv4_mapped:
+        return None
+    network = ipaddress.IPv6Network(f"{ip}/{IPV6_RATE_LIMIT_WIDE_PREFIX}", strict=False)
+    return str(network)
 
 
 def get_client_ip_for_storage(request: Request) -> str:

@@ -1,37 +1,60 @@
 """
 Tile usage tracking service with Redis-based rate limiting.
 
-Tracks OS Maps API tile usage for cost control:
+Tracks OS Maps API tile usage for cost control and protection:
 - Global totals (premium + free)
 - Per-IP totals (premium + free), with IPv6 clients counted per /64
+- Per-IPv6-/48 totals (premium + free), so one customer's many /64s are
+  also capped together
 
 Note: All tile requests are anonymous because browser image requests
 don't send Authorization headers. User-based tracking is not possible.
 
-All counters are tracked weekly and automatically reset.
+All counters are tracked weekly and automatically reset. A tile is counted
+before it is served or fetched (see TileUsageTracker.consume), and a failed
+upstream fetch stays counted.
 
-When a client goes over its per-IP limit, OPS_EMAIL is sent an alert: one per
-client (IPv6 /64) a day, and no more than IP_BREACH_EMAILS_PER_DAY in all.
+When a client goes over its per-IP or /48 limit, OPS_EMAIL is sent an alert:
+one per client (IPv6 /64 or /48) a day, and no more than
+IP_BREACH_EMAILS_PER_DAY in all.
 
 Redis keys are namespaced by environment to prevent conflicts:
 fastapi:{environment}:tiles:usage:weekly:{YYYY-WW}:{metric_type}:{identifier}
 """
 
 import json
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 import redis
 from redis.exceptions import RedisError
 
 from api.core.config import settings
 from api.core.logging import get_logger
-from api.utils.ip_address import rate_limit_ip_bucket
+from api.utils.ip_address import (
+    IPV6_RATE_LIMIT_WIDE_PREFIX,
+    rate_limit_ip_bucket,
+    rate_limit_ip_wide_bucket,
+)
 
 logger = get_logger(__name__)
 
 IP_BREACH_EMAILS_PER_DAY = 5
 ALERT_WINDOW_SECONDS = 24 * 60 * 60
+# Just over a week, so a counter outlives its ISO week and then cleans up
+COUNTER_TTL_SECONDS = 8 * 24 * 60 * 60
+
+
+@dataclass(frozen=True)
+class _Limit:
+    """One weekly counter a tile is checked against."""
+
+    scope: str  # "global", "ip" or "wide_prefix"
+    key: str
+    limit: int
+    bucket: Optional[str]  # the client bucket, for logs and alerts
+    message: str
 
 
 def is_premium_tile(layer: str, z: int, from_cache: bool) -> bool:
@@ -160,29 +183,38 @@ class TileUsageTracker:
             logger.error(f"Failed to get counter {key}: {e}")
             return 0
 
-    def _increment_counter(self, key: str) -> int:
-        """
-        Increment counter in Redis with 8-day TTL (just over 1 week).
+    def _limits_for(self, client_ip: str, tile_type: str) -> List[_Limit]:
+        """Every limit one tile of tile_type counts against, in reporting order."""
+        limits = [
+            _Limit(
+                scope="global",
+                key=self._get_key(f"total:{tile_type}"),
+                limit=self.limits[f"global_{tile_type}"],
+                bucket=None,
+                message=f"Global {tile_type} tile limit exceeded for this week",
+            ),
+            _Limit(
+                scope="ip",
+                key=self._ip_key(client_ip, tile_type),
+                limit=self.limits[f"per_ip_{tile_type}"],
+                bucket=rate_limit_ip_bucket(client_ip),
+                message=f"IP address {tile_type} tile limit exceeded for this week",
+            ),
+        ]
+        wide = rate_limit_ip_wide_bucket(client_ip)
+        if wide:
+            limits.append(
+                _Limit(
+                    scope="wide_prefix",
+                    key=self._get_key(f"prefix:{wide}:{tile_type}"),
+                    limit=self.limits[f"per_wide_prefix_{tile_type}"],
+                    bucket=wide,
+                    message=f"IPv6 network {tile_type} tile limit exceeded for this week",
+                )
+            )
+        return limits
 
-        Args:
-            key: Redis key
-
-        Returns:
-            New counter value
-        """
-        if not self.redis_client:
-            return 0
-
-        try:
-            new_value = self.redis_client.incr(key)
-            # Set TTL of 8 days to ensure cleanup even if key is old
-            self.redis_client.expire(key, 8 * 24 * 60 * 60)
-            return new_value
-        except RedisError as e:
-            logger.error(f"Failed to increment counter {key}: {e}")
-            return 0
-
-    def check_limits(
+    def consume(
         self,
         layer: str,
         z: int,
@@ -191,21 +223,27 @@ class TileUsageTracker:
         source: str = "map tile proxy",
     ) -> Tuple[bool, Optional[str]]:
         """
-        Check if tile request would exceed any usage limits.
+        Count one tile against every limit that applies, or refuse it.
 
-        Does NOT increment counters - use record_usage() after successful tile fetch.
+        Call this before serving a cached tile or fetching one from OS. An
+        allowed upstream fetch stays counted even if it then fails, so failures
+        cannot be retried without limit.
+
+        Each counter is raised with INCR in a single transaction, and the value
+        INCR returns is compared with the limit. Requests in flight at the same
+        time therefore see different values and cannot all pass. A refused
+        request takes its increments back, so a client that keeps asking after
+        its own limit does not use up the global quota.
 
         Args:
             layer: Tile layer name
             z: Zoom level
             from_cache: Whether tile is from cache
             client_ip: Client IP address
-            source: What fetched the tile, for the breach alert email
+            source: What wants the tile, for the breach alert email
 
         Returns:
             Tuple of (allowed, error_message)
-            - allowed: True if all limits are ok
-            - error_message: Human-readable error if limit exceeded
         """
         if not self.redis_client:
             # If Redis is down, allow requests (fail open for availability)
@@ -216,76 +254,46 @@ class TileUsageTracker:
 
         premium = is_premium_tile(layer, z, from_cache)
         tile_type = "premium" if premium else "free"
+        limits = self._limits_for(client_ip, tile_type)
 
-        # Get counters
-        global_key = self._get_key(f"total:{tile_type}")
-        global_count = self._get_counter(global_key)
+        try:
+            pipe = self.redis_client.pipeline()
+            for item in limits:
+                pipe.incr(item.key)
+                pipe.expire(item.key, COUNTER_TTL_SECONDS)
+            results = pipe.execute()
+            counts = [int(value) for value in results[0::2]]
+        except (RedisError, ValueError, TypeError) as e:
+            logger.error(f"Tile usage counters unavailable, allowing request: {e}")
+            return True, None
 
-        ip_key = self._ip_key(client_ip, tile_type)
-        ip_count = self._get_counter(ip_key)
-
-        # Check global limit
-        if global_count >= self.limits[f"global_{tile_type}"]:
-            self._log_limit_breach(
-                "global",
-                tile_type,
-                global_count,
-                self.limits[f"global_{tile_type}"],
-            )
-            return False, f"Global {tile_type} tile limit exceeded for this week"
-
-        # Check per-IP limit
-        if ip_count >= self.limits[f"per_ip_{tile_type}"]:
-            bucket = rate_limit_ip_bucket(client_ip)
-            self._log_limit_breach(
-                "ip",
-                tile_type,
-                ip_count,
-                self.limits[f"per_ip_{tile_type}"],
-                bucket,
-            )
-            self._alert_ip_limit_breach(
-                bucket=bucket,
-                tile_type=tile_type,
-                count=ip_count,
-                limit=self.limits[f"per_ip_{tile_type}"],
-                source=source,
-            )
-            return False, f"IP address {tile_type} tile limit exceeded for this week"
+        for item, count in zip(limits, counts):
+            if count <= item.limit:
+                continue
+            self._give_back(limits)
+            used = count - 1  # this request's own increment was given back
+            self._log_limit_breach(item.scope, tile_type, used, item.limit, item.bucket)
+            if item.bucket:
+                self._alert_ip_limit_breach(
+                    bucket=item.bucket,
+                    tile_type=tile_type,
+                    count=used,
+                    limit=item.limit,
+                    source=source,
+                )
+            return False, item.message
 
         return True, None
 
-    def record_usage(
-        self,
-        layer: str,
-        z: int,
-        from_cache: bool,
-        client_ip: str,
-    ) -> None:
-        """
-        Record tile usage by incrementing all applicable counters.
-
-        Should be called AFTER successful tile delivery.
-
-        Args:
-            layer: Tile layer name
-            z: Zoom level
-            from_cache: Whether tile was from cache
-            client_ip: Client IP address
-        """
-        if not self.redis_client:
-            return
-
-        premium = is_premium_tile(layer, z, from_cache)
-        tile_type = "premium" if premium else "free"
-
-        # Increment global counter
-        global_key = self._get_key(f"total:{tile_type}")
-        self._increment_counter(global_key)
-
-        # Increment IP counter
-        ip_key = self._ip_key(client_ip, tile_type)
-        self._increment_counter(ip_key)
+    def _give_back(self, limits: List[_Limit]) -> None:
+        """Undo the increments of a refused request."""
+        try:
+            pipe = self.redis_client.pipeline()  # type: ignore[union-attr]
+            for item in limits:
+                pipe.decr(item.key)
+            pipe.execute()
+        except RedisError as e:
+            logger.error(f"Failed to give back refused tile counts: {e}")
 
     def get_usage_stats(self, client_ip: Optional[str] = None) -> dict:
         """
@@ -326,6 +334,20 @@ class TileUsageTracker:
                     "limit": self.limits["per_ip_free"],
                 },
             }
+            wide = rate_limit_ip_wide_bucket(client_ip)
+            if wide:
+                stats["wide_prefix"] = {
+                    "network": wide,
+                    **{
+                        tile_type: {
+                            "used": self._get_counter(
+                                self._get_key(f"prefix:{wide}:{tile_type}")
+                            ),
+                            "limit": self.limits[f"per_wide_prefix_{tile_type}"],
+                        }
+                        for tile_type in ("premium", "free")
+                    },
+                }
 
         return stats
 
@@ -341,7 +363,7 @@ class TileUsageTracker:
         Log a structured JSON message when a limit is breached.
 
         Args:
-            limit_type: Type of limit (global, user, ip, anon_total, anon_ip)
+            limit_type: Type of limit (global, ip, wide_prefix)
             tile_type: Tile type (premium or free)
             current_value: Current counter value
             limit_value: Limit that was exceeded
@@ -366,7 +388,7 @@ class TileUsageTracker:
         self, *, bucket: str, tile_type: str, count: int, limit: int, source: str
     ) -> None:
         """
-        Email OPS_EMAIL that a client has gone over its per-IP tile limit.
+        Email OPS_EMAIL that a client has gone over its per-IP or /48 tile limit.
 
         A client that is over its limit is refused on every request, so this
         sends one email per client (bucket) in ALERT_WINDOW_SECONDS, and at most
@@ -424,9 +446,17 @@ def _send_ip_breach_email(
 
     env = settings.ENVIRONMENT
     env_prefix = "" if env == "production" else f"[{env}] "
-    client = f"{bucket} (IPv6 clients are counted per /64)" if "/" in bucket else bucket
+    if bucket.endswith(f"/{IPV6_RATE_LIMIT_WIDE_PREFIX}"):
+        scope = f"per-/{IPV6_RATE_LIMIT_WIDE_PREFIX}"
+        client = f"{bucket} (every /64 in this network counted together)"
+    elif "/" in bucket:
+        scope = "per-IP"
+        client = f"{bucket} (IPv6 clients are counted per /64)"
+    else:
+        scope = "per-IP"
+        client = bucket
     lines = [
-        f"A client has gone over its weekly per-IP {tile_type} OS tile limit.",
+        f"A client has gone over its weekly {scope} {tile_type} OS tile limit.",
         "",
         f"Environment: {env}",
         f"Client: {client}",

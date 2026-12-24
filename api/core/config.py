@@ -172,12 +172,19 @@ class Settings(BaseSettings):
     # = 15 * 1,904,762 / 4 = 7,142,857 ≈ 7,000,000 (rounded to 1 sig fig)
     TILE_LIMIT_GLOBAL_PREMIUM_WEEKLY: int = 7_000_000
 
-    # Global weekly free: 100GB bandwidth / 15KB average tile size
+    # Global weekly free: caps the AWS egress bandwidth we pay for sending tiles
+    # to users. It counts free tiles fetched from the OS API and every tile
+    # served from our EFS cache, cached premium-zoom tiles included. (A tile
+    # fetched from OS at premium zoom counts only against the premium limit.)
+    # 100GB egress / 15KB average tile size
     # = 100 * 1024 * 1024 / 15 = 6,990,506 ≈ 7,000,000 (rounded to 1 sig fig)
     TILE_LIMIT_GLOBAL_FREE_WEEKLY: int = 7_000_000
 
     # Percentage-based limits for per-IP (all tiles are anonymous)
     TILE_LIMIT_PERCENTAGE_PER_IP: float = 0.01  # 1% of global per IP
+
+    # An IPv6 /48 (every /64 in it together) may use this many per-IP quotas
+    TILE_LIMIT_WIDE_PREFIX_MULTIPLIER: int = 10
 
     @property
     def tile_limits(self) -> dict:
@@ -186,11 +193,11 @@ class Settings(BaseSettings):
 
         Staging uses low limits for testing, production uses calculated limits.
         Note: All tiles are anonymous (browser image requests don't send auth headers).
-        Only tracks global and per-IP limits.
+        Tracks global, per-IP (IPv6 per /64) and per-IPv6-/48 limits.
         """
         if self.ENVIRONMENT == "staging":
             # Low limits for staging to prevent accidental costs during testing
-            return {
+            limits = {
                 "global_premium": 10000,
                 "global_free": 10000,
                 "per_ip_premium": 1000,
@@ -198,7 +205,7 @@ class Settings(BaseSettings):
             }
         else:
             # Production limits based on OS API quotas and bandwidth
-            return {
+            limits = {
                 "global_premium": self.TILE_LIMIT_GLOBAL_PREMIUM_WEEKLY,
                 "global_free": self.TILE_LIMIT_GLOBAL_FREE_WEEKLY,
                 "per_ip_premium": int(
@@ -210,6 +217,11 @@ class Settings(BaseSettings):
                     * self.TILE_LIMIT_PERCENTAGE_PER_IP
                 ),
             }
+        for tile_type in ("premium", "free"):
+            limits[f"per_wide_prefix_{tile_type}"] = (
+                limits[f"per_ip_{tile_type}"] * self.TILE_LIMIT_WIDE_PREFIX_MULTIPLIER
+            )
+        return limits
 
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")
     @classmethod

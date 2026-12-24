@@ -2,13 +2,16 @@
 Tests for OS tile proxy endpoint and usage tracking.
 """
 
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
 from fastapi.testclient import TestClient
 
+from api.core.config import settings
 from api.main import app
 from api.services.tile_usage import TileUsageTracker, is_premium_tile
+from api.tests.tile_helpers import FakeRedis
 
 
 class TestPremiumTileClassification:
@@ -46,75 +49,55 @@ class TestPremiumTileClassification:
 
 
 class TestTileUsageTracker:
-    """Test tile usage tracking and limit enforcement."""
+    """Test tile usage tracking and limit enforcement with production limits."""
 
     @pytest.fixture
-    def mock_redis(self):
-        """Mock Redis client."""
-        with patch("api.services.tile_usage.get_redis_client") as mock:
-            redis_mock = Mock()
-            redis_mock.get.return_value = None
-            redis_mock.incr.return_value = 1
-            redis_mock.expire.return_value = True
-            redis_mock.ping.return_value = True
-            mock.return_value = redis_mock
-            yield redis_mock
+    def redis(self):
+        """In-memory Redis behind a real TileUsageTracker."""
+        fake = FakeRedis()
+        with (
+            patch("api.services.tile_usage.get_redis_client", return_value=fake),
+            patch.object(settings, "ENVIRONMENT", "production"),
+        ):
+            yield fake
 
-    def test_check_limits_allows_when_under_limit(self, mock_redis):
-        """Check limits allows request when under all limits."""
-        mock_redis.get.return_value = "50"  # Under all limits
-
+    def test_consume_allows_when_under_limit(self, redis):
+        """Consume allows a request under all limits."""
         tracker = TileUsageTracker()
-        allowed, error = tracker.check_limits("Outdoor_3857", 17, False, "1.2.3.4")
+        allowed, error = tracker.consume("Outdoor_3857", 17, False, "1.2.3.4")
 
         assert allowed is True
         assert error is None
 
-    def test_check_limits_blocks_when_global_exceeded(self, mock_redis):
-        """Check limits blocks when global limit exceeded."""
-
-        def get_side_effect(key):
-            if "total:premium" in key:
-                return "7000000"  # At limit
-            return "0"
-
-        mock_redis.get.side_effect = get_side_effect
-
+    def test_consume_blocks_when_global_exceeded(self, redis):
+        """Consume refuses when the global limit is used up."""
         tracker = TileUsageTracker()
-        allowed, error = tracker.check_limits("Outdoor_3857", 17, False, "1.2.3.4")
+        redis.data[tracker._get_key("total:premium")] = "7000000"  # At limit
+
+        allowed, error = tracker.consume("Outdoor_3857", 17, False, "1.2.3.4")
 
         assert allowed is False
         assert "Global premium tile limit exceeded" in error
 
-    def test_check_limits_blocks_when_ip_exceeded(self, mock_redis):
-        """Check limits blocks when per-IP limit exceeded."""
-
-        def get_side_effect(key):
-            if "ip:1.2.3.4:premium" in key:
-                return "70000"  # At IP limit (1% of 7M)
-            return "0"
-
-        mock_redis.get.side_effect = get_side_effect
-
+    def test_consume_blocks_when_ip_exceeded(self, redis):
+        """Consume refuses when the per-IP limit is used up."""
         tracker = TileUsageTracker()
-        allowed, error = tracker.check_limits("Outdoor_3857", 17, False, "1.2.3.4")
+        redis.data[tracker._ip_key("1.2.3.4", "premium")] = "70000"  # 1% of 7M
+
+        allowed, error = tracker.consume("Outdoor_3857", 17, False, "1.2.3.4")
 
         assert allowed is False
         assert "IP address premium tile limit exceeded" in error
 
-    def test_record_usage_increments_counters(self, mock_redis):
-        """Record usage increments global and IP counters."""
+    def test_consume_increments_counters(self, redis):
+        """Consume counts the tile against the global and IP counters."""
         tracker = TileUsageTracker()
-        tracker.record_usage("Outdoor_3857", 17, False, "1.2.3.4")
+        tracker.consume("Outdoor_3857", 17, False, "1.2.3.4")
 
-        # Should increment global and IP counters only
-        assert mock_redis.incr.call_count == 2
-        assert mock_redis.expire.call_count == 2
-
-        # Verify correct keys were incremented
-        call_args = [call[0][0] for call in mock_redis.incr.call_args_list]
-        assert any("total:premium" in arg for arg in call_args)
-        assert any("ip:1.2.3.4:premium" in arg for arg in call_args)
+        assert sorted(k.split(":weekly:")[1].split(":", 1)[1] for k in redis.data) == [
+            "ip:1.2.3.4:premium",
+            "total:premium",
+        ]
 
 
 class TestTileProxyEndpoint:
@@ -136,8 +119,7 @@ class TestTileProxyEndpoint:
         """Mock tile usage tracker."""
         with patch("api.api.v1.endpoints.tiles.get_tile_usage_tracker") as mock:
             tracker = Mock()
-            tracker.check_limits.return_value = (True, None)
-            tracker.record_usage.return_value = None
+            tracker.consume.return_value = (True, None)
             mock.return_value = tracker
             yield tracker
 
@@ -149,12 +131,14 @@ class TestTileProxyEndpoint:
 
     def test_limit_exceeded_returns_429(self, client, mock_tracker):
         """Rate limit exceeded returns 429 Too Many Requests."""
-        mock_tracker.check_limits.return_value = (
+        mock_tracker.consume.return_value = (
             False,
             "Global premium tile limit exceeded for this week",
         )
 
-        response = client.get("/v1/tiles/os/Outdoor_3857/17/1000/2000.png")
+        # A key must be set: without one the endpoint answers 500 before counting
+        with patch("api.api.v1.endpoints.tiles.settings.OS_API_KEY", "k"):
+            response = client.get("/v1/tiles/os/Outdoor_3857/17/1000/2000.png")
         assert response.status_code == 429
         assert "limit exceeded" in response.json()["detail"]
 
@@ -238,7 +222,7 @@ class TestOsApiKeyHandling:
         import httpx
 
         tracker = Mock()
-        tracker.check_limits.return_value = (True, None)
+        tracker.consume.return_value = (True, None)
         client = Mock()
 
         def _respond(status: int):
@@ -290,3 +274,113 @@ class TestOsApiKeyHandling:
 
         assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING
         assert logging.getLogger("httpcore").getEffectiveLevel() >= logging.WARNING
+
+
+class TestTileLimitsAtTheEndpoint:
+    """#27/#28 and #25/#47/#48 through the real endpoint and tracker."""
+
+    @pytest.fixture
+    def env(self, tmp_path):
+        """Real tracker on an in-memory Redis, a tmp cache and a stub OS client."""
+        import httpx
+
+        redis = FakeRedis()
+        with patch("api.services.tile_usage.get_redis_client", return_value=redis):
+            tracker = TileUsageTracker()
+        tracker.limits = {
+            "global_premium": 100,
+            "global_free": 100,
+            "per_ip_premium": 3,
+            "per_ip_free": 3,
+            "per_wide_prefix_premium": 30,
+            "per_wide_prefix_free": 30,
+        }
+        state = {"status": 200, "counts_at_fetch": []}
+        client = Mock()
+
+        async def _get(url, headers=None):
+            state["counts_at_fetch"].append(
+                redis.count(tracker._get_key("total:premium"))
+            )
+            request = httpx.Request("GET", url, headers=headers)
+            return httpx.Response(state["status"], content=b"png", request=request)
+
+        client.get = Mock(side_effect=_get)
+
+        with (
+            patch("api.api.v1.endpoints.tiles.settings.TILE_CACHE_DIR", str(tmp_path)),
+            patch("api.api.v1.endpoints.tiles.settings.OS_API_KEY", "k"),
+            patch(
+                "api.api.v1.endpoints.tiles.get_tile_usage_tracker",
+                return_value=tracker,
+            ),
+            patch("api.api.v1.endpoints.tiles.get_http_client", return_value=client),
+            patch("api.services.tile_usage._send_ip_breach_email"),
+        ):
+            yield SimpleNamespace(
+                tracker=tracker,
+                redis=redis,
+                client=client,
+                state=state,
+                cache=tmp_path,
+                http=TestClient(app),
+            )
+
+    def _cache(self, env, layer, z, x, y):
+        path = env.cache / layer / str(z) / str(x) / f"{y}.png"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"cached")
+        return path
+
+    def test_cached_tile_over_free_limit_is_refused_not_fetched(self, env):
+        """#27/#28: the 429 on a cached tile is not turned into a paid fetch."""
+        self._cache(env, "Leisure_27700", 8, 1, 2)
+        env.redis.data[env.tracker._get_key("total:free")] = "100"
+
+        response = env.http.get("/v1/tiles/os/Leisure_27700/8/1/2.png")
+
+        assert response.status_code == 429
+        assert "Global free" in response.json()["detail"]
+        env.client.get.assert_not_called()
+        assert env.redis.count(env.tracker._get_key("total:premium")) == 0
+
+    def test_cached_tile_is_served_and_counted_free(self, env):
+        self._cache(env, "Leisure_27700", 8, 1, 2)
+
+        response = env.http.get("/v1/tiles/os/Leisure_27700/8/1/2.png")
+
+        assert response.status_code == 200
+        assert response.content == b"cached"
+        assert response.headers["x-tile-source"] == "cache"
+        env.client.get.assert_not_called()
+        assert env.redis.count(env.tracker._get_key("total:free")) == 1
+
+    def test_unreadable_cache_entry_falls_through_to_os(self, env):
+        """A cache read error (not a limit) still fetches from OS."""
+        (env.cache / "Leisure_27700" / "8" / "1" / "2.png").mkdir(parents=True)
+
+        response = env.http.get("/v1/tiles/os/Leisure_27700/8/1/2.png")
+
+        assert response.status_code == 200
+        assert response.headers["x-tile-source"] == "os-api"
+        env.client.get.assert_called_once()
+
+    def test_fetch_is_counted_before_it_is_made(self, env):
+        """#25/#47/#48: requests in flight cannot all pass the same check."""
+        response = env.http.get("/v1/tiles/os/Leisure_27700/8/1/2.png")
+
+        assert response.status_code == 200
+        assert env.state["counts_at_fetch"] == [1]
+
+    def test_failed_fetches_stay_counted(self, env):
+        """A failing upstream cannot be retried past the per-IP limit."""
+        env.state["status"] = 503
+
+        statuses = [
+            env.http.get(f"/v1/tiles/os/Leisure_27700/8/1/{y}.png").status_code
+            for y in range(5)
+        ]
+
+        assert statuses == [502, 502, 502, 429, 429]
+        assert env.client.get.call_count == 3
+        assert env.redis.count(env.tracker._get_key("total:premium")) == 3

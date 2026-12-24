@@ -159,7 +159,9 @@ def enrich_logs_with_names(
 
 
 @router.get("", openapi_extra=openapi_lifecycle("beta"))
-@cached(resource_type="logs", ttl=3600, subresource="list")  # 1 hour
+@cached(
+    resource_type="logs", ttl=3600, subresource="list", vary_on_user=True
+)  # 1 hour; only_found/exclude_found depend on the caller
 def list_logs(
     trig_id: Optional[int] = Query(None),
     user_id: Optional[int] = Query(None),

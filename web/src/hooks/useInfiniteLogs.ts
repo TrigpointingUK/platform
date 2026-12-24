@@ -1,5 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Photo } from "../lib/api";
+import { useAuth0 } from "@auth0/auth0-react";
+import { authenticatedFetch, Photo } from "../lib/api";
 
 // Format date as YYYY-MM-DD in local timezone (not UTC)
 function formatLocalDate(date: Date): string {
@@ -70,6 +71,18 @@ export function useInfiniteLogs(options: UseInfiniteLogsOptions = {}) {
     toDate,
   } = options;
 
+  const {
+    getAccessTokenSilently,
+    isAuthenticated,
+    isLoading: authLoading,
+  } = useAuth0();
+
+  // The found/not-found filters are relative to the signed-in user, so those
+  // requests must carry a token or the API ignores them. Other requests stay
+  // anonymous so they keep sharing the API's response cache.
+  const usesFoundFilter = !showLogged || !showNotLogged;
+  const sendToken = usesFoundFilter && isAuthenticated;
+
   // Check if any filters are active (for query key and enabled logic)
   const hasFilters =
     lat !== undefined ||
@@ -97,7 +110,10 @@ export function useInfiniteLogs(options: UseInfiniteLogsOptions = {}) {
       showNotLogged,
       fromDate ? formatLocalDate(fromDate) : undefined,
       toDate ? formatLocalDate(toDate) : undefined,
+      sendToken,
     ],
+    // Wait for Auth0 before a found filter request, or it goes out anonymous
+    enabled: !(usesFoundFilter && authLoading),
     queryFn: async ({ pageParam = 0 }) => {
       const apiBase = import.meta.env.VITE_API_BASE as string;
       const params = new URLSearchParams();
@@ -139,7 +155,10 @@ export function useInfiniteLogs(options: UseInfiniteLogsOptions = {}) {
         params.append("to_date", formatLocalDate(toDate));
       }
 
-      const response = await fetch(`${apiBase}/v1/logs?${params.toString()}`);
+      const url = `${apiBase}/v1/logs?${params.toString()}`;
+      const response = sendToken
+        ? await authenticatedFetch(url, {}, getAccessTokenSilently)
+        : await fetch(url);
       if (!response.ok) {
         throw new Error("Failed to fetch logs");
       }

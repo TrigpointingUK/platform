@@ -8,6 +8,7 @@ import io
 import json
 import os
 import time
+from collections.abc import Callable
 from datetime import UTC
 from datetime import date as date_type
 from datetime import datetime
@@ -17,7 +18,7 @@ import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi import Request as FastAPIRequest
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from PIL import Image, ImageDraw
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import LockError
@@ -48,6 +49,7 @@ from api.schemas.trig import (
     TrigStats,
     TrigWithIncludes,
 )
+from api.services import rate_limiter
 from api.services.cache_service import (
     cache_get,
     cache_set,
@@ -67,6 +69,57 @@ CACHE_VERSION = "v2"
 
 # Upper bound on /trigs/points - comfortably above the whole trig table
 TRIG_POINTS_LIMIT = 50000
+
+# /trigs/export and /trigs/geojson take ?limit= for testing. A limited request
+# is never cached (each value used to get its own cache entry with no expiry),
+# and all of them together share one global per-minute allowance, since each
+# one runs its query against the database.
+EXPORT_TEST_LIMIT_MAX = 100
+EXPORT_TEST_LIMITED_PER_MINUTE = 10
+
+
+def _limited_export_response(
+    db: Session,
+    limit: int,
+    generator_fn: Callable[[Session, Optional[int]], dict],
+    label: str,
+) -> JSONResponse:
+    """
+    Serve an export generated fresh with ?limit=, bypassing every cache.
+
+    The rate limit is checked before any database work. Every attempt counts,
+    including refused ones, and the allowance is shared by /export and
+    /geojson across all callers.
+    """
+    allowance = rate_limiter.hit(
+        "trigs_export_limited",
+        "all",
+        EXPORT_TEST_LIMITED_PER_MINUTE,
+        window_seconds=60,
+    )
+    if not allowance.allowed:
+        logger.warning(
+            f"{label} with limit hit the global limit "
+            f"({allowance.count}/{allowance.limit} this minute)"
+        )
+        raise HTTPException(
+            status_code=429,
+            detail=(
+                "Too many limited export requests. "
+                "Please wait a minute and try again."
+            ),
+            headers={"Retry-After": str(allowance.retry_after)},
+        )
+
+    payload = generator_fn(db, limit)
+    return JSONResponse(
+        content=payload,
+        headers={
+            "Cache-Control": "no-store",
+            "X-Cache-Status": "BYPASS",
+            "X-Data-Timestamp": _current_timestamp_str(db),
+        },
+    )
 
 
 def _build_etag(data_timestamp: Optional[str]) -> str:
@@ -144,7 +197,16 @@ def _generate_export_data(db: Session, limit: Optional[int] = None) -> dict:
 )
 def export_trigs(
     request: FastAPIRequest,
-    limit: Optional[int] = Query(None, description="Limit results (for testing only)"),
+    limit: Optional[int] = Query(
+        None,
+        ge=1,
+        le=EXPORT_TEST_LIMIT_MAX,
+        description=(
+            "For testing: return at most this many trigpoints (1-100). "
+            "Limited requests are never cached and share a global allowance "
+            "of 10 a minute with /trigs/geojson."
+        ),
+    ),
     _lc=lifecycle("beta"),
     db: Session = Depends(get_db),
 ):
@@ -158,10 +220,18 @@ def export_trigs(
     - Revalidates at most once every 60 seconds
     - Serves stale content while a refresh is in progress
     - Supports ETag for HTTP 304 responses
+
+    With ``limit`` set, the export is generated fresh and not cached. Limited
+    requests to this route and /trigs/geojson share a global limit of 10 a
+    minute; further requests get 429 with a Retry-After header.
     """
-    params = {"limit": limit} if limit is not None else None
+    if limit is not None:
+        return _limited_export_response(
+            db, limit, _generate_export_payload, "Trig export"
+        )
+
     cache_key = generate_cache_key(
-        resource_type="trigs", subresource="export", params=params, version="v1"
+        resource_type="trigs", subresource="export", version="v1"
     )
     lock_key = f"{cache_key}:lock"
 
@@ -179,7 +249,7 @@ def export_trigs(
             lock_key=lock_key,
             db=db,
             generator_fn=_generate_export_payload,
-            limit=limit,
+            limit=None,
             log_label="Export cache miss",
         )
         cached_value, cached_timestamp, legacy_last_validation = (
@@ -190,7 +260,7 @@ def export_trigs(
         cache_status = "MISS"
 
     if cached_value is None:
-        payload = _generate_export_data(db, limit)
+        payload = _generate_export_data(db)
         timestamp_str = _current_timestamp_str(db)
         etag = _build_etag(timestamp_str)
         from fastapi.responses import JSONResponse
@@ -215,7 +285,7 @@ def export_trigs(
             cached_entry=cached_entry,
             db=db,
             generator_fn=_generate_export_payload,
-            limit=limit,
+            limit=None,
             log_label="Export cache",
             metadata=metadata,
         )
@@ -601,7 +671,14 @@ def _maybe_refresh_cache_entry(
 def export_trigs_geojson(
     request: FastAPIRequest,
     limit: Optional[int] = Query(
-        None, description="Limit results per type (for testing only)"
+        None,
+        ge=1,
+        le=EXPORT_TEST_LIMIT_MAX,
+        description=(
+            "For testing: include at most this many trigpoints in total "
+            "(1-100). Limited requests are never cached and share a global "
+            "allowance of 10 a minute with /trigs/export."
+        ),
     ),
     _lc=lifecycle("beta"),
     db: Session = Depends(get_db),
@@ -619,10 +696,18 @@ def export_trigs_geojson(
     - Revalidates at most once every 60 seconds
     - Serves stale content while a refresh is in progress
     - Supports ETag for HTTP 304 responses
+
+    With ``limit`` set, the GeoJSON is generated fresh and not cached. Limited
+    requests to this route and /trigs/export share a global limit of 10 a
+    minute; further requests get 429 with a Retry-After header.
     """
-    params = {"limit": limit} if limit is not None else None
+    if limit is not None:
+        return _limited_export_response(
+            db, limit, _generate_geojson_payload, "Trig GeoJSON"
+        )
+
     cache_key = generate_cache_key(
-        resource_type="trigs", subresource="geojson", params=params, version="v1"
+        resource_type="trigs", subresource="geojson", version="v1"
     )
     lock_key = f"{cache_key}:lock"
 
@@ -640,7 +725,7 @@ def export_trigs_geojson(
             lock_key=lock_key,
             db=db,
             generator_fn=_generate_geojson_payload,
-            limit=limit,
+            limit=None,
             log_label="GeoJSON cache miss",
         )
         cached_value, cached_timestamp, legacy_last_validation = (
@@ -651,7 +736,7 @@ def export_trigs_geojson(
         cache_status = "MISS"
 
     if cached_value is None:
-        payload = _generate_geojson_data(db, limit)
+        payload = _generate_geojson_data(db)
         timestamp_str = _current_timestamp_str(db)
         etag = _build_etag(timestamp_str)
         from fastapi.responses import JSONResponse
@@ -676,7 +761,7 @@ def export_trigs_geojson(
             cached_entry=cached_entry,
             db=db,
             generator_fn=_generate_geojson_payload,
-            limit=limit,
+            limit=None,
             log_label="GeoJSON cache",
             metadata=metadata,
         )
