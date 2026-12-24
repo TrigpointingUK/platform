@@ -13,6 +13,7 @@ from api.core.config import settings
 from api.services.avatar_service import AvatarService
 from api.services.image_processor import ImageProcessor
 from api.utils.image_limits import (
+    MAX_JPEG_EXIF_SEGMENTS,
     MAX_JPEG_MARKERS,
     MAX_JPEG_SCANS,
     check_decode_limits,
@@ -49,6 +50,14 @@ def _exif_flood_jpeg(segments: int = MAX_JPEG_MARKERS + 1) -> bytes:
     """
     app1 = b"\xff\xe1\x00\x10" + b"Exif\x00\x00" + b"\x00" * 8
     return b"\xff\xd8" + app1 * segments
+
+
+def _with_app1_segments(payload_prefix: bytes, count: int) -> bytes:
+    """A real JPEG with ``count`` extra APP1 segments inserted after SOI."""
+    payload = payload_prefix + b"\x00" * 32
+    app1 = b"\xff\xe1" + (len(payload) + 2).to_bytes(2, "big") + payload
+    data = _jpeg()
+    return data[:2] + app1 * count + data[2:]
 
 
 def _no_open():
@@ -117,6 +126,28 @@ class TestJpegScanLimit:
         comments = b"\xff\xfe\x00\x02" * (MAX_JPEG_MARKERS + 1)
         assert jpeg_exceeds_scan_limit(b"\xff\xd8" + comments + b"\xff\xd9") is True
 
+    def test_exif_segment_cap(self):
+        at_cap = _with_app1_segments(b"Exif\x00\x00", MAX_JPEG_EXIF_SEGMENTS)
+        assert jpeg_exceeds_scan_limit(at_cap) is False
+        over = _with_app1_segments(b"Exif\x00\x00", MAX_JPEG_EXIF_SEGMENTS + 1)
+        assert jpeg_exceeds_scan_limit(over) is True
+
+    def test_non_exif_app1_segments_do_not_count_as_exif(self):
+        """XMP also lives in APP1, but Pillow doesn't concatenate it."""
+        xmp = _with_app1_segments(
+            b"http://ns.adobe.com/xap/1.0/\x00", MAX_JPEG_EXIF_SEGMENTS + 10
+        )
+        assert jpeg_exceeds_scan_limit(xmp) is False
+
+    def test_camera_exif_passes(self):
+        img = Image.new("RGB", (200, 100), color="green")
+        exif = img.getexif()
+        exif[0x010F] = "Camera maker"
+        exif[0x0112] = 6
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", exif=exif)
+        assert jpeg_exceeds_scan_limit(buf.getvalue()) is False
+
     def test_crafted_entropy_data_is_fast(self):
         """Stuffing, restart markers and fill-byte runs are skipped in linear
         time: one regex search, no Python loop, and no regex backtracking."""
@@ -157,6 +188,15 @@ class TestCheckRawLimits:
     def test_exif_segment_flood(self):
         reason = check_raw_limits(_exif_flood_jpeg())
         assert reason and "markers" in reason
+
+    def test_few_large_exif_segments_rejected(self):
+        """Under the marker cap, large Exif segments still cost Pillow about
+        N * F / 2 bytes of copying, so their number is capped separately."""
+        payload = b"Exif\x00\x00" + b"\x00" * 60_000
+        app1 = b"\xff\xe1" + (len(payload) + 2).to_bytes(2, "big") + payload
+        data = b"\xff\xd8" + app1 * (MAX_JPEG_EXIF_SEGMENTS + 1)
+        reason = check_raw_limits(data)
+        assert reason and "Exif segments" in reason
 
     def test_large_exif_segment_flood_is_fast(self):
         """A 20 MB flood would take Image.open hours; the cap stops early."""

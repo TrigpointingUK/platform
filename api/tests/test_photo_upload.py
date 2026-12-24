@@ -6,12 +6,23 @@ import io
 from datetime import datetime
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from api.core.config import settings
 from api.models.trig import Trig
 from api.models.user import TLog, User
+from api.services import rate_limiter
+
+
+@pytest.fixture(autouse=True)
+def _in_process_rate_limits(monkeypatch):
+    """Keep upload rate-limit counts in-process and fresh for each test."""
+    monkeypatch.setattr(rate_limiter, "get_redis_client", lambda: None)
+    rate_limiter._local_counts.clear()
+    yield
+    rate_limiter._local_counts.clear()
 
 
 def seed_user_and_tlog(db: Session) -> tuple[User, TLog]:
@@ -402,3 +413,65 @@ def test_create_photo_accepts_upload_exactly_at_limit(
     )
 
     assert resp.status_code == 201, resp.json()
+
+
+def test_create_photo_rate_limited_per_user(
+    client: TestClient, db: Session, monkeypatch
+):
+    """Over the per-minute limit a user gets 429 before any image work, and
+    other users are unaffected."""
+    monkeypatch.setattr("api.api.v1.endpoints.photos.UPLOAD_LIMIT_PER_MINUTE", 2)
+    user, _ = seed_user_and_tlog(db)
+    other_user, _ = seed_user_and_tlog(db)
+    url = f"{settings.API_V1_STR}/photos?log_id=999999999"
+    data = {"caption": "", "text_desc": "", "type": "T"}
+
+    def post(as_user: User):
+        return client.post(
+            url,
+            files={"file": ("p.jpg", create_test_image(), "image/jpeg")},
+            data=data,
+            headers={"Authorization": f"Bearer auth0_user_{as_user.id}"},
+        )
+
+    # Within the limit the request proceeds (to a 404 for a missing log)
+    for _ in range(2):
+        assert post(user).status_code == 404
+
+    with patch(
+        "api.services.image_processor.ImageProcessor.validate_image",
+        side_effect=AssertionError("validated"),
+    ):
+        resp = post(user)
+    assert resp.status_code == 429
+    assert 1 <= int(resp.headers["Retry-After"]) <= 60
+    assert "Too many photo uploads" in resp.json()["detail"]
+
+    assert post(other_user).status_code == 404
+
+
+def test_create_photo_rate_limit_counts_in_redis(
+    client: TestClient, db: Session, monkeypatch
+):
+    """With Redis available the count is kept there, under the photo_upload
+    scope and the user's ID, so it holds across API tasks."""
+    from unittest.mock import MagicMock
+
+    pipe = MagicMock()
+    pipe.execute.return_value = [61, True]
+    redis_client = MagicMock()
+    redis_client.pipeline.return_value = pipe
+    monkeypatch.setattr(rate_limiter, "get_redis_client", lambda: redis_client)
+
+    user, tlog = seed_user_and_tlog(db)
+    resp = client.post(
+        f"{settings.API_V1_STR}/photos?log_id={tlog.id}",
+        files={"file": ("p.jpg", create_test_image(), "image/jpeg")},
+        data={"caption": "", "text_desc": "", "type": "T"},
+        headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+    )
+
+    assert resp.status_code == 429
+    key = pipe.incr.call_args.args[0]
+    assert f":ratelimit:photo_upload:{user.id}:" in key
+    pipe.expire.assert_called_once_with(key, 120)

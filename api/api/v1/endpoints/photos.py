@@ -179,6 +179,9 @@ def list_photos(
     }
 
 
+UPLOAD_LIMIT_PER_MINUTE = 60
+
+
 @router.post(
     "",
     response_model=TPhotoResponse,
@@ -215,7 +218,30 @@ def create_photo(
     - **license**: Licence (Y=public domain, C=creative commons, N=private).
       Optional - when omitted, the uploading user's licence preference
       (``public_ind`` on their profile) is used, falling back to N.
+
+    Limited to 60 uploads per user per minute; further requests get 429 with
+    a Retry-After header.
     """
+    # Checked first, so a refused request does no image work. Every attempt
+    # counts, including ones that fail validation, since parsing a hostile
+    # file is the cost being bounded.
+    limit = rate_limiter.hit(
+        "photo_upload",
+        str(current_user.id),
+        UPLOAD_LIMIT_PER_MINUTE,
+        window_seconds=60,
+    )
+    if not limit.allowed:
+        logger.warning(
+            f"User {current_user.id} hit the photo upload limit "
+            f"({limit.count}/{limit.limit} this minute)"
+        )
+        raise HTTPException(
+            status_code=429,
+            detail="Too many photo uploads. Please wait a minute and try again.",
+            headers={"Retry-After": str(limit.retry_after)},
+        )
+
     photo_licence = resolve_photo_licence(license, current_user)
     # Log photo upload attempt
     logger.info(

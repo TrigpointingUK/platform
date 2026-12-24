@@ -233,9 +233,11 @@ loc: ## Count lines in first-party programmatic files (excludes deps, data, lock
 type-check: ## Run type checking
 	mypy api --ignore-missing-imports
 
+# CVE-2026-137940: Pillow ImageMath INT32_MIN / -1 crash. No fixed release
+# yet, and the API never uses ImageMath. Drop the ignore once Pillow ships a fix.
 security: ## Run security checks
 	bandit -r api --skip B101 --exclude api/tests
-	pip-audit -r requirements.txt
+	pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
 
 # Database migrations with Alembic
 migration-create: ## Create a new migration (usage: make migration-create MSG="description")
