@@ -36,6 +36,21 @@ def get_photo_by_id(db: Session, photo_id: int) -> Optional[TPhoto]:
     )
 
 
+def get_public_photo_by_id(db: Session, photo_id: int) -> Optional[TPhoto]:
+    """Fetch a live photo only if it sits on a published log.
+
+    Photos on draft logs are private to the log's owner, and a photo with no
+    log has nothing to show it on, so both read as missing.
+    """
+    return (
+        db.query(TPhoto)
+        .select_from(TPhoto)
+        .join(TLog, TLog.id == TPhoto.tlog_id)
+        .filter(TPhoto.id == photo_id, TPhoto.deleted_ind == "N", TLOG_NOT_DRAFT)
+        .first()
+    )
+
+
 def update_photo(db: Session, photo_id: int, updates: dict) -> Optional[TPhoto]:
     """Update mutable fields on a photo and return the updated row."""
     photo = db.query(TPhoto).filter(TPhoto.id == photo_id).first()
@@ -318,17 +333,25 @@ def get_photo_ratings_batch(
     db: Session,
     photo_ids: List[int],
 ) -> Dict[int, dict]:
-    """Fetch aggregate ratings for multiple photos in a single query."""
+    """Fetch aggregate ratings for multiple photos in a single query.
+
+    Photos on draft logs get the empty rating, as unknown ids do, so the
+    batch can't show which ids are drafts.
+    """
     rows = (
         db.query(
             TPhotoVote.tphoto_id,
             func.avg(TPhotoVote.score).label("avg"),
             func.count(TPhotoVote.id).label("cnt"),
         )
+        .select_from(TPhotoVote)
+        .join(TPhoto, TPhoto.id == TPhotoVote.tphoto_id)
+        .join(TLog, TLog.id == TPhoto.tlog_id)
         .filter(
             TPhotoVote.tphoto_id.in_(photo_ids),
             TPhotoVote.score >= _VALID_SCORE_MIN,
             TPhotoVote.score <= _VALID_SCORE_MAX,
+            TLOG_NOT_DRAFT,
         )
         .group_by(TPhotoVote.tphoto_id)
         .all()

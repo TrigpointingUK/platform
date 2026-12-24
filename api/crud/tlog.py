@@ -16,7 +16,7 @@ from api.models.tphoto import TPhoto
 from api.models.trig import Trig
 from api.models.trig_type import TrigCategory, TrigType
 from api.models.trig_variant import TrigVariant
-from api.models.user import TLog, User
+from api.models.user import TLOG_NOT_DRAFT, TLog, User
 from api.services.cache_invalidator import (
     invalidate_log_caches,
     invalidate_patterns,
@@ -568,7 +568,7 @@ def search_logs_by_text(
     """
     return (
         db.query(TLog)
-        .filter(TLog.comment.ilike(f"%{text_pattern}%"))
+        .filter(TLog.comment.ilike(f"%{text_pattern}%"), TLOG_NOT_DRAFT)
         .order_by(desc(TLog.date), desc(TLog.time), desc(TLog.id))
         .offset(skip)
         .limit(limit)
@@ -589,7 +589,7 @@ def count_logs_by_text(db: Session, text_pattern: str) -> int:
     """
     return (
         db.query(func.count(TLog.id))
-        .filter(TLog.comment.ilike(f"%{text_pattern}%"))
+        .filter(TLog.comment.ilike(f"%{text_pattern}%"), TLOG_NOT_DRAFT)
         .scalar()
         or 0
     )
@@ -613,7 +613,7 @@ def search_logs_by_regex(
     # PostgreSQL case-insensitive regex operator
     return (
         db.query(TLog)
-        .filter(TLog.comment.op("~*")(regex_pattern))
+        .filter(TLog.comment.op("~*")(regex_pattern), TLOG_NOT_DRAFT)
         .order_by(desc(TLog.date), desc(TLog.time), desc(TLog.id))
         .offset(skip)
         .limit(limit)
@@ -635,7 +635,7 @@ def count_logs_by_regex(db: Session, regex_pattern: str) -> int:
     # PostgreSQL case-insensitive regex operator
     return (
         db.query(func.count(TLog.id))
-        .filter(TLog.comment.op("~*")(regex_pattern))
+        .filter(TLog.comment.op("~*")(regex_pattern), TLOG_NOT_DRAFT)
         .scalar()
         or 0
     )
@@ -648,7 +648,8 @@ def _log_search_query(db: Session):
     Each row is the TLog plus labelled trig_name, user_name, trig_type_code,
     trig_type_name, trig_category_code, trig_category_name and
     trig_variant_name; joined values are None when the trig, user, type or
-    variant is missing.
+    variant is missing. Draft logs are left out: they are private to their
+    owner, and these searches are public and cached.
     """
     return (
         db.query(
@@ -667,6 +668,7 @@ def _log_search_query(db: Session):
         .outerjoin(TrigCategory, TrigType.category_id == TrigCategory.id)
         .outerjoin(TrigVariant, Trig.variant_id == TrigVariant.id)
         .outerjoin(User, TLog.user_id == User.id)
+        .filter(TLOG_NOT_DRAFT)
     )
 
 

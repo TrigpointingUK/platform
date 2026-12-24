@@ -1,4 +1,9 @@
-"""Reusable SQL snippets for the user_activity_summary materialised view."""
+"""Reusable SQL snippets for the user_activity_summary materialised view.
+
+The view feeds the public member directory and site stats, so draft logs, and
+photos on them, are left out (see TLOG_NOT_DRAFT in api/models/user.py). A
+member whose only logs are drafts has no row.
+"""
 
 CREATE_USER_ACTIVITY_SUMMARY_VIEW_STATEMENTS = [
     """
@@ -9,6 +14,7 @@ CREATE_USER_ACTIVITY_SUMMARY_VIEW_STATEMENTS = [
             COUNT(*) AS total_logs,
             COUNT(DISTINCT trig_id) AS total_trigs_logged
         FROM tlog
+        WHERE status <> 'D'
         GROUP BY user_id
     ),
     photo_counts AS (
@@ -18,6 +24,7 @@ CREATE_USER_ACTIVITY_SUMMARY_VIEW_STATEMENTS = [
         FROM tphoto tp
         JOIN tlog tl ON tl.id = tp.tlog_id
         WHERE tp.deleted_ind <> 'Y'
+          AND tl.status <> 'D'
         GROUP BY tl.user_id
     )
     SELECT

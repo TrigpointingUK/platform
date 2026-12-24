@@ -889,6 +889,13 @@ def rotate_photo(
     tlog: TLog | None = db.query(TLog).filter(TLog.id == existing_photo.tlog_id).first()
     if not tlog:
         raise HTTPException(status_code=404, detail="TLog not found for photo")
+    # ...except on a draft log, whose photos only the owner may see, so only the
+    # owner may rotate them (the log form offers rotation while writing). For
+    # anyone else the photo does not exist, as on GET /photos/{id}.
+    if tlog.status != "P" and (
+        tlog.user_id is None or int(tlog.user_id) != int(current_user.id)
+    ):
+        raise HTTPException(status_code=404, detail="Photo not found")
 
     # Get server URL for constructing full URLs
     server: Server | None = (
@@ -1077,7 +1084,8 @@ def get_photo_rating(
     current_user: User | None = Depends(get_current_user_optional),
 ):
     """Get aggregate rating for a photo, plus the caller's own score if authenticated."""
-    photo = tphoto_crud.get_photo_by_id(db, photo_id=photo_id)
+    # Photos on draft logs read as missing, as they do on GET /photos/{id}.
+    photo = tphoto_crud.get_public_photo_by_id(db, photo_id=photo_id)
     if not photo:
         raise HTTPException(status_code=404, detail="Photo not found")
 
@@ -1100,7 +1108,8 @@ def rate_photo(
     current_user: User = Depends(get_current_user),
 ):
     """Submit or update a rating for a photo (1-10 scale)."""
-    photo = tphoto_crud.get_photo_by_id(db, photo_id=photo_id)
+    # Photos on draft logs read as missing, as they do on GET /photos/{id}.
+    photo = tphoto_crud.get_public_photo_by_id(db, photo_id=photo_id)
     if not photo:
         raise HTTPException(status_code=404, detail="Photo not found")
 
@@ -1126,7 +1135,8 @@ def remove_photo_rating(
     current_user: User = Depends(get_current_user),
 ):
     """Remove the caller's rating for a photo."""
-    photo = tphoto_crud.get_photo_by_id(db, photo_id=photo_id)
+    # Photos on draft logs read as missing, as they do on GET /photos/{id}.
+    photo = tphoto_crud.get_public_photo_by_id(db, photo_id=photo_id)
     if not photo:
         raise HTTPException(status_code=404, detail="Photo not found")
 
