@@ -221,7 +221,7 @@ path_patterns = ["/app/*", "/user/*"]
 - [ ] Add error boundary component
 - [ ] Add loading states for better UX
 - [ ] Consider adding React Query DevTools for development
-- [x] [Sentry error tracking](../SENTRY.md) for development and staging
+- [x] [Sentry error tracking](../SENTRY.md) for development, staging and production
 - [ ] Add analytics (if desired)
 
 ## 📚 Key Files Created

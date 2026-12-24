@@ -14,12 +14,19 @@ separate from `.env` prevents ordinary pytest runs from sending events.
 For the browser, put `VITE_SENTRY_DSN` in `web/.env.development.local`
 and run `npm run dev` from `web/`. Restart each process after changes.
 
-## Staging
+## Staging and production
 
-Only builds from `develop` receive the GitHub Actions variables
-`SENTRY_API_DSN_STAGING` and `SENTRY_WEB_DSN_STAGING`. Both images use the
-commit SHA as their Sentry release. Clear the corresponding variable and
-rebuild to disable reporting. Production builds receive empty DSNs.
+Both environments use the same two Sentry projects. Filter events by
+environment and use the commit SHA to identify the release. The image
+builds select GitHub Actions repository variables by branch.
+
+| Branch | Environment | API DSN | Web DSN |
+| --- | --- | --- | --- |
+| `develop` | `staging` | `SENTRY_API_DSN_STAGING` | `SENTRY_WEB_DSN_STAGING` |
+| `main` | `production` | `SENTRY_API_DSN_PRODUCTION` | `SENTRY_WEB_DSN_PRODUCTION` |
+
+Clear the corresponding variable and rebuild that image to disable
+reporting for one environment. An empty DSN disables that SDK.
 
 Development samples all traces. Other environments sample 10% of new traces.
 The web app propagates trace headers to the configured API and buffers
@@ -30,13 +37,13 @@ and log arguments.
 
 ## Browser source maps
 
-The staging Docker build injects debug IDs into the final JavaScript and
+The web Docker build for both environments injects debug IDs into the final JavaScript and
 source maps. To automate upload, configure a Sentry build token as the
 GitHub Actions secret `SENTRY_AUTH_TOKEN`. The build reads it through a
 BuildKit secret mount. Never give it a `VITE_` prefix.
 
 Without that secret, extract `/usr/share/nginx/html/assets` from the
-exact staging web image and run the following with an authenticated CLI.
+exact deployed web image and run the following with an authenticated CLI.
 
 ```sh
 sentry sourcemaps upload trigpointinguk/platform-web ./assets --wait

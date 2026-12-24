@@ -33,16 +33,22 @@ describe("Sentry browser setup", () => {
     },
   );
 
-  it("restricts trace propagation and sampling on staging", async () => {
+  it.each([
+    ["staging", "https://api.trigpointing.me"],
+    ["production", "https://api.trigpointing.uk"],
+  ])("restricts trace propagation and sampling on %s", async (environment, apiBase) => {
     vi.stubEnv("VITE_SENTRY_DSN", "https://test@example.invalid/1");
-    vi.stubEnv("VITE_API_BASE", "https://api.trigpointing.me");
-    vi.stubEnv("VITE_ENVIRONMENT", "staging");
+    vi.stubEnv("VITE_API_BASE", apiBase);
+    vi.stubEnv("VITE_ENVIRONMENT", environment);
+    vi.stubEnv("VITE_SENTRY_RELEASE", "test-release");
     await import("./instrument");
     expect(init).toHaveBeenCalledWith(expect.objectContaining({
-      environment: "staging",
+      environment,
+      release: "test-release",
       tracesSampleRate: 0.1,
-      tracePropagationTargets: ["https://api.trigpointing.me/"],
+      tracePropagationTargets: [apiBase + "/"],
       replaysSessionSampleRate: 0,
+      replaysOnErrorSampleRate: 1,
       dataCollection: expect.objectContaining({ urlQueryParams: false }),
     }));
   });

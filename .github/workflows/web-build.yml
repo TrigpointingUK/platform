@@ -183,10 +183,10 @@ jobs:
           VITE_AUTH0_CLIENT_ID=${{ steps.auth0.outputs.client_id }}
           VITE_AUTH0_AUDIENCE=${{ steps.env.outputs.auth0_audience }}
           VITE_API_BASE=${{ steps.env.outputs.api_base }}
-          VITE_SENTRY_DSN=${{ github.ref == 'refs/heads/develop' && vars.SENTRY_WEB_DSN_STAGING || '' }}
+          VITE_SENTRY_DSN=${{ github.ref == 'refs/heads/main' && vars.SENTRY_WEB_DSN_PRODUCTION || github.ref == 'refs/heads/develop' && vars.SENTRY_WEB_DSN_STAGING || '' }}
           VITE_SENTRY_RELEASE=${{ github.sha }}
         secrets: |
-          SENTRY_AUTH_TOKEN=${{ github.ref == 'refs/heads/develop' && secrets.SENTRY_AUTH_TOKEN || '' }}
+          SENTRY_AUTH_TOKEN=${{ secrets.SENTRY_AUTH_TOKEN }}
 
   deploy-staging:
     needs: build-and-push
