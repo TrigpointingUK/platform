@@ -398,3 +398,25 @@ def test_empty_profile_update_does_not_invalidate(
 
     assert response.status_code == 200
     mock_invalidate.assert_not_called()
+
+
+def test_update_database_error_is_generic(
+    db: Session, test_user_with_auth0, mock_auth0_token
+):
+    """A failed commit returns a generic 500, not the database error (run-3 #53).
+
+    PostgreSQL refuses a NUL character in text and jsonb, so the commit fails.
+    The SQLAlchemy message would carry the SQL statement and the row's bound
+    parameters.
+    """
+    with patch("api.services.auth0_service.auth0_service"):
+        response = client.patch(
+            "/v1/users/me",
+            json={"ui_prefs": {"theme": "dark\u0000"}},
+            headers={"Authorization": "Bearer mock_token"},
+        )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Failed to update user"
+    for leaked in ("SQL", "UPDATE", "parameters", "0x00", "NUL"):
+        assert leaked not in response.text

@@ -29,6 +29,7 @@ from api.services.export_formats import (
     trigs_to_kml,
     trigs_to_kmz,
 )
+from api.utils.csv_safety import csv_safe_row
 from api.utils.ip_address import get_client_ip
 
 router = APIRouter()
@@ -324,7 +325,7 @@ def _logs_to_csv(db: Session, logs: list[TLog], include_photos: bool = False) ->
             else:
                 row["photo_urls"] = ""
 
-        writer.writerow(row)
+        writer.writerow(csv_safe_row(row))
 
     return output.getvalue()
 

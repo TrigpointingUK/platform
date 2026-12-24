@@ -83,9 +83,10 @@ class TestUserBadgeEndpoint:
 
         response = self.client.get("/v1/users/1/badge")
 
+        # Generic message only: the cause (file paths etc.) stays in the log
         assert response.status_code == 500
-        assert "Server configuration error" in response.json()["detail"]
-        assert "Logo file not found" in response.json()["detail"]
+        assert response.json()["detail"] == "Error generating badge"
+        assert "Logo file not found" not in response.text
 
     @patch("api.api.v1.endpoints.users.BadgeService")
     @patch("api.api.v1.endpoints.users.get_db")
@@ -103,8 +104,8 @@ class TestUserBadgeEndpoint:
         response = self.client.get("/v1/users/1/badge")
 
         assert response.status_code == 500
-        assert "Error generating badge" in response.json()["detail"]
-        assert "Something went wrong" in response.json()["detail"]
+        assert response.json()["detail"] == "Error generating badge"
+        assert "Something went wrong" not in response.text
 
     def test_get_user_badge_missing_user_id(self):
         """Test badge generation without user_id in path."""

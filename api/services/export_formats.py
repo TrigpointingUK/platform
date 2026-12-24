@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from api.crud.area import get_county_names_for_trigs  # noqa: F401 — re-exported
 from api.models.trig import Trig
+from api.utils.csv_safety import csv_safe_row
 
 _KMZ_ICONS_DIR = Path(__file__).resolve().parents[1] / "assets" / "kmz" / "icons"
 
@@ -176,7 +177,7 @@ def trigs_to_csv(
             row["first_log_date"] = first_date.isoformat() if first_date else ""
             row["first_log_time"] = first_time.isoformat() if first_time else ""
 
-        writer.writerow(row)
+        writer.writerow(csv_safe_row(row))
 
     return output.getvalue()
 

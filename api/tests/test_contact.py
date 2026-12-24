@@ -559,6 +559,41 @@ class TestContactRateLimits:
         assert response.status_code == 200
 
     @patch("api.api.v1.endpoints.admin.email_service")
+    def test_anonymous_ipv6_sender_limited_per_64(
+        self, mock_email_service: MagicMock, client: TestClient
+    ):
+        """A new address in the same IPv6 /64 doesn't get a fresh allowance."""
+        from api.api.v1.endpoints.admin import CONTACT_LIMIT_PER_SENDER
+
+        mock_email_service.send_contact_email.return_value = True
+
+        for i in range(CONTACT_LIMIT_PER_SENDER):
+            response = client.post(
+                CONTACT_URL,
+                json=VALID_CONTACT,
+                headers={"CF-Connecting-IP": f"2001:db8:1:2::{i + 1:x}"},
+            )
+            assert response.status_code == 200
+
+        response = client.post(
+            CONTACT_URL,
+            json=VALID_CONTACT,
+            headers={"CF-Connecting-IP": "2001:db8:1:2:ffff:ffff:ffff:ffff"},
+        )
+        assert response.status_code == 429
+        assert (
+            mock_email_service.send_contact_email.call_count == CONTACT_LIMIT_PER_SENDER
+        )
+
+        # The next /64 along is a different sender
+        response = client.post(
+            CONTACT_URL,
+            json=VALID_CONTACT,
+            headers={"CF-Connecting-IP": "2001:db8:1:3::1"},
+        )
+        assert response.status_code == 200
+
+    @patch("api.api.v1.endpoints.admin.email_service")
     def test_x_forwarded_for_does_not_bypass_limit(
         self, mock_email_service: MagicMock, client: TestClient
     ):

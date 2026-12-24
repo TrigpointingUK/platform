@@ -270,5 +270,7 @@ def test_create_user_database_error(db: Session, mock_webhook_secret):
             headers={"X-Webhook-Secret": mock_webhook_secret},
         )
 
+        # Generic message only: the database error stays in the log (run-3 #53)
         assert response.status_code == 500
-        assert "error" in response.json()["detail"].lower()
+        assert response.json()["detail"] == "Failed to create user"
+        assert "Database connection error" not in response.text

@@ -21,6 +21,7 @@ from api.models.server import Server
 from api.models.tphoto import TPhoto
 from api.models.trig import Trig
 from api.models.user import TLog, User
+from api.utils.csv_safety import csv_safe_row
 from api.utils.url import join_url
 
 logger = get_logger(__name__)
@@ -147,7 +148,7 @@ def _logs_to_csv_batch(
             else:
                 row["photo_urls"] = ""
 
-        writer.writerow(row)
+        writer.writerow(csv_safe_row(row))
 
     return output.getvalue()
 

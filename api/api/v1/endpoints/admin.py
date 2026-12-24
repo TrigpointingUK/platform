@@ -73,7 +73,11 @@ from api.services.cache_service import cache_delete_pattern, get_redis_client
 from api.services.email_service import email_service
 from api.services.email_verification import adopt_auth0_email
 from api.services.user_stats import refresh_user_activity_summary
-from api.utils.ip_address import get_client_ip, get_client_ip_for_storage
+from api.utils.ip_address import (
+    get_client_ip,
+    get_client_ip_for_storage,
+    rate_limit_ip_bucket,
+)
 
 logger = get_logger(__name__)
 router = APIRouter()
@@ -333,14 +337,15 @@ def _enforce_contact_rate_limits(
     Cap how often the public contact form can trigger a (paid) SES send.
 
     Signed-in members are limited per user and anonymous senders per client
-    IP. A global cap then bounds the total even when the sends come from many
+    IP (an IPv6 client per /64, since it can pick a new address in its /64 for
+    every request). A global cap then bounds the total even when the sends come from many
     addresses. The global counter is only charged once the per-sender check
     passes, so one blocked sender cannot use up everyone else's allowance.
     """
     if current_user is not None:
         sender = f"user:{current_user.id}"
     else:
-        sender = f"ip:{get_client_ip(request)}"
+        sender = f"ip:{rate_limit_ip_bucket(get_client_ip(request))}"
 
     per_sender = rate_limiter.hit(
         "contact_sender",
