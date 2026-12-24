@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "TrigpointingUK API"
     ENVIRONMENT: str = "development"  # staging, production, development
     DEBUG: bool = False
+    SENTRY_DSN: Optional[str] = None
+    SENTRY_RELEASE: Optional[str] = None
 
     # Base URL for the API (used for logout redirects, etc.)
     FASTAPI_URL: str = "http://localhost:8000"

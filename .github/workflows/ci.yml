@@ -196,6 +196,8 @@ jobs:
         build-args: |
           GIT_SHA=${{ steps.build_meta.outputs.sha7 }}
           BUILD_TIME=${{ steps.build_meta.outputs.utc }}
+          SENTRY_DSN=${{ github.ref == 'refs/heads/develop' && vars.SENTRY_API_DSN_STAGING || '' }}
+          SENTRY_RELEASE=${{ github.sha }}
 
   deploy-staging:
     needs: build-and-push

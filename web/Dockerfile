@@ -24,6 +24,8 @@ ARG VITE_AUTH0_DOMAIN
 ARG VITE_AUTH0_CLIENT_ID
 ARG VITE_AUTH0_AUDIENCE
 ARG VITE_API_BASE
+ARG VITE_SENTRY_DSN
+ARG VITE_SENTRY_RELEASE
 
 # Set environment variables for build
 ENV VITE_ENVIRONMENT=${VITE_ENVIRONMENT}
@@ -34,6 +36,15 @@ ENV VITE_API_BASE=${VITE_API_BASE}
 
 # Build the application
 RUN npm run build
+# Inject IDs into the actual assets even when uploads are done separately.
+RUN --mount=type=secret,id=SENTRY_AUTH_TOKEN \
+    if [ -n "$VITE_SENTRY_DSN" ]; then \
+      node_modules/.bin/sentry sourcemaps inject dist && \
+      if [ -s /run/secrets/SENTRY_AUTH_TOKEN ]; then \
+        SENTRY_AUTH_TOKEN="$(cat /run/secrets/SENTRY_AUTH_TOKEN)" \
+          node_modules/.bin/sentry sourcemaps upload trigpointinguk/platform-web dist; \
+      fi; \
+    fi
 
 # Production stage - nginx
 FROM nginx:alpine

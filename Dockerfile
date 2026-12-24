@@ -46,6 +46,9 @@ COPY res/ ./res/
 # These args are supplied by CI; defaults provide sensible fallbacks for local builds
 ARG GIT_SHA=unknown
 ARG BUILD_TIME=unknown
+ARG SENTRY_DSN
+ARG SENTRY_RELEASE
+ENV SENTRY_DSN=${SENTRY_DSN} SENTRY_RELEASE=${SENTRY_RELEASE}
 RUN printf "__version__ = \"%s\"\n__build_time__ = \"%s\"\n" "$GIT_SHA" "$BUILD_TIME" > api/__version__.py
 
 # Create non-root user
