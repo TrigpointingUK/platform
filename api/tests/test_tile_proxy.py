@@ -136,7 +136,9 @@ class TestTileProxyEndpoint:
             "Global premium tile limit exceeded for this week",
         )
 
-        response = client.get("/v1/tiles/os/Outdoor_3857/17/1000/2000.png")
+        # A key must be set: without one the endpoint answers 500 before counting
+        with patch("api.api.v1.endpoints.tiles.settings.OS_API_KEY", "k"):
+            response = client.get("/v1/tiles/os/Outdoor_3857/17/1000/2000.png")
         assert response.status_code == 429
         assert "limit exceeded" in response.json()["detail"]
 

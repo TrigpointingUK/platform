@@ -7,6 +7,7 @@ allowance of 10 a minute.
 """
 
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,8 +24,16 @@ GEOJSON_URL = f"{settings.API_V1_STR}/trigs/geojson"
 
 @pytest.fixture(autouse=True)
 def _isolated_rate_limiter(monkeypatch):
-    """Use fresh in-process counters so tests don't share the allowance."""
+    """
+    Use fresh in-process counters so tests don't share the allowance.
+
+    The limiter's clock is pinned, as a test that ran across the end of a
+    minute would start a new window and get its allowance back.
+    """
     monkeypatch.setattr(rate_limiter, "get_redis_client", lambda: None)
+    monkeypatch.setattr(
+        rate_limiter, "time", SimpleNamespace(time=lambda: 1_800_000_015.0)
+    )
     rate_limiter._local_counts.clear()
     yield
     rate_limiter._local_counts.clear()
