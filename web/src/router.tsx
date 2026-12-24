@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
-import { createBrowserRouter, RouterProvider, Navigate, Outlet, useParams } from "react-router-dom";
+import { createAppRouter } from "./instrument";
+import { RouterProvider, Navigate, Outlet, useParams } from "react-router-dom";
 import Layout from "./components/layout/Layout";
 import Spinner from "./components/ui/Spinner";
 // NotFound is eagerly loaded to ensure it's always available, even if there are deployment issues
@@ -109,7 +110,7 @@ function LayoutRoute() {
   );
 }
 
-const router = createBrowserRouter(
+const router = createAppRouter(
   [
     // Routes that use the shared Layout (Header + content + Footer)
     {

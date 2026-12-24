@@ -18,6 +18,7 @@ from api.api.v1.api import api_router
 from api.core.config import settings
 from api.core.logging import setup_logging
 from api.core.profiling import ProfilingMiddleware, should_enable_profiling
+from api.core.sentry import initialize_sentry
 from api.core.telemetry import initialize_telemetry
 from api.core.timing import TimingMiddleware
 from api.core.vary import VaryDedupeMiddleware
@@ -28,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 # Configure logging first
 setup_logging()
+initialize_sentry(settings)
 
 
 @asynccontextmanager

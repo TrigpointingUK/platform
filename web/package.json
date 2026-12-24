@@ -28,6 +28,7 @@
     "@floating-ui/react": "^0.27.20",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
+    "@sentry/react": "^11.29.0",
     "@tanstack/react-query": "^5.108.8",
     "@tiptap/extension-color": "^3.35.2",
     "@tiptap/extension-link": "^3.35.2",
@@ -60,6 +61,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.2",
+    "@sentry/cli": "^4.9.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
