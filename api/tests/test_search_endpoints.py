@@ -429,3 +429,74 @@ class TestUnifiedSearchEndpoint:
         body = response.json()
         assert body["log_regex"]["total"] == 0
         assert body["log_regex"]["items"] == []
+
+
+class TestLogSearchLeavesOutDrafts:
+    """Security audit run-3 #32/#33: draft logs are private to their owner, so
+    the public comment searches must neither return nor count them."""
+
+    def _seed(self, db: Session, user, trig, prefix: str) -> tuple[TLog, TLog]:
+        def log(status: str, label: str) -> TLog:
+            return TLog(
+                trig_id=trig.id,
+                user_id=user.id,
+                date=date(2024, 1, 1),
+                time=time(12, 0, 0),
+                fb_number="",
+                condition="G",
+                comment=f"{prefix} {label}",
+                score=0,
+                ip_addr="127.0.0.1",
+                source="W",
+                status=status,
+            )
+
+        published, draft = log("P", "published visit"), log("D", "secret draft")
+        db.add_all([published, draft])
+        db.commit()
+        return published, draft
+
+    def test_crud_helpers_leave_out_drafts(self, db: Session, test_user, test_trig):
+        prefix = f"DRAFT_CRUD_{uuid.uuid4().hex[:8]}"
+        published, draft = self._seed(db, test_user, test_trig, prefix)
+        regex = f"^{prefix} "
+
+        found = [
+            [log.id for log in tlog_crud.search_logs_by_text(db, prefix)],
+            [log.id for log in tlog_crud.search_logs_by_regex(db, regex)],
+            [r[0].id for r in tlog_crud.search_logs_by_text_with_names(db, prefix)],
+            [r[0].id for r in tlog_crud.search_logs_by_regex_with_names(db, regex)],
+            [r[0].id for r in tlog_crud.search_logs_by_regex_bounded(db, regex)[0]],
+        ]
+        for ids in found:
+            assert ids == [published.id]
+        assert tlog_crud.count_logs_by_text(db, prefix) == 1
+        assert tlog_crud.count_logs_by_regex(db, regex) == 1
+        assert tlog_crud.search_logs_by_regex_bounded(db, regex)[1] == 1
+
+    def test_public_routes_leave_out_drafts(
+        self, client: TestClient, db: Session, test_user, test_trig
+    ):
+        prefix = f"DRAFT_API_{uuid.uuid4().hex[:8]}"
+        published, draft = self._seed(db, test_user, test_trig, prefix)
+
+        for route, q in (("substring", prefix), ("regex", f"^{prefix} ")):
+            response = client.get(
+                f"{settings.API_V1_STR}/locations/search/logs/{route}",
+                params={"q": q},
+            )
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert [item["id"] for item in body["items"]] == [published.id]
+            assert body["total"] == 1
+            assert "secret draft" not in response.text
+
+        response = client.get(
+            f"{settings.API_V1_STR}/locations/search/all",
+            params={"q": f"^{prefix} "},
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert [item["id"] for item in body["log_regex"]["items"]] == [published.id]
+        assert body["log_regex"]["total"] == 1
+        assert "secret draft" not in response.text

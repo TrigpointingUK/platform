@@ -10,19 +10,21 @@ import json
 import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any, Iterable, NamedTuple, Optional, Union
 
 import boto3
 import numpy as np
 from botocore.exceptions import ClientError
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from api.core.config import settings
 from api.models import TLog, TPhoto, Trig
 from api.models.condition import Condition
 from api.models.server import Server
-from api.models.user import User
+from api.models.user import TLOG_NOT_DRAFT, User
+from api.services.tile_usage import get_tile_usage_tracker
 from api.utils.condition_mapping import get_condition_description
 from api.utils.url import join_url
 
@@ -32,6 +34,15 @@ WIDTH = 1200
 HEIGHT = 630
 PADDING = 40
 PHOTO_TYPES_PRIORITY = ["T", "F", "L", "O", "P"]
+S3_DELETE_BATCH = 1000  # most keys one DeleteObjects call accepts
+
+
+class CardImage(NamedTuple):
+    """A composed card and the ids of the photos drawn into it."""
+
+    png: bytes
+    photo_ids: list[int]
+
 
 RES_DIR_CANDIDATES = [
     Path("/app/res"),
@@ -207,11 +218,16 @@ def _draw_uk_map(trig: Trig) -> Image.Image:
 
 
 def _select_photos_for_trig(db: Session, trig_id: int, limit: int = 4) -> list[TPhoto]:
-    """Select a diverse set of photos for a trig, preferring variety of types."""
+    """Select a diverse set of photos for a trig, preferring variety of types.
+
+    Photos on draft logs are private to their owner, so they are never drawn into
+    a card, which is public.
+    """
     photos = (
         db.query(TPhoto)
         .join(TLog, TPhoto.tlog_id == TLog.id)
         .filter(TLog.trig_id == trig_id)
+        .filter(TLOG_NOT_DRAFT)
         .filter(TPhoto.deleted_ind == "N")
         .order_by(TPhoto.crt_timestamp.desc())
         .limit(200)
@@ -252,7 +268,11 @@ def _select_photos_for_trig(db: Session, trig_id: int, limit: int = 4) -> list[T
 def _select_photos_for_log(
     db: Session, log: TLog, trig_id: int, limit: int = 4
 ) -> list[TPhoto]:
-    """Select photos for a log, prioritising the log's own photos then same user."""
+    """Select photos for a log, prioritising the log's own photos then same user.
+
+    The caller must not pass a draft log. Photos from the member's other logs and
+    from other members' logs on the trig skip drafts.
+    """
     log_photos = (
         db.query(TPhoto)
         .filter(TPhoto.tlog_id == log.id)
@@ -275,6 +295,7 @@ def _select_photos_for_log(
             .join(TLog, TPhoto.tlog_id == TLog.id)
             .filter(TLog.trig_id == trig_id)
             .filter(TLog.user_id == log.user_id)
+            .filter(TLOG_NOT_DRAFT)
             .filter(TPhoto.id.notin_(used_ids))
             .filter(TPhoto.deleted_ind == "N")
             .order_by(TPhoto.crt_timestamp.desc())
@@ -365,8 +386,14 @@ _BNG_RESOLUTIONS = [
 ]
 
 
-def _fetch_os_map_tile(lat: float, lon: float, zoom: int = 8) -> Optional[Image.Image]:
-    """Fetch a 2x2 grid of OS Paper (Leisure_27700) tiles centred on lat/lon."""
+def _fetch_os_map_tile(
+    lat: float, lon: float, zoom: int = 8, *, client_ip: str
+) -> Optional[Image.Image]:
+    """Fetch a 2x2 grid of OS Paper (Leisure_27700) tiles centred on lat/lon.
+
+    Tiles not in the cache are paid for, so they count against the tile limits of
+    client_ip, the visitor whose request is generating the card.
+    """
     if not settings.OS_API_KEY:
         return None
 
@@ -394,7 +421,9 @@ def _fetch_os_map_tile(lat: float, lon: float, zoom: int = 8) -> Optional[Image.
     for dy in range(2):
         for dx in range(2):
             tx, ty = tx_start + dx, ty_start + dy
-            tile_img = _fetch_single_tile(layer, zoom, tx, ty, tile_cache_dir)
+            tile_img = _fetch_single_tile(
+                layer, zoom, tx, ty, tile_cache_dir, client_ip=client_ip
+            )
             if tile_img is None:
                 return None
             tiles.append(tile_img)
@@ -415,9 +444,20 @@ def _fetch_os_map_tile(lat: float, lon: float, zoom: int = 8) -> Optional[Image.
 
 
 def _fetch_single_tile(
-    layer: str, z: int, x: int, y: int, cache_dir: Optional[Path]
+    layer: str,
+    z: int,
+    x: int,
+    y: int,
+    cache_dir: Optional[Path],
+    *,
+    client_ip: str,
 ) -> Optional[Image.Image]:
-    """Fetch a single OS tile, using EFS cache if available."""
+    """Fetch a single OS tile, using EFS cache if available.
+
+    An upstream fetch goes through the same usage limits as the tile proxy
+    (tiles.py): it is refused when client_ip or the site has used its weekly
+    quota, and is counted against both when it succeeds.
+    """
     if cache_dir:
         cached = cache_dir / layer / str(z) / str(x) / f"{y}.png"
         if cached.exists():
@@ -426,15 +466,25 @@ def _fetch_single_tile(
             except Exception:  # nosec B110
                 pass
 
+    tracker = get_tile_usage_tracker()
+    allowed, reason = tracker.check_limits(
+        layer, z, False, client_ip, source="OpenGraph card"
+    )
+    if not allowed:
+        logger.warning("Card drawn without the OS map: %s", reason)
+        return None
+
     import urllib.request
 
-    url = (
-        f"https://api.os.uk/maps/raster/v1/zxy/{layer}/{z}/{x}/{y}.png"
-        f"?key={settings.OS_API_KEY}"
+    # Key in the `key` header, not the URL, so it never reaches a log line.
+    req = urllib.request.Request(  # nosec B310
+        f"https://api.os.uk/maps/raster/v1/zxy/{layer}/{z}/{x}/{y}.png",
+        headers={"key": settings.OS_API_KEY},
     )
     try:
-        with urllib.request.urlopen(url, timeout=10) as resp:  # nosec B310
+        with urllib.request.urlopen(req, timeout=10) as resp:  # nosec B310
             data = resp.read()
+        tracker.record_usage(layer, z, False, client_ip)
         img = Image.open(io.BytesIO(data)).convert("RGB")
         if cache_dir:
             try:
@@ -487,7 +537,12 @@ class OpenGraphService:
             self.s3_client = None
 
     def _s3_key(self, entity_type: str, entity_id: int) -> str:
-        return f"{entity_type}/{entity_id}.png"
+        # Staging and production share the bucket. Without the prefix, staging
+        # (whose data can still hold photos production has deleted) would
+        # overwrite production's cards at production's URLs.
+        key = f"{entity_type}/{entity_id}.png"
+        env = settings.ENVIRONMENT
+        return key if env == "production" else f"{env}/{key}"
 
     def get_image_url(self, entity_type: str, entity_id: int) -> str:
         key = self._s3_key(entity_type, entity_id)
@@ -534,7 +589,61 @@ class OpenGraphService:
         except ClientError as e:
             logger.warning("S3 DELETE failed for %s: %s", key, e)
 
-    def get_or_create_trig_image(self, trig_id: int, db: Session) -> str:
+    def delete_images(self, cards: Iterable[tuple[str, int]]) -> None:
+        """Delete many cached OG images, given as (entity_type, entity_id) pairs.
+
+        Missing keys are not an error, so callers may name cards that were never
+        generated.
+        """
+        if not self.s3_client:
+            return
+        keys = sorted({self._s3_key(t, int(i)) for t, i in cards})
+        for start in range(0, len(keys), S3_DELETE_BATCH):
+            chunk = keys[start : start + S3_DELETE_BATCH]
+            try:
+                resp = self.s3_client.delete_objects(
+                    Bucket=self.bucket,
+                    Delete={"Objects": [{"Key": k} for k in chunk], "Quiet": True},
+                )
+            except ClientError as e:
+                logger.warning(
+                    "S3 DeleteObjects failed for %d OG images: %s", len(chunk), e
+                )
+                continue
+            for err in resp.get("Errors", []):
+                logger.warning(
+                    "S3 delete failed for %s: %s", err.get("Key"), err.get("Message")
+                )
+        if keys:
+            logger.info("Deleted %d OG images", len(keys))
+
+    def _card_still_showable(
+        self, db: Session, photo_ids: list[int], log_id: Optional[int] = None
+    ) -> bool:
+        """Check, just before upload, that what the card shows is still public.
+
+        A photo or log can be deleted while its card is being drawn. The deletion's
+        forget_opengraph_cards then runs before the upload, so without this check the
+        card would put the deleted photo back at a public URL.
+        """
+        if log_id is not None:
+            live_log = db.query(TLog.id).filter(TLog.id == log_id, TLOG_NOT_DRAFT)
+            if live_log.first() is None:
+                return False
+        ids = set(photo_ids)
+        if not ids:
+            return True
+        live = (
+            db.query(func.count(TPhoto.id))
+            .join(TLog, TPhoto.tlog_id == TLog.id)
+            .filter(TPhoto.id.in_(ids), TPhoto.deleted_ind == "N", TLOG_NOT_DRAFT)
+            .scalar()
+        )
+        return int(live or 0) == len(ids)
+
+    def get_or_create_trig_image(
+        self, trig_id: int, db: Session, *, client_ip: str
+    ) -> str:
         """Return the S3 URL for the trig's OG image, generating if needed."""
         if self.check_image_fresh("trigs", trig_id):
             return self.get_image_url("trigs", trig_id)
@@ -543,25 +652,38 @@ class OpenGraphService:
         if not trig:
             raise ValueError(f"Trig {trig_id} not found")
 
-        img_bytes = self._generate_trig_image(trig, db)
-        return self.upload_image("trigs", trig_id, img_bytes)
+        card = self._generate_trig_image(trig, db, client_ip=client_ip)
+        if not self._card_still_showable(db, card.photo_ids):
+            raise RuntimeError(f"Trig {trig_id} photos changed while drawing its card")
+        return self.upload_image("trigs", trig_id, card.png)
 
-    def get_or_create_log_image(self, log_id: int, db: Session) -> str:
-        """Return the S3 URL for the log's OG image, generating if needed."""
+    def get_or_create_log_image(
+        self, log_id: int, db: Session, *, client_ip: str
+    ) -> str:
+        """Return the S3 URL for the log's OG image, generating if needed.
+
+        Draft logs are private to their owner, so they are treated as missing.
+        """
         if self.check_image_fresh("logs", log_id):
             return self.get_image_url("logs", log_id)
 
-        log = db.query(TLog).filter(TLog.id == log_id).first()
+        log = db.query(TLog).filter(TLog.id == log_id, TLOG_NOT_DRAFT).first()
         if not log:
             raise ValueError(f"Log {log_id} not found")
 
         trig = db.query(Trig).filter(Trig.id == log.trig_id).first()
         user = db.query(User).filter(User.id == log.user_id).first()
 
-        img_bytes = self._generate_log_image(log, trig, user, db)
-        return self.upload_image("logs", log_id, img_bytes)
+        card = self._generate_log_image(log, trig, user, db, client_ip=client_ip)
+        if not self._card_still_showable(db, card.photo_ids, log_id=log_id):
+            raise RuntimeError(
+                f"Log {log_id} or its photos changed while drawing its card"
+            )
+        return self.upload_image("logs", log_id, card.png)
 
-    def _generate_trig_image(self, trig: Trig, db: Session) -> bytes:
+    def _generate_trig_image(
+        self, trig: Trig, db: Session, *, client_ip: str
+    ) -> CardImage:
         """Compose a 1200x630 OG image for a trig."""
         canvas = Image.new("RGBA", (WIDTH, HEIGHT))
         _draw_gradient(canvas)
@@ -641,12 +763,16 @@ class OpenGraphService:
         # Photo strip: 3 photos + OS map tile on the right
         photos_db = _select_photos_for_trig(db, int(trig.id), limit=3)
         photo_images = []
+        photo_ids: list[int] = []
         for p in photos_db:
             img = _download_photo(db, p)
             if img:
                 photo_images.append(img)
+                photo_ids.append(int(p.id))
 
-        os_tile = _fetch_os_map_tile(float(trig.wgs_lat), float(trig.wgs_long))
+        os_tile = _fetch_os_map_tile(
+            float(trig.wgs_lat), float(trig.wgs_long), client_ip=client_ip
+        )
         if os_tile:
             photo_images.append(os_tile)
 
@@ -677,7 +803,7 @@ class OpenGraphService:
 
         buf = io.BytesIO()
         flat.save(buf, format="PNG", optimize=True)
-        return buf.getvalue()
+        return CardImage(buf.getvalue(), photo_ids)
 
     def _generate_log_image(
         self,
@@ -685,7 +811,9 @@ class OpenGraphService:
         trig: Optional[Trig],
         user: Optional[User],
         db: Session,
-    ) -> bytes:
+        *,
+        client_ip: str,
+    ) -> CardImage:
         """Compose a 1200x630 OG image for a log visit."""
         canvas = Image.new("RGBA", (WIDTH, HEIGHT))
         _draw_gradient(canvas)
@@ -816,13 +944,17 @@ class OpenGraphService:
         trig_id = int(trig.id) if trig else int(log.trig_id or 0)
         photos_db = _select_photos_for_log(db, log, trig_id, limit=3)
         photo_images = []
+        photo_ids: list[int] = []
         for p in photos_db:
             img = _download_photo(db, p)
             if img:
                 photo_images.append(img)
+                photo_ids.append(int(p.id))
 
         if trig:
-            os_tile = _fetch_os_map_tile(float(trig.wgs_lat), float(trig.wgs_long))
+            os_tile = _fetch_os_map_tile(
+                float(trig.wgs_lat), float(trig.wgs_long), client_ip=client_ip
+            )
             if os_tile:
                 photo_images.append(os_tile)
 
@@ -846,7 +978,7 @@ class OpenGraphService:
 
         buf = io.BytesIO()
         flat.save(buf, format="PNG", optimize=True)
-        return buf.getvalue()
+        return CardImage(buf.getvalue(), photo_ids)
 
     def _draw_logo(self, canvas: Image.Image) -> None:
         """Draw the T:UK logo with 'TrigpointingUK' text below it."""

@@ -44,11 +44,13 @@ from api.core.config import settings
 from api.core.logging import get_logger, setup_logging
 from api.models.photo_hidden_object import PhotoHiddenObject
 from api.models.tphoto import TPhoto
+from api.models.user import TLog
 from api.services.email_service import email_service
 from api.services.photo_storage import (
     HIDDEN_TAG_KEY,
     HIDDEN_TAG_VALUE,
     PhotoStorage,
+    forget_opengraph_cards,
 )
 
 logger = get_logger(__name__)
@@ -147,6 +149,27 @@ def soft_delete_orphans(db: Session, report: HousekeepingReport, now: datetime):
     )
 
 
+def _forget_cards_showing(db: Session, photo_ids: list[int]) -> None:
+    """Delete the OG cards that may show these photos (I10).
+
+    These photos were deleted without a request handler forgetting their cards
+    (by SQL, or a handler that failed). A photo whose log is gone has no known
+    trig, and no new card can select it, so only photos still on a log count.
+    """
+    if not photo_ids:
+        return
+    rows = (
+        db.query(TLog.id, TLog.trig_id)
+        .join(TPhoto, TPhoto.tlog_id == TLog.id)
+        .filter(TPhoto.id.in_(photo_ids))
+        .distinct()
+        .all()
+    )
+    forget_opengraph_cards(
+        db, log_ids=[int(lid) for lid, _ in rows], trig_ids=[t for _, t in rows]
+    )
+
+
 def hide_pending(db: Session, storage: PhotoStorage, report: HousekeepingReport):
     own = _pending_hide_query(db).filter(TPhoto.server_id == storage.server_id)
     report.still_public_other_bucket = (
@@ -164,6 +187,7 @@ def hide_pending(db: Session, storage: PhotoStorage, report: HousekeepingReport)
         report.photos_hidden += result.photos
         report.objects_hidden += result.objects
         report.hide_failed.extend(result.failed_photo_ids)
+    _forget_cards_showing(db, ids)
     report.purge = storage.flush_purges(
         db, bulk_threshold=settings.PHOTO_PURGE_BULK_THRESHOLD
     )

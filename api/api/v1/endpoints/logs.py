@@ -796,7 +796,9 @@ def delete_log_endpoint(
     if not ok:
         raise HTTPException(status_code=404, detail="Log not found")
     hide_deleted_photos(db, photo_ids, reason="log_deleted")
-    forget_opengraph_cards(log_ids=[log_id], trig_ids=[trig_id] if photo_ids else [])
+    forget_opengraph_cards(
+        db, log_ids=[log_id], trig_ids=[trig_id] if photo_ids else []
+    )
     return None
 
 

@@ -86,11 +86,13 @@ def _add_log(
     trig: Trig,
     *,
     log_date: date = date(2024, 1, 1),
+    status: str = "P",
 ) -> TLog:
     """Add a log for a user to an existing trig."""
     log = TLog(
         trig_id=trig.id,
         user_id=user.id,
+        status=status,
         date=log_date,
         time=time(12, 0),
         condition="G",
@@ -277,3 +279,35 @@ def test_users_browse_excludes_zero_activity_users(
     assert ids == [active.id]
     assert inactive.id not in ids
     assert payload["total"] == 1
+
+
+def test_users_browse_leaves_out_draft_logs_and_their_photos(
+    client: TestClient, db: Session
+) -> None:
+    """Security audit run-3 #35: drafts are private, so the public directory
+    must not count them, nor list a member whose only logs are drafts."""
+    prefix = f"drafts_{uuid.uuid4().hex[:6]}"
+    drafter = _create_user(db, f"{prefix}_drafter", date(2020, 5, 1))
+    mixed = _create_user(db, f"{prefix}_mixed", date(2020, 5, 1))
+
+    trigs = [_create_trig(db, _get_unique_trig_id(prefix, i)) for i in range(3)]
+    only_draft = _add_log(db, drafter, trigs[0], status="D")
+    _add_photo(db, only_draft, f"{prefix}-draft-only")
+
+    published = _add_log(db, mixed, trigs[1])
+    _add_photo(db, published, f"{prefix}-published")
+    mixed_draft = _add_log(db, mixed, trigs[2], status="D")
+    _add_photo(db, mixed_draft, f"{prefix}-mixed-draft-1")
+    _add_photo(db, mixed_draft, f"{prefix}-mixed-draft-2")
+
+    refresh_user_activity_summary(db)
+
+    response = client.get(f"{settings.API_V1_STR}/users/browse?q={prefix}")
+    assert response.status_code == 200, response.json()
+    payload = response.json()
+    assert [item["id"] for item in payload["items"]] == [mixed.id]
+    assert payload["total"] == 1
+    stats = payload["items"][0]["stats"]
+    assert stats["total_logs"] == 1
+    assert stats["total_trigs_logged"] == 1
+    assert stats["total_photos"] == 1

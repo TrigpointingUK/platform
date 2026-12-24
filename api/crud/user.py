@@ -57,6 +57,39 @@ def get_user_by_name(db: Session, name: str) -> Optional[User]:
     return db.query(User).filter(User.name == name).first()
 
 
+def get_user_by_name_any_case(
+    db: Session, name: str, exclude_user_id: Optional[int] = None
+) -> Optional[User]:
+    """
+    Get a user whose name matches, ignoring letter case and spacing.
+
+    New usernames must be unique on this basis, so "Alex" and "alex", or
+    "Peter Rose" and " Peter Rose", cannot both be created. Pairs made before
+    the rule are kept (the database constraint stays exact), and
+    scripts/list_case_duplicate_usernames.py lists them; it groups names with
+    the same key as here.
+
+    Args:
+        db: Database session
+        name: Proposed username
+        exclude_user_id: A member renaming themselves, who may change the case
+            or spacing of their own name
+
+    Returns:
+        A clashing User, or None
+    """
+    key = " ".join(name.split())
+    stored_key = func.lower(
+        func.regexp_replace(
+            func.regexp_replace(User.name, r"^\s+|\s+$", "", "g"), r"\s+", " ", "g"
+        )
+    )
+    query = db.query(User).filter(stored_key == func.lower(key))
+    if exclude_user_id is not None:
+        query = query.filter(User.id != exclude_user_id)
+    return query.order_by(User.id).first()
+
+
 def is_admin(user: User) -> bool:
     """
     Check if user has admin privileges.
@@ -320,8 +353,8 @@ def create_user(
     Raises:
         ValueError: If username, email, or auth0_user_id already exists
     """
-    # Validate uniqueness
-    if get_user_by_name(db, username):
+    # Validate uniqueness (usernames ignoring case and spacing)
+    if get_user_by_name_any_case(db, username):
         raise ValueError(f"Username '{username}' already exists")
 
     if get_users_by_email(db, email):

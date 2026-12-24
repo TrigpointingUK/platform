@@ -599,12 +599,18 @@ def update_current_user_profile(
     # Validate uniqueness for name and email changes
     if name_changed:
         new_name = update_data["name"]
-        existing_user = user_crud.get_user_by_name(db, new_name)
-        if existing_user and existing_user.id != current_user.id:
-            raise HTTPException(
-                status_code=409,
-                detail=f"Username '{new_name}' is already taken",
-            )
+        # Ignoring case and spacing, but a member may recase their own name
+        existing_user = user_crud.get_user_by_name_any_case(
+            db, new_name, exclude_user_id=int(current_user.id)
+        )
+        if existing_user:
+            detail = f"Username '{new_name}' is already taken"
+            if existing_user.name != new_name:
+                detail += (
+                    " (usernames that differ only in capitals or spacing "
+                    "count as the same)"
+                )
+            raise HTTPException(status_code=409, detail=detail)
 
     if email_changed:
         new_email = update_data["email"]

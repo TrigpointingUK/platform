@@ -233,23 +233,14 @@ class user_resolver
     }
 
     /**
-     * Auth0 nickname, else name, else a random one. Never the email address,
-     * which Auth0 uses as the default name and which must not become public.
+     * Auth0 nickname, else name, HTML-escaped as phpBB stores usernames (see
+     * username::from_claims), else a random one.
      */
     protected function base_username(array $claims)
     {
-        foreach (['nickname', 'name'] as $claim) {
-            if (!isset($claims[$claim]) || !is_string($claims[$claim])) {
-                continue;
-            }
+        $name = username::from_claims($claims);
 
-            $candidate = trim(preg_replace('/\s+/u', ' ', $claims[$claim]));
-            if ($candidate !== '' && strpos($candidate, '@') === false) {
-                return utf8_substr($candidate, 0, 255);
-            }
-        }
-
-        return 'user_' . bin2hex(random_bytes(4));
+        return $name !== null ? $name : 'user_' . bin2hex(random_bytes(4));
     }
 
     protected function unique_username($base)

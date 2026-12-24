@@ -2,6 +2,7 @@
 CRUD operations for trig_list and trig_list_item tables.
 """
 
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import List, Optional, Sequence, Tuple, cast
 
@@ -17,6 +18,10 @@ from api.models.user import User
 MAX_LISTS_PER_USER = 10
 MAX_ITEMS_PER_LIST = 1000
 POSITION_GAP = 1000
+
+
+class ListFullError(ValueError):
+    """Adding to a list that already holds MAX_ITEMS_PER_LIST trigs."""
 
 
 # ---------------------------------------------------------------------------
@@ -199,6 +204,119 @@ def get_default_list_trig_ids_snapshot(
     return default_id, trig_ids
 
 
+@dataclass
+class DefaultListSyncResult:
+    trig_list: Optional[TrigList]
+    trig_ids: List[int]
+    skipped: List[Tuple[int, str]] = field(default_factory=list)
+    # How many trigs were refused because the list was full (for the ops alert)
+    over_cap: int = 0
+    changed: bool = False
+
+
+def sync_default_list(
+    db: Session, user_id: int, add: Sequence[int], remove: Sequence[int]
+) -> DefaultListSyncResult:
+    """
+    Apply idempotent adds and removes to the user's default list.
+
+    ``remove`` is applied first, then ``add``, so a trig named in both ends up
+    on the list. Adding a trig already on the list, or removing one that is
+    not, does nothing. Unknown trig ids are skipped. Adds beyond
+    MAX_ITEMS_PER_LIST are skipped as ``list_full``, in request order. The
+    default list ("Marked") is created only when there is something to add.
+
+    The user's row is locked for the rest of the transaction, so concurrent
+    syncs by one member are serialised: they cannot create two default lists
+    or push the list past the cap. The caller commits.
+    """
+    # dict.fromkeys de-duplicates while keeping request order
+    add_ids = list(dict.fromkeys(int(t) for t in add))
+    remove_ids = list(dict.fromkeys(int(t) for t in remove))
+
+    user = db.query(User).filter(User.id == user_id).with_for_update().first()
+    if user is None:
+        raise ValueError("User not found")
+
+    trig_list: Optional[TrigList] = None
+    if user.default_list_id is not None:
+        trig_list = get_list(db, user.default_list_id)  # type: ignore[arg-type]
+
+    result = DefaultListSyncResult(trig_list=trig_list, trig_ids=[])
+
+    if remove_ids and trig_list is not None:
+        deleted = (
+            db.query(TrigListItem)
+            .filter(
+                TrigListItem.list_id == trig_list.id,
+                TrigListItem.trig_id.in_(remove_ids),
+            )
+            .delete(synchronize_session=False)
+        )
+        result.changed = deleted > 0
+
+    if add_ids:
+        known = {
+            int(r[0]) for r in db.query(Trig.id).filter(Trig.id.in_(add_ids)).all()
+        }
+        result.skipped.extend((t, "unknown_trig") for t in add_ids if t not in known)
+        wanted = [t for t in add_ids if t in known]
+
+        if wanted and trig_list is None:
+            try:
+                trig_list = ensure_default_list(db, user_id)
+            except ValueError:
+                # No default list, and already MAX_LISTS_PER_USER lists
+                result.skipped.extend((t, "no_default_list") for t in wanted)
+                wanted = []
+            result.trig_list = trig_list
+
+        if wanted and trig_list is not None:
+            present = {
+                int(r[0])
+                for r in db.query(TrigListItem.trig_id)
+                .filter(
+                    TrigListItem.list_id == trig_list.id,
+                    TrigListItem.trig_id.in_(wanted),
+                )
+                .all()
+            }
+            new = [t for t in wanted if t not in present]
+            room = max(0, MAX_ITEMS_PER_LIST - get_list_item_count(db, trig_list.id))  # type: ignore[arg-type]
+            accepted, refused = new[:room], new[room:]
+            result.skipped.extend((t, "list_full") for t in refused)
+            result.over_cap = len(refused)
+
+            if accepted:
+                max_pos = (
+                    db.query(func.max(TrigListItem.position))
+                    .filter(TrigListItem.list_id == trig_list.id)
+                    .scalar()
+                ) or 0
+                db.add_all(
+                    TrigListItem(
+                        list_id=trig_list.id,
+                        trig_id=t,
+                        created_by=user_id,
+                        metadata_={},
+                        position=max_pos + POSITION_GAP * (i + 1),
+                    )
+                    for i, t in enumerate(accepted)
+                )
+                result.changed = True
+
+    db.flush()
+    if trig_list is not None:
+        rows = (
+            db.query(TrigListItem.trig_id)
+            .filter(TrigListItem.list_id == trig_list.id)
+            .order_by(TrigListItem.position)
+            .all()
+        )
+        result.trig_ids = [int(r[0]) for r in rows]
+    return result
+
+
 # ---------------------------------------------------------------------------
 # Item CRUD
 # ---------------------------------------------------------------------------
@@ -246,9 +364,14 @@ def add_item(
     description: Optional[str] = None,
     metadata: Optional[dict] = None,
 ) -> TrigListItem:
+    # Re-adding a trig that is already there is a no-op, even on a full list
+    existing = get_item_by_list_and_trig(db, list_id, trig_id)
+    if existing is not None:
+        return existing
+
     current_count = get_list_item_count(db, list_id)
     if current_count >= MAX_ITEMS_PER_LIST:
-        raise ValueError(f"Maximum of {MAX_ITEMS_PER_LIST} items per list reached")
+        raise ListFullError(f"Maximum of {MAX_ITEMS_PER_LIST} items per list reached")
 
     max_pos = (
         db.query(func.max(TrigListItem.position))
@@ -256,10 +379,6 @@ def add_item(
         .scalar()
     )
     next_pos = (max_pos or 0) + POSITION_GAP
-
-    existing = get_item_by_list_and_trig(db, list_id, trig_id)
-    if existing is not None:
-        return existing
 
     item = TrigListItem(
         list_id=list_id,

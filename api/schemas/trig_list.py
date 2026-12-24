@@ -172,6 +172,54 @@ class DefaultListTrigIdsResponse(BaseModel):
     trig_ids: list[int] = Field(default_factory=list)
 
 
+# Generous enough for a first sync from a phone holding every mark a member has
+# made, while bounding the work one request can ask for.
+MAX_SYNC_IDS = 5000
+
+
+class DefaultListSyncRequest(BaseModel):
+    """Changes to apply to the current user's default list.
+
+    Idempotent: adding a trig already on the list, or removing one that is not,
+    does nothing. ``remove`` is applied before ``add``.
+    """
+
+    add: list[int] = Field(default_factory=list, max_length=MAX_SYNC_IDS)
+    remove: list[int] = Field(default_factory=list, max_length=MAX_SYNC_IDS)
+
+    @field_validator("add", "remove")
+    @classmethod
+    def _positive_ids(cls, v: list[int]) -> list[int]:
+        if any(i <= 0 for i in v):
+            raise ValueError("trig ids must be positive integers")
+        return v
+
+
+class DefaultListSyncSkipped(BaseModel):
+    trig_id: int
+    reason: Literal["unknown_trig", "list_full", "no_default_list"] = Field(
+        ...,
+        description=(
+            "unknown_trig: no such trig. list_full: the list already holds the "
+            "maximum number of trigs. no_default_list: the user has no default "
+            "list and already has the maximum number of lists, so one could not "
+            "be created."
+        ),
+    )
+
+
+class DefaultListSyncResponse(BaseModel):
+    list_id: Optional[int] = Field(
+        None, description="Default list id, or null if the user has none"
+    )
+    list_name: Optional[str] = None
+    trig_ids: list[int] = Field(
+        default_factory=list,
+        description="The default list's full contents after the changes, in list order",
+    )
+    skipped: list[DefaultListSyncSkipped] = Field(default_factory=list)
+
+
 # ---------------------------------------------------------------------------
 # Paginated response envelope
 # ---------------------------------------------------------------------------

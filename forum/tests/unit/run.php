@@ -10,9 +10,10 @@ use teasel\auth0\service\client_ip;
 use teasel\auth0\service\group_sync;
 use teasel\auth0\service\id_token;
 use teasel\auth0\service\login_state;
+use teasel\auth0\service\username;
 
 $service_dir = __DIR__ . '/../../ext/teasel/auth0/service/';
-foreach (['id_token', 'client_ip', 'login_state', 'group_sync'] as $class) {
+foreach (['id_token', 'client_ip', 'login_state', 'group_sync', 'username'] as $class) {
     require $service_dir . $class . '.php';
 }
 
@@ -206,6 +207,35 @@ test('groups outside the map are never touched', function () {
     $map = ['forum-mod' => 'GLOBAL_MODERATORS'];
     same(['add' => [], 'remove' => []], group_sync::plan([], ['ADMINISTRATORS'], $map));
     same(['add' => ['GLOBAL_MODERATORS'], 'remove' => []], group_sync::plan(['forum-mod'], ['ADMINISTRATORS'], $map));
+});
+
+// --- username ---------------------------------------------------------------
+
+test('usernames are stored HTML-escaped as phpBB stores them', function () {
+    same('&lt;svg/onload=import(\'//x.y\')&gt;', username::from_claims(['nickname' => "<svg/onload=import('//x.y')>"]));
+    same('Nick &amp; Ali', username::from_claims(['nickname' => 'Nick & Ali']));
+    same('Duncan &quot;McC&quot;', username::from_claims(['nickname' => 'Duncan "McC"']));
+    same("O'Brien", username::from_claims(['nickname' => "O'Brien"]));
+});
+
+test('usernames fall back from nickname to name and never use an email', function () {
+    same('Bob', username::from_claims(['nickname' => '', 'name' => 'Bob']));
+    same(null, username::from_claims(['nickname' => 'bob@example.org', 'name' => 'bob@example.org']));
+    same(null, username::from_claims(['nickname' => " \t ", 'name' => 42]));
+    same(null, username::from_claims([]));
+});
+
+test('usernames lose control and invisible characters and extra space', function () {
+    same('Steve Hawley', username::from_claims(['nickname' => "  Steve \n\x01 Hawley\u{200B} "]));
+    same(null, username::from_claims(['nickname' => "\u{200B}\u{202E}"]));
+    same(null, username::from_claims(['nickname' => "bad \xC3\x28 utf8"]));
+});
+
+test('long usernames are cut before escaping and fit phpBB', function () {
+    same(username::MAX_CHARS, mb_strlen(username::from_claims(['nickname' => str_repeat('é', 100)])));
+    $quotes = username::from_claims(['nickname' => str_repeat('"', 100)]);
+    same(str_repeat('&quot;', username::MAX_CHARS), $quotes);
+    same(true, mb_strlen($quotes) <= 255, 'escaped length');
 });
 
 echo "\n" . ($count - $failures) . " passed, $failures failed\n";

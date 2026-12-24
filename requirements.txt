@@ -1,12 +1,12 @@
-fastapi==0.168.1
+fastapi==0.168.2
 starlette>=1.10.0  # CVE-2025-62727 fix (DoS via Range header in FileResponse)
-uvicorn[standard]==0.57.0
+uvicorn[standard]==0.58.0
 sqlalchemy==2.0.59
 psycopg2-binary==2.9.13
 geoalchemy2==0.21.0
 cryptography==51.0.1
 PyJWT==2.15.1
-python-multipart==0.0.34  # CVE-2026-42561 fix
+python-multipart==0.0.36  # CVE-2026-42561 fix
 pydantic[email]==2.14.4
 pydantic-settings==2.16.4
 python-dotenv==1.2.4
@@ -22,7 +22,7 @@ factory-boy==3.3.3
 
 # Auth0 dependencies
 requests==2.34.2
-boto3==1.45.0
+boto3==1.45.3
 types-requests==2.33.0.20261030
 
 # Redis/ElastiCache for token caching
@@ -46,17 +46,17 @@ pyroscope-io==2.0.1
 # `_IncludedRouter` objects FastAPI now puts in `app.routes` (AttributeError ->
 # unhandled 500 on every CORS-preflight/method-mismatch request). 0.64b0
 # flattens routers first. See api/tests/test_otel_instrumentation.py.
-opentelemetry-api==1.46.1
-opentelemetry-sdk==1.46.1
-opentelemetry-instrumentation-fastapi==0.67b1
-opentelemetry-instrumentation-sqlalchemy==0.67b1
-opentelemetry-exporter-otlp-proto-http==1.46.1
+opentelemetry-api==1.46.2
+opentelemetry-sdk==1.46.2
+opentelemetry-instrumentation-fastapi==0.67b2
+opentelemetry-instrumentation-sqlalchemy==0.67b2
+opentelemetry-exporter-otlp-proto-http==1.46.2
 
 # AI / RAG Chat Agent
-openai>=3.68.0
+openai>=3.72.0
 
 # Development dependencies
 black==26.12.0
 isort==9.0.2
 flake8==7.5.0
-mypy==2.4.1
+mypy==2.5.0

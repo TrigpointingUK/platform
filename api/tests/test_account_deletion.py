@@ -238,6 +238,8 @@ def test_me_execute_purge_all(
 
     mock_avatar_delete.assert_called_once_with(user_pk)  # #34
     assert mock_forget_og.call_args.kwargs["log_ids"] == [log_pk]  # #32
+    # Trig cards and other logs' cards on the trig may show their photos (run-3 #57).
+    assert mock_forget_og.call_args.kwargs["trig_ids"] == [test_trig.id]
 
 
 @patch(

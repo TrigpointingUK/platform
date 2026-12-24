@@ -348,3 +348,77 @@ class TestGetRatingsBatch:
         data = resp.json()
         assert data["ratings"]["999999998"]["vote_count"] == 0
         assert data["ratings"]["999999999"]["vote_count"] == 0
+
+
+class TestRatingsOnDraftLogs:
+    """Security audit run-3 #23: photos on draft logs are private, so the rating
+    routes treat them as missing, as GET /v1/photos/{id} does."""
+
+    @pytest.fixture
+    def draft_photo(self, db, rating_test_data):
+        photo = rating_test_data["photo"]
+        # A vote cast before this fix, while the log was a draft.
+        db.add(
+            TPhotoVote(
+                tphoto_id=photo.id, user_id=rating_test_data["user_b"].id, score=9
+            )
+        )
+        log = db.query(TLog).filter(TLog.id == photo.tlog_id).one()
+        log.status = "D"
+        db.commit()
+        return photo
+
+    def test_get_rating_on_draft_is_not_found(self, client: TestClient, draft_photo):
+        resp = client.get(f"/v1/photos/{draft_photo.id}/rating")
+        assert resp.status_code == 404
+
+    def test_rate_draft_photo_is_not_found(
+        self, client: TestClient, db, rating_test_data, draft_photo
+    ):
+        user = rating_test_data["user_a"]
+        resp = client.put(
+            f"/v1/photos/{draft_photo.id}/rating",
+            json={"score": 8},
+            headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+        )
+        assert resp.status_code == 404
+        assert (
+            db.query(TPhotoVote)
+            .filter(
+                TPhotoVote.tphoto_id == draft_photo.id,
+                TPhotoVote.user_id == user.id,
+            )
+            .count()
+            == 0
+        )
+
+    def test_delete_rating_on_draft_is_not_found(
+        self, client: TestClient, rating_test_data, draft_photo
+    ):
+        user = rating_test_data["user_b"]
+        resp = client.delete(
+            f"/v1/photos/{draft_photo.id}/rating",
+            headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+        )
+        assert resp.status_code == 404
+
+    def test_batch_rating_on_draft_matches_unknown_id(
+        self, client: TestClient, draft_photo
+    ):
+        resp = client.post(
+            "/v1/photos/ratings",
+            json={"photo_ids": [draft_photo.id, 999999999]},
+        )
+        assert resp.status_code == 200
+        ratings = resp.json()["ratings"]
+        assert ratings[str(draft_photo.id)] == ratings["999999999"]
+        assert ratings[str(draft_photo.id)]["vote_count"] == 0
+
+    def test_batch_rating_counts_again_once_published(
+        self, client: TestClient, db, draft_photo
+    ):
+        log = db.query(TLog).filter(TLog.id == draft_photo.tlog_id).one()
+        log.status = "P"
+        db.commit()
+        resp = client.post("/v1/photos/ratings", json={"photo_ids": [draft_photo.id]})
+        assert resp.json()["ratings"][str(draft_photo.id)]["vote_count"] == 1

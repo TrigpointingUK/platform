@@ -662,6 +662,21 @@ def _mock_photo_storage_and_opengraph_aws(monkeypatch):
     monkeypatch.setattr(opengraph_service, "boto3", fake_boto3)
 
 
+@pytest.fixture(autouse=True)
+def _no_tile_limit_alert_emails(monkeypatch):
+    """Stop tile limit breach alerts from reaching SES.
+
+    Many tile tests use mock Redis clients that let the alert through its caps,
+    and the email service holds a real SES client. Tests of the alert itself
+    import _send_ip_breach_email before this runs, or patch the email service.
+    """
+    from unittest.mock import MagicMock
+
+    import api.services.tile_usage as tile_usage
+
+    monkeypatch.setattr(tile_usage, "_send_ip_breach_email", MagicMock())
+
+
 @pytest.fixture
 def cdn(monkeypatch):
     """Configure both CDNs and capture purge and cache calls (photo tests)."""

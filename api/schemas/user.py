@@ -9,6 +9,9 @@ from typing import Any, Dict, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from api.utils.username import MAX_LENGTH as USERNAME_MAX_LENGTH
+from api.utils.username import normalise_username
+
 
 class PublicUserResponse(BaseModel):
     """User fields that anyone may see on another member's profile."""
@@ -153,11 +156,14 @@ class UserUpdate(BaseModel):
     """Schema for updating user preferences and profile information."""
 
     # Profile fields that sync to Auth0
+    # Length and characters are checked by validate_name, after trimming
     name: Optional[str] = Field(
         None,
-        min_length=1,
-        max_length=30,
-        description="Username/nickname (syncs to Auth0)",
+        max_length=255,
+        description=(
+            f"Username/nickname (syncs to Auth0). 2-{USERNAME_MAX_LENGTH} "
+            "letters, numbers, spaces and . - _ ' & ( ) , ! + /"
+        ),
     )
     email: Optional[str] = Field(
         None, max_length=255, description="Email address (syncs to Auth0)"
@@ -203,20 +209,11 @@ class UserUpdate(BaseModel):
     @field_validator("name")
     @classmethod
     def validate_name(cls, v: Optional[str]) -> Optional[str]:
+        # Only runs when the member sends a new name, so existing names that
+        # break the rules are kept until the member changes them.
         if v is None:
             return v
-
-        # Ban leading whitespace
-        if v != v.lstrip():
-            raise ValueError("Username cannot begin with whitespace")
-
-        # Blacklist characters: @ and * (prevent SQL injection-like garbage)
-        forbidden_chars = ["@", "*"]
-        for char in forbidden_chars:
-            if char in v:
-                raise ValueError(f"Username cannot contain '{char}' character")
-
-        return v
+        return normalise_username(v)
 
     @field_validator("email")
     @classmethod
@@ -285,7 +282,12 @@ class UserCreate(BaseModel):
     """Schema for creating a new user from Auth0 webhook."""
 
     username: str = Field(
-        ..., min_length=1, max_length=30, description="Username/nickname from Auth0"
+        ...,
+        max_length=255,
+        description=(
+            "Username/nickname from Auth0, checked by the same rules as a "
+            "member's own rename"
+        ),
     )
     email: str = Field(
         ..., min_length=1, max_length=255, description="Email address from Auth0"
@@ -296,6 +298,11 @@ class UserCreate(BaseModel):
     email_verified: bool = Field(
         False, description="Auth0 email_verified flag at registration"
     )
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, v: str) -> str:
+        return normalise_username(v)
 
 
 class UserCreateResponse(BaseModel):

@@ -354,6 +354,81 @@ class TestPhotoRotate:
             assert resp.status_code == 200
             assert resp.json()["id"] == photo.id  # Same ID
 
+    def test_rotate_photo_on_draft_log_by_non_owner_is_not_found(
+        self, client: TestClient, db: Session
+    ):
+        """Security audit run-3 #5: another member's draft photos are private, so
+        rotate must neither rewrite them nor return their caption and URLs."""
+        import uuid
+
+        user, tlog = seed_user_and_tlog(db)
+        tlog.status = "D"  # type: ignore[assignment]
+        db.commit()
+        photo = create_sample_photo(db, tlog_id=int(tlog.id))
+
+        unique_suffix = uuid.uuid4().hex[:8]
+        other_user = User(
+            name=f"draftpeek_{unique_suffix}",
+            email=f"draftpeek_{unique_suffix}@example.com",
+            about="",
+            email_valid="Y",
+            public_ind="Y",
+            auth0_user_id=f"auth0|{unique_suffix}",
+        )
+        db.add(other_user)
+        db.commit()
+        db.refresh(other_user)
+
+        with patch("requests.get") as mock_get:
+            resp = client.post(
+                f"{settings.API_V1_STR}/photos/{photo.id}/rotate",
+                json={"angle": 90},
+                headers={"Authorization": f"Bearer auth0_user_{other_user.id}"},
+            )
+            mock_get.assert_not_called()
+
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == "Photo not found"
+        assert "Test Photo" not in resp.text
+        db.refresh(photo)
+        assert photo.filename == "000/P00001.jpg"
+        assert photo.source == "W"
+
+    def test_rotate_photo_on_own_draft_log_success(
+        self, client: TestClient, db: Session
+    ):
+        """The owner can still rotate photos while writing their draft log."""
+        user, tlog = seed_user_and_tlog(db)
+        tlog.status = "D"  # type: ignore[assignment]
+        db.commit()
+        photo = create_sample_photo(db, tlog_id=int(tlog.id))
+
+        with patch("requests.get") as mock_get, patch(
+            "api.services.image_processor.ImageProcessor.process_image"
+        ) as mock_process, patch(
+            "api.services.s3_service.S3Service.upload_photo_and_thumbnail_with_keys"
+        ) as mock_s3_upload:
+            mock_response = Mock()
+            mock_response.content = create_test_image()
+            mock_response.raise_for_status.return_value = None
+            mock_get.return_value = mock_response
+            mock_process.return_value = (
+                b"processed_photo",
+                b"processed_thumbnail",
+                (150, 200),
+                (75, 100),
+            )
+            mock_s3_upload.return_value = ("000/P00001_r1.jpg", "000/I00001_r1.jpg")
+
+            resp = client.post(
+                f"{settings.API_V1_STR}/photos/{photo.id}/rotate",
+                json={"angle": 90},
+                headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+            )
+
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["id"] == photo.id
+
     def test_rotate_photo_no_auth(self, client: TestClient, db: Session):
         """Rotation requires a signed-in user and does no work without one."""
         user, tlog = seed_user_and_tlog(db)

@@ -380,6 +380,20 @@ def test_new_members_get_accounts_without_exposing_email():
     check(username.startswith("user_") and "@" not in username, f"username {username!r} exposes the email")
 
 
+def test_new_member_names_are_stored_escaped():
+    # phpBB prints stored usernames as they are, so markup in a nickname must be stored escaped
+    identity("auth0|markup", "markup@example.org", nickname="<svg/onload=alert(1)> & co")
+    browser = Browser()
+    sign_in(browser)
+    user_id = session(browser)["user_id"]
+    check(user_id == mapped_user("auth0|markup") and user_id > 1, "new member not created and linked")
+    username = sql_value(f"SELECT username FROM phpbb_users WHERE user_id = {user_id}")
+    check(username == "&lt;svg/onload=alert(1)&gt; &amp; co", f"username stored as {username!r}")
+    page, _ = browser.follow(f"/memberlist.php?mode=viewprofile&u={user_id}")
+    check("<svg/onload" not in page.text, "the nickname's markup reached the profile page")
+    check("&lt;svg/onload=alert(1)&gt; &amp; co" in page.text, "escaped name not shown on the profile page")
+
+
 def test_shared_email_picks_busiest_account():
     identity("auth0|dup", "dup@example.org", nickname="dupper")
     browser = Browser()

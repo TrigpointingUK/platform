@@ -111,6 +111,9 @@ def setup_logging(log_level: Optional[str] = None) -> None:
     logging.getLogger("botocore").setLevel(logging.WARNING)
     logging.getLogger("boto3").setLevel(logging.WARNING)
     logging.getLogger("urllib3").setLevel(logging.WARNING)
+    # httpx logs every request URL at INFO; keep outbound URLs out of CloudWatch.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     # Silence OpenTelemetry and gRPC errors (they're too verbose for CloudWatch)
     logging.getLogger("opentelemetry.sdk.trace.export").setLevel(logging.CRITICAL)
     logging.getLogger("grpc").setLevel(logging.CRITICAL)

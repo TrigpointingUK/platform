@@ -403,10 +403,20 @@ class TestOpenGraphService:
         assert svc.s3_client is None
 
     @patch("api.services.opengraph_service.boto3")
-    def test_s3_key(self, mock_boto3):
+    @patch("api.services.opengraph_service.settings")
+    def test_s3_key_production_has_no_prefix(self, mock_settings, mock_boto3):
+        mock_settings.ENVIRONMENT = "production"
         svc = OpenGraphService()
         assert svc._s3_key("trigs", 123) == "trigs/123.png"
         assert svc._s3_key("logs", 456) == "logs/456.png"
+
+    @patch("api.services.opengraph_service.boto3")
+    @patch("api.services.opengraph_service.settings")
+    def test_s3_key_other_environments_are_prefixed(self, mock_settings, mock_boto3):
+        """Staging shares the bucket, so it must not overwrite production's cards."""
+        mock_settings.ENVIRONMENT = "staging"
+        svc = OpenGraphService()
+        assert svc._s3_key("trigs", 123) == "staging/trigs/123.png"
 
     @patch("api.services.opengraph_service.boto3")
     def test_get_image_url(self, mock_boto3):
@@ -514,7 +524,7 @@ class TestOpenGraphService:
 
         svc = OpenGraphService()
         mock_db = Mock(spec=Session)
-        url = svc.get_or_create_trig_image(123, mock_db)
+        url = svc.get_or_create_trig_image(123, mock_db, client_ip="203.0.113.7")
         assert "trigs/123.png" in url
         mock_db.query.assert_not_called()
 
@@ -534,7 +544,7 @@ class TestOpenGraphService:
         mock_db.query.return_value = query
 
         with pytest.raises(ValueError, match="Trig 999 not found"):
-            svc.get_or_create_trig_image(999, mock_db)
+            svc.get_or_create_trig_image(999, mock_db, client_ip="203.0.113.7")
 
     @patch("api.services.opengraph_service.boto3")
     def test_get_or_create_log_image_fresh(self, mock_boto3):
@@ -546,7 +556,7 @@ class TestOpenGraphService:
 
         svc = OpenGraphService()
         mock_db = Mock(spec=Session)
-        url = svc.get_or_create_log_image(42, mock_db)
+        url = svc.get_or_create_log_image(42, mock_db, client_ip="203.0.113.7")
         assert "logs/42.png" in url
         mock_db.query.assert_not_called()
 
@@ -566,7 +576,7 @@ class TestOpenGraphService:
         mock_db.query.return_value = query
 
         with pytest.raises(ValueError, match="Log 999 not found"):
-            svc.get_or_create_log_image(999, mock_db)
+            svc.get_or_create_log_image(999, mock_db, client_ip="203.0.113.7")
 
     @patch("api.services.opengraph_service._fetch_os_map_tile")
     @patch("api.services.opengraph_service._download_photo")
@@ -598,7 +608,9 @@ class TestOpenGraphService:
         mock_db = Mock(spec=Session)
 
         svc = OpenGraphService()
-        img_bytes = svc._generate_trig_image(mock_trig, mock_db)
+        img_bytes = svc._generate_trig_image(
+            mock_trig, mock_db, client_ip="203.0.113.7"
+        ).png
 
         assert len(img_bytes) > 0
         img = Image.open(io.BytesIO(img_bytes))
@@ -635,7 +647,9 @@ class TestOpenGraphService:
         mock_db = Mock(spec=Session)
 
         svc = OpenGraphService()
-        img_bytes = svc._generate_trig_image(mock_trig, mock_db)
+        img_bytes = svc._generate_trig_image(
+            mock_trig, mock_db, client_ip="203.0.113.7"
+        ).png
         img = Image.open(io.BytesIO(img_bytes))
         assert img.size == (WIDTH, HEIGHT)
 
@@ -647,6 +661,7 @@ class TestOpenGraphService:
         self, mock_boto3, mock_select, mock_download, mock_os_tile
     ):
         mock_photo = Mock()
+        mock_photo.id = 77
         mock_select.return_value = [mock_photo]
         mock_download.return_value = Image.new("RGB", (400, 300), (128, 128, 128))
         mock_os_tile.return_value = Image.new("RGB", (400, 400), (200, 200, 200))
@@ -670,9 +685,11 @@ class TestOpenGraphService:
         mock_db = Mock(spec=Session)
 
         svc = OpenGraphService()
-        img_bytes = svc._generate_trig_image(mock_trig, mock_db)
-        img = Image.open(io.BytesIO(img_bytes))
+        card = svc._generate_trig_image(mock_trig, mock_db, client_ip="203.0.113.7")
+        img = Image.open(io.BytesIO(card.png))
         assert img.size == (WIDTH, HEIGHT)
+        assert card.photo_ids == [77]  # re-checked before upload (run-3 #45)
+        mock_os_tile.assert_called_once_with(51.0, -2.0, client_ip="203.0.113.7")
 
     @patch("api.services.opengraph_service._fetch_os_map_tile")
     @patch("api.services.opengraph_service._download_avatar")
@@ -720,7 +737,9 @@ class TestOpenGraphService:
         mock_db = Mock(spec=Session)
 
         svc = OpenGraphService()
-        img_bytes = svc._generate_log_image(mock_log, mock_trig, mock_user, mock_db)
+        img_bytes = svc._generate_log_image(
+            mock_log, mock_trig, mock_user, mock_db, client_ip="203.0.113.7"
+        ).png
 
         assert len(img_bytes) > 0
         img = Image.open(io.BytesIO(img_bytes))
@@ -758,7 +777,9 @@ class TestOpenGraphService:
         mock_db = Mock(spec=Session)
 
         svc = OpenGraphService()
-        img_bytes = svc._generate_log_image(mock_log, None, mock_user, mock_db)
+        img_bytes = svc._generate_log_image(
+            mock_log, None, mock_user, mock_db, client_ip="203.0.113.7"
+        ).png
         img = Image.open(io.BytesIO(img_bytes))
         assert img.size == (WIDTH, HEIGHT)
 
@@ -804,7 +825,9 @@ class TestOpenGraphService:
         mock_db = Mock(spec=Session)
 
         svc = OpenGraphService()
-        img_bytes = svc._generate_log_image(mock_log, mock_trig, None, mock_db)
+        img_bytes = svc._generate_log_image(
+            mock_log, mock_trig, None, mock_db, client_ip="203.0.113.7"
+        ).png
         img = Image.open(io.BytesIO(img_bytes))
         assert img.size == (WIDTH, HEIGHT)
 
@@ -854,7 +877,9 @@ class TestOpenGraphService:
         mock_db = Mock(spec=Session)
 
         svc = OpenGraphService()
-        img_bytes = svc._generate_log_image(mock_log, mock_trig, mock_user, mock_db)
+        img_bytes = svc._generate_log_image(
+            mock_log, mock_trig, mock_user, mock_db, client_ip="203.0.113.7"
+        ).png
         img = Image.open(io.BytesIO(img_bytes))
         assert img.size == (WIDTH, HEIGHT)
 
@@ -937,14 +962,14 @@ class TestFetchOsMapTile:
         from api.services.opengraph_service import _fetch_os_map_tile
 
         mock_settings.OS_API_KEY = ""
-        assert _fetch_os_map_tile(51.5, -0.1) is None
+        assert _fetch_os_map_tile(51.5, -0.1, client_ip="203.0.113.7") is None
 
     @patch("api.services.opengraph_service.settings")
     def test_returns_none_with_none_api_key(self, mock_settings):
         from api.services.opengraph_service import _fetch_os_map_tile
 
         mock_settings.OS_API_KEY = None
-        assert _fetch_os_map_tile(51.5, -0.1) is None
+        assert _fetch_os_map_tile(51.5, -0.1, client_ip="203.0.113.7") is None
 
 
 class TestDownloadPhoto:
