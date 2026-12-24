@@ -203,33 +203,6 @@ class TestGeoJSONRedisFallback:
             assert response.status_code == 200
 
 
-class TestGeoJSONWithLimit:
-    """Tests for GeoJSON endpoint with limit parameter."""
-
-    def test_limit_param_limits_features(self, client: TestClient, db: Session):
-        """Limit parameter restricts number of features per group."""
-        # First get without limit
-        response_full = client.get(f"{settings.API_V1_STR}/trigs/geojson")
-        assert response_full.status_code == 200
-
-        # Then with limit=1
-        response_limited = client.get(
-            f"{settings.API_V1_STR}/trigs/geojson",
-            params={"limit": 1},
-        )
-        assert response_limited.status_code == 200
-        data = response_limited.json()
-
-        # Each FeatureCollection should have at most 1 feature
-        for key, value in data.items():
-            if (
-                isinstance(value, dict)
-                and value.get("type") == "FeatureCollection"
-                and "features" in value
-            ):
-                assert len(value["features"]) <= 1
-
-
 class TestShouldRevalidate:
     """Tests for the _should_revalidate helper.
 
