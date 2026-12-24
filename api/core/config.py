@@ -172,7 +172,11 @@ class Settings(BaseSettings):
     # = 15 * 1,904,762 / 4 = 7,142,857 ≈ 7,000,000 (rounded to 1 sig fig)
     TILE_LIMIT_GLOBAL_PREMIUM_WEEKLY: int = 7_000_000
 
-    # Global weekly free: 100GB bandwidth / 15KB average tile size
+    # Global weekly free: caps the AWS egress bandwidth we pay for sending tiles
+    # to users. It counts free tiles fetched from the OS API and every tile
+    # served from our EFS cache, cached premium-zoom tiles included. (A tile
+    # fetched from OS at premium zoom counts only against the premium limit.)
+    # 100GB egress / 15KB average tile size
     # = 100 * 1024 * 1024 / 15 = 6,990,506 ≈ 7,000,000 (rounded to 1 sig fig)
     TILE_LIMIT_GLOBAL_FREE_WEEKLY: int = 7_000_000
 
