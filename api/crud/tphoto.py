@@ -36,6 +36,22 @@ def get_photo_by_id(db: Session, photo_id: int) -> Optional[TPhoto]:
     )
 
 
+def lock_live_photo(db: Session, photo_id: int) -> Optional[TPhoto]:
+    """Lock a live photo's row until the transaction ends.
+
+    Returns None if the photo is missing or soft-deleted. A delete that holds
+    the row is waited for, and deleted_ind is then checked against the row it
+    committed, so the answer can't be overtaken by a delete in flight.
+    """
+    return (
+        db.query(TPhoto)
+        .filter(TPhoto.id == photo_id, TPhoto.deleted_ind == "N")
+        .with_for_update()
+        .populate_existing()
+        .first()
+    )
+
+
 def get_public_photo_by_id(db: Session, photo_id: int) -> Optional[TPhoto]:
     """Fetch a live photo only if it sits on a published log.
 

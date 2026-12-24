@@ -766,3 +766,133 @@ class TestPhotoRotate:
             db.refresh(photo)
             assert photo.server_id == settings.PHOTOS_SERVER_ID
             assert photo.server_id != original_server_id
+
+
+class TestRotateRacingDelete:
+    """A delete that lands while a rotation is in flight (run-3 #22, #51).
+
+    Every delete commits deleted_ind='Y' before it lists and hides the photo's
+    objects, so a revision uploaded after that listing would stay public unless
+    the rotation checks again before it stores the new keys.
+    """
+
+    NEW_KEYS = ("000/P00001_r1.jpg", "000/I00001_r1.jpg")
+
+    def _rotate(self, client, db, photo, user, upload_side_effect, storage):
+        with patch("requests.get") as mock_get, patch(
+            "api.services.image_processor.ImageProcessor.process_image"
+        ) as mock_process, patch(
+            "api.services.s3_service.S3Service.upload_photo_and_thumbnail_with_keys"
+        ) as mock_s3_upload, patch(
+            "api.api.v1.endpoints.photos.PhotoStorage", return_value=storage
+        ):
+            mock_response = Mock()
+            mock_response.content = create_test_image()
+            mock_response.raise_for_status.return_value = None
+            mock_get.return_value = mock_response
+            mock_process.return_value = (
+                b"processed_photo",
+                b"processed_thumbnail",
+                (150, 200),
+                (75, 100),
+            )
+            mock_s3_upload.side_effect = upload_side_effect
+            return client.post(
+                f"{settings.API_V1_STR}/photos/{photo.id}/rotate",
+                json={"angle": 90},
+                headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+            )
+
+    def _delete_during_upload(self, db, photo_id):
+        """Upload side effect: the photo is deleted while the rotation runs."""
+
+        def upload(*args, **kwargs):
+            db.query(TPhoto).filter(TPhoto.id == photo_id).update(
+                {"deleted_ind": "Y", "storage_state": "hidden"}
+            )
+            db.commit()
+            return self.NEW_KEYS
+
+        return upload
+
+    def test_photo_deleted_mid_rotation_hides_new_revision(
+        self, client: TestClient, db: Session
+    ):
+        user, tlog = seed_user_and_tlog(db)
+        photo = create_sample_photo(db, tlog_id=int(tlog.id))
+        storage = Mock()
+        storage.hide_keys.return_value = 2
+
+        resp = self._rotate(
+            client, db, photo, user, self._delete_during_upload(db, photo.id), storage
+        )
+
+        assert resp.status_code == 404
+        storage.hide_keys.assert_called_once()
+        args, kwargs = storage.hide_keys.call_args
+        assert list(args[1]) == list(self.NEW_KEYS)
+        assert kwargs["reason"] == "rotate_after_delete"
+
+        # The row still points at the old files and stays deleted
+        db.expire_all()
+        row = db.query(TPhoto).filter(TPhoto.id == photo.id).one()
+        assert row.deleted_ind == "Y"
+        assert row.filename == "000/P00001.jpg"
+        assert row.icon_filename == "000/I00001.jpg"
+        assert row.source == "W"
+
+    def test_failed_hide_still_refuses_the_rotation(
+        self, client: TestClient, db: Session
+    ):
+        user, tlog = seed_user_and_tlog(db)
+        photo = create_sample_photo(db, tlog_id=int(tlog.id))
+        storage = Mock()
+        storage.hide_keys.side_effect = RuntimeError("S3 down")
+
+        resp = self._rotate(
+            client, db, photo, user, self._delete_during_upload(db, photo.id), storage
+        )
+
+        assert resp.status_code == 404
+        db.expire_all()
+        row = db.query(TPhoto).filter(TPhoto.id == photo.id).one()
+        assert row.filename == "000/P00001.jpg"
+
+    def test_live_photo_is_locked_before_its_row_is_updated(
+        self, client: TestClient, db: Session
+    ):
+        """The re-check takes a row lock, so a delete can't land between the
+        check and the update."""
+        from sqlalchemy import event
+
+        user, tlog = seed_user_and_tlog(db)
+        photo = create_sample_photo(db, tlog_id=int(tlog.id))
+        storage = Mock()
+        statements: list[str] = []
+
+        def capture(conn, cursor, statement, *args):
+            statements.append(statement)
+
+        engine = db.get_bind()
+        event.listen(engine, "before_cursor_execute", capture)
+        try:
+            resp = self._rotate(
+                client, db, photo, user, lambda *a, **k: self.NEW_KEYS, storage
+            )
+        finally:
+            event.remove(engine, "before_cursor_execute", capture)
+
+        assert resp.status_code == 200
+        storage.hide_keys.assert_not_called()
+        locks = [
+            i
+            for i, s in enumerate(statements)
+            if "FOR UPDATE" in s and "tphoto" in s and "deleted_ind" in s
+        ]
+        updates = [
+            i
+            for i, s in enumerate(statements)
+            if s.lstrip().upper().startswith("UPDATE TPHOTO")
+        ]
+        assert locks and updates
+        assert locks[0] < updates[0]

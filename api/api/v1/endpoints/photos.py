@@ -45,7 +45,11 @@ from api.schemas.tphoto import (
 )
 from api.services import rate_limiter
 from api.services.image_processor import ImageProcessor
-from api.services.photo_storage import forget_opengraph_cards, hide_deleted_photos
+from api.services.photo_storage import (
+    PhotoStorage,
+    forget_opengraph_cards,
+    hide_deleted_photos,
+)
 from api.services.rekognition import RekognitionService, get_image_dimensions
 from api.services.s3_service import S3Service
 from api.utils.cache_decorator import cached
@@ -838,6 +842,34 @@ def evaluate_photo(photo_id: int, db: Session = Depends(get_db)):
 ROTATE_LIMIT_PER_MINUTE = 60
 
 
+def _hide_revision_of_deleted_photo(
+    db: Session, photo_id: int, keys: list[str]
+) -> None:
+    """Hide a rotated revision uploaded for a photo deleted mid-rotation.
+
+    The keys go into the hidden-object ledger like any deleted photo's files,
+    so they are erased with the rest of it when the deletion period ends.
+    """
+    try:
+        hidden = PhotoStorage().hide_keys(db, keys, reason="rotate_after_delete")
+    except Exception:
+        logger.exception(
+            "Hiding the rotated revision of a deleted photo failed",
+            extra={"photo_id": photo_id, "keys": keys},
+        )
+        hidden = 0
+    if hidden < len(keys):
+        logger.error(
+            "Rotated revision of a deleted photo may still be public",
+            extra={"photo_id": photo_id, "keys": keys, "hidden": hidden},
+        )
+    else:
+        logger.info(
+            "Photo deleted during rotation; hid the new revision",
+            extra={"photo_id": photo_id, "keys": keys},
+        )
+
+
 @router.post(
     "/{photo_id}/rotate",
     response_model=TPhotoResponse,
@@ -974,7 +1006,19 @@ def rotate_photo(
     if not photo_key or not thumbnail_key:
         raise HTTPException(status_code=500, detail="Failed to upload rotated files")
 
-    # Update existing photo record with new file information
+    # The photo may have been deleted (itself, with its log, or with the
+    # account) while it was downloaded and re-encoded. Every delete commits
+    # deleted_ind='Y' before it lists and hides the photo's objects, so check
+    # again under a row lock now that the new revision exists. If the photo is
+    # still live, the lock holds any delete off until the row points at the
+    # new keys, and that delete's listing then finds them. If it is gone, its
+    # listing may have run before this upload, so hide the new keys here.
+    if tphoto_crud.lock_live_photo(db, photo_id=photo_id) is None:
+        _hide_revision_of_deleted_photo(db, photo_id, [photo_key, thumbnail_key])
+        raise HTTPException(status_code=404, detail="Photo not found")
+
+    # Update existing photo record with new file information (this commits,
+    # which releases the row lock)
     try:
         logger.info(
             f"Updating photo {existing_photo.id}: server_id {existing_photo.server_id} -> {settings.PHOTOS_SERVER_ID}"
