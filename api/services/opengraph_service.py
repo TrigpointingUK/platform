@@ -476,12 +476,13 @@ def _fetch_single_tile(
 
     import urllib.request
 
-    url = (
-        f"https://api.os.uk/maps/raster/v1/zxy/{layer}/{z}/{x}/{y}.png"
-        f"?key={settings.OS_API_KEY}"
+    # Key in the `key` header, not the URL, so it never reaches a log line.
+    req = urllib.request.Request(  # nosec B310
+        f"https://api.os.uk/maps/raster/v1/zxy/{layer}/{z}/{x}/{y}.png",
+        headers={"key": settings.OS_API_KEY},
     )
     try:
-        with urllib.request.urlopen(url, timeout=10) as resp:  # nosec B310
+        with urllib.request.urlopen(req, timeout=10) as resp:  # nosec B310
             data = resp.read()
         tracker.record_usage(layer, z, False, client_ip)
         img = Image.open(io.BytesIO(data)).convert("RGB")

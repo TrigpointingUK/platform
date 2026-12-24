@@ -244,8 +244,9 @@ def test_fetched_tile_is_recorded(mock_urlopen, tmp_path):
     Image.new("RGB", (256, 256)).save(buf, format="PNG")
     mock_urlopen.return_value.__enter__.return_value.read.return_value = buf.getvalue()
     tracker = _tracker(allowed=True)
-    with patch.object(
-        opengraph_service, "get_tile_usage_tracker", return_value=tracker
+    with (
+        patch.object(opengraph_service, "get_tile_usage_tracker", return_value=tracker),
+        patch.object(opengraph_service.settings, "OS_API_KEY", "og-test-key"),
     ):
         img = _fetch_single_tile(
             "Leisure_27700", 8, 1, 2, tmp_path, client_ip=CLIENT_IP
@@ -253,6 +254,11 @@ def test_fetched_tile_is_recorded(mock_urlopen, tmp_path):
 
     assert img is not None
     tracker.record_usage.assert_called_once_with("Leisure_27700", 8, False, CLIENT_IP)
+    # The OS key travels in the `key` header, never in the URL.
+    req = mock_urlopen.call_args.args[0]
+    assert "key=" not in req.full_url
+    assert req.get_header("Key") == "og-test-key"
+    assert "og-test-key" not in req.full_url
 
 
 def test_cached_tile_skips_the_limits(tmp_path):

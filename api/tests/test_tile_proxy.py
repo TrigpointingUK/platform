@@ -225,3 +225,68 @@ class TestTileProxyIntegration:
         """Usage endpoint requires authentication."""
         response = client.get("/v1/tiles/os/usage")
         assert response.status_code == 401
+
+
+class TestOsApiKeyHandling:
+    """The OS key goes in the `key` header and never into a URL or a log line."""
+
+    KEY = "test-os-key-0123456789"
+
+    @pytest.fixture
+    def upstream(self, tmp_path):
+        """Uncached tile, limits pass, and a stub httpx client for OS."""
+        import httpx
+
+        tracker = Mock()
+        tracker.check_limits.return_value = (True, None)
+        client = Mock()
+
+        def _respond(status: int):
+            async def _get(url, headers=None):
+                request = httpx.Request("GET", url, headers=headers)
+                return httpx.Response(status, content=b"png", request=request)
+
+            client.get = Mock(side_effect=_get)
+            return client
+
+        with (
+            patch("api.api.v1.endpoints.tiles.settings.TILE_CACHE_DIR", str(tmp_path)),
+            patch("api.api.v1.endpoints.tiles.settings.OS_API_KEY", self.KEY),
+            patch(
+                "api.api.v1.endpoints.tiles.get_tile_usage_tracker",
+                return_value=tracker,
+            ),
+            patch("api.api.v1.endpoints.tiles.get_http_client", return_value=client),
+        ):
+            yield _respond
+
+    def test_key_sent_as_header_not_in_url(self, upstream):
+        client = upstream(200)
+
+        response = TestClient(app).get("/v1/tiles/os/Outdoor_3857/10/100/200.png")
+
+        assert response.status_code == 200
+        url = client.get.call_args.args[0]
+        assert url == "https://api.os.uk/maps/raster/v1/zxy/Outdoor_3857/10/100/200.png"
+        assert self.KEY not in url
+        assert client.get.call_args.kwargs["headers"] == {"key": self.KEY}
+
+    def test_upstream_error_does_not_log_key(self, upstream, caplog):
+        upstream(400)
+
+        with caplog.at_level("DEBUG"):
+            response = TestClient(app).get("/v1/tiles/os/Outdoor_3857/99/1/2.png")
+
+        assert response.status_code == 502
+        assert "OS API returned error 400" in caplog.text
+        assert self.KEY not in caplog.text
+
+    def test_httpx_request_log_is_quietened(self):
+        import logging
+
+        from api.core.logging import setup_logging
+
+        setup_logging("INFO")
+
+        assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING
+        assert logging.getLogger("httpcore").getEffectiveLevel() >= logging.WARNING

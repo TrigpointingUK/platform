@@ -148,16 +148,14 @@ async def proxy_os_tile(
             detail="OS API key not configured",
         )
 
-    # Construct OS API URL
-    os_url = (
-        f"https://api.os.uk/maps/raster/v1/zxy/{layer}/{z}/{x}/{y}.png"
-        f"?key={settings.OS_API_KEY}"
-    )
+    # The key goes in the `key` header that OS supports, never in the URL, so
+    # the URL can appear in our logs (and httpx's request log) without the key.
+    os_url = f"https://api.os.uk/maps/raster/v1/zxy/{layer}/{z}/{x}/{y}.png"
 
     # Use singleton httpx client for connection pooling
     client = get_http_client()
     try:
-        response = await client.get(os_url)
+        response = await client.get(os_url, headers={"key": settings.OS_API_KEY})
         response.raise_for_status()
 
         tile_data = response.content
