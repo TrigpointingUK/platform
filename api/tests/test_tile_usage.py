@@ -19,6 +19,7 @@ from api.services.tile_usage import (
     get_week_number,
     is_premium_tile,
 )
+from api.tests.tile_helpers import FakeRedis
 
 
 class TestIsPremiumTile:
@@ -74,19 +75,36 @@ class TestGetRedisClient:
                 assert get_redis_client() is None
 
 
-@pytest.fixture
-def tracker():
-    """A TileUsageTracker with a mock Redis client and known staging limits."""
+LIMITS = {
+    "global_premium": 100,
+    "global_free": 100,
+    "per_ip_premium": 10,
+    "per_ip_free": 10,
+    "per_wide_prefix_premium": 30,
+    "per_wide_prefix_free": 30,
+}
+PREMIUM = ("Outdoor_3857", 20, False)
+
+
+def _bare_tracker(redis_client):
     with patch.object(TileUsageTracker, "__init__", lambda self: None):
         t = TileUsageTracker()
-    t.redis_client = MagicMock()
-    t.limits = {
-        "global_premium": 100,
-        "global_free": 100,
-        "per_ip_premium": 10,
-        "per_ip_free": 10,
-    }
+    t.redis_client = redis_client
+    t.limits = dict(LIMITS)
     return t
+
+
+@pytest.fixture
+def tracker():
+    """A TileUsageTracker with a mock Redis client and known small limits."""
+    return _bare_tracker(MagicMock())
+
+
+@pytest.fixture
+def fake():
+    """A TileUsageTracker on an in-memory Redis, with alert emails stubbed out."""
+    with patch.object(tile_usage, "_send_ip_breach_email"):
+        yield _bare_tracker(FakeRedis())
 
 
 class TestCounters:
@@ -105,19 +123,6 @@ class TestCounters:
     def test_get_counter_handles_redis_error(self, tracker):
         tracker.redis_client.get.side_effect = RedisError("down")
         assert tracker._get_counter("k") == 0
-
-    def test_increment_counter_returns_zero_without_client(self, tracker):
-        tracker.redis_client = None
-        assert tracker._increment_counter("k") == 0
-
-    def test_increment_counter_sets_ttl(self, tracker):
-        tracker.redis_client.incr.return_value = 5
-        assert tracker._increment_counter("k") == 5
-        tracker.redis_client.expire.assert_called_once_with("k", 8 * 24 * 60 * 60)
-
-    def test_increment_counter_handles_redis_error(self, tracker):
-        tracker.redis_client.incr.side_effect = RedisError("down")
-        assert tracker._increment_counter("k") == 0
 
 
 class TestKeyGeneration:
@@ -159,78 +164,142 @@ class TestIpKey:
             == "fastapi:staging:tiles:usage:weekly:2025-45:ip:2001:db8:1:2::/64:premium"
         )
 
-    def test_rotating_within_64_hits_the_same_limit(self, tracker):
+    def test_rotating_within_64_hits_the_same_limit(self, fake):
         """Audit run-2 #10: a new address in the same /64 is still limited."""
-        counts = {}
-
-        def incr(key):
-            counts[key] = counts.get(key, 0) + 1
-            return counts[key]
-
-        tracker.redis_client.incr.side_effect = incr
-        tracker.redis_client.get.side_effect = lambda key: counts.get(key)
-        limit = tracker.limits["per_ip_premium"]
-
-        for i in range(limit):
-            ip = f"2001:db8:1:2::{i + 1:x}"
-            allowed, _ = tracker.check_limits("Outdoor_3857", 20, False, ip)
+        for i in range(LIMITS["per_ip_premium"]):
+            allowed, _ = fake.consume(*PREMIUM, f"2001:db8:1:2::{i + 1:x}")
             assert allowed is True
-            tracker.record_usage("Outdoor_3857", 20, False, ip)
 
-        allowed, msg = tracker.check_limits(
-            "Outdoor_3857", 20, False, "2001:db8:1:2::beef"
-        )
+        allowed, msg = fake.consume(*PREMIUM, "2001:db8:1:2::beef")
         assert allowed is False
         assert "IP address premium" in msg
 
         # A different /64 has its own quota.
-        allowed, _ = tracker.check_limits("Outdoor_3857", 20, False, "2001:db8:1:3::1")
+        allowed, _ = fake.consume(*PREMIUM, "2001:db8:1:3::1")
         assert allowed is True
 
 
-class TestCheckLimits:
+class TestConsume:
     def test_fails_open_when_redis_unavailable(self, tracker):
         tracker.redis_client = None
-        allowed, msg = tracker.check_limits("Outdoor_3857", 20, False, "1.2.3.4")
-        assert allowed is True
-        assert msg is None
+        assert tracker.consume(*PREMIUM, "1.2.3.4") == (True, None)
 
-    def test_allows_when_under_limits(self, tracker):
-        tracker.redis_client.get.return_value = "0"
-        allowed, msg = tracker.check_limits("Outdoor_3857", 20, False, "1.2.3.4")
-        assert allowed is True
-        assert msg is None
+    def test_fails_open_when_counters_error(self, fake):
+        """Unchanged behaviour while #46 (Redis outage) is deferred."""
+        fake.redis_client.fail_pipelines = True
+        assert fake.consume(*PREMIUM, "1.2.3.4") == (True, None)
 
-    def test_blocks_when_global_limit_reached(self, tracker):
-        # global counter at limit, ip counter low
-        tracker._get_counter = MagicMock(side_effect=[100, 0])
-        allowed, msg = tracker.check_limits("Outdoor_3857", 20, False, "1.2.3.4")
+    def test_counts_global_and_ip_with_ttl(self, fake):
+        assert fake.consume(*PREMIUM, "1.2.3.4") == (True, None)
+
+        redis = fake.redis_client
+        global_key = fake._get_key("total:premium")
+        ip_key = fake._ip_key("1.2.3.4", "premium")
+        assert redis.count(global_key) == 1
+        assert redis.count(ip_key) == 1
+        assert redis.ttl[global_key] == tile_usage.COUNTER_TTL_SECONDS
+        assert redis.ttl[ip_key] == tile_usage.COUNTER_TTL_SECONDS
+        # IPv4 has no /48 counter.
+        assert not [k for k in redis.data if ":prefix:" in k]
+        # All counters go up in one transaction.
+        assert redis.pipelines_executed == 1
+
+    def test_free_tile_uses_free_counters(self, fake):
+        fake.consume("Outdoor_3857", 10, False, "1.2.3.4")
+        assert fake.redis_client.count(fake._get_key("total:free")) == 1
+        assert fake.redis_client.count(fake._get_key("total:premium")) == 0
+
+    def test_cached_tile_is_counted_as_free(self, fake):
+        fake.consume("Outdoor_3857", 20, True, "1.2.3.4")
+        assert fake.redis_client.count(fake._get_key("total:free")) == 1
+
+    def test_allows_exactly_the_limit(self, fake):
+        """#25/#47/#48: the counter, not a stale read, decides; no overshoot."""
+        results = [
+            fake.consume(*PREMIUM, "1.2.3.4")[0]
+            for _ in range(LIMITS["per_ip_premium"] + 5)
+        ]
+        assert results.count(True) == LIMITS["per_ip_premium"]
+        assert results[: LIMITS["per_ip_premium"]] == [True] * LIMITS["per_ip_premium"]
+        assert fake.redis_client.count(fake._ip_key("1.2.3.4", "premium")) == 10
+
+    def test_blocks_when_global_limit_reached(self, fake):
+        fake.redis_client.data[fake._get_key("total:premium")] = "100"
+        allowed, msg = fake.consume(*PREMIUM, "1.2.3.4")
         assert allowed is False
         assert "Global premium" in msg
 
-    def test_blocks_when_ip_limit_reached(self, tracker):
-        # global low, ip at limit
-        tracker._get_counter = MagicMock(side_effect=[0, 10])
-        allowed, msg = tracker.check_limits("Outdoor_3857", 20, False, "1.2.3.4")
+    def test_refusal_gives_its_counts_back(self, fake):
+        """A client over its own limit must not use up the global quota."""
+        redis = fake.redis_client
+        redis.data[fake._ip_key("1.2.3.4", "premium")] = "10"
+        redis.data[fake._get_key("total:premium")] = "50"
+
+        for _ in range(20):
+            allowed, msg = fake.consume(*PREMIUM, "1.2.3.4")
+            assert allowed is False
+            assert "IP address premium" in msg
+
+        assert redis.count(fake._get_key("total:premium")) == 50
+        assert redis.count(fake._ip_key("1.2.3.4", "premium")) == 10
+
+    def test_breach_is_logged_with_the_count_before_this_request(self, fake):
+        fake.redis_client.data[fake._ip_key("1.2.3.4", "premium")] = "10"
+        with patch.object(fake, "_log_limit_breach") as log:
+            fake.consume(*PREMIUM, "1.2.3.4")
+        log.assert_called_once_with("ip", "premium", 10, 10, "1.2.3.4")
+
+    def test_give_back_failure_still_refuses(self, fake):
+        redis = fake.redis_client
+        redis.data[fake._ip_key("1.2.3.4", "premium")] = "10"
+        real_pipeline = redis.pipeline
+        calls = {"n": 0}
+
+        def pipeline():
+            calls["n"] += 1
+            if calls["n"] == 2:  # the give-back
+                redis.fail_pipelines = True
+            return real_pipeline()
+
+        redis.pipeline = pipeline
+        allowed, _ = fake.consume(*PREMIUM, "1.2.3.4")
         assert allowed is False
-        assert "IP address premium" in msg
-
-    def test_free_tile_uses_free_limits(self, tracker):
-        tracker._get_counter = MagicMock(side_effect=[0, 0])
-        allowed, msg = tracker.check_limits("Outdoor_3857", 10, False, "1.2.3.4")
-        assert allowed is True
 
 
-class TestRecordUsage:
-    def test_noop_without_client(self, tracker):
-        tracker.redis_client = None
-        # Should not raise
-        tracker.record_usage("Outdoor_3857", 20, False, "1.2.3.4")
+class TestWidePrefixLimit:
+    """#63: every /64 in one IPv6 /48 is also capped together."""
 
-    def test_increments_global_and_ip_counters(self, tracker):
-        tracker._increment_counter = MagicMock()
-        tracker.record_usage("Outdoor_3857", 20, False, "1.2.3.4")
-        assert tracker._increment_counter.call_count == 2
+    def test_many_64s_in_one_48_share_a_cap(self, fake):
+        allowed_count = 0
+        # Each /64 stays under its own cap of 10; the /48 cap is 30.
+        for subnet in range(10):
+            for host in range(5):
+                ip = f"2001:db8:1:{subnet:x}::{host + 1:x}"
+                allowed, msg = fake.consume(*PREMIUM, ip)
+                if allowed:
+                    allowed_count += 1
+                else:
+                    assert "IPv6 network premium" in msg
+        assert allowed_count == LIMITS["per_wide_prefix_premium"]
+
+        # Another /48 is unaffected.
+        assert fake.consume(*PREMIUM, "2001:db8:2::1") == (True, None)
+
+    def test_48_breach_is_alerted_by_network(self, fake):
+        key = fake._get_key("prefix:2001:db8:1::/48:premium")
+        fake.redis_client.data[key] = "30"
+        allowed, _ = fake.consume(*PREMIUM, "2001:db8:1:99::1")
+        assert allowed is False
+        assert tile_usage._send_ip_breach_email.call_args.kwargs["bucket"] == (
+            "2001:db8:1::/48"
+        )
+
+    def test_48_refusal_gives_back_the_64_and_global_counts(self, fake):
+        redis = fake.redis_client
+        redis.data[fake._get_key("prefix:2001:db8:1::/48:premium")] = "30"
+        fake.consume(*PREMIUM, "2001:db8:1:99::1")
+        assert redis.count(fake._get_key("total:premium")) == 0
+        assert redis.count(fake._ip_key("2001:db8:1:99::1", "premium")) == 0
 
 
 class TestUsageStats:
@@ -250,6 +319,13 @@ class TestUsageStats:
         stats = tracker.get_usage_stats(client_ip="1.2.3.4")
         assert stats["ip"]["free"]["used"] == 2
         assert stats["ip"]["free"]["limit"] == 10
+        assert "wide_prefix" not in stats
+
+    def test_includes_48_stats_for_ipv6(self, tracker):
+        tracker._get_counter = MagicMock(return_value=4)
+        stats = tracker.get_usage_stats(client_ip="2001:db8:1:2::7")
+        assert stats["wide_prefix"]["network"] == "2001:db8:1::/48"
+        assert stats["wide_prefix"]["premium"] == {"used": 4, "limit": 30}
 
 
 class TestInit:

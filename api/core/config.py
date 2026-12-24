@@ -179,6 +179,9 @@ class Settings(BaseSettings):
     # Percentage-based limits for per-IP (all tiles are anonymous)
     TILE_LIMIT_PERCENTAGE_PER_IP: float = 0.01  # 1% of global per IP
 
+    # An IPv6 /48 (every /64 in it together) may use this many per-IP quotas
+    TILE_LIMIT_WIDE_PREFIX_MULTIPLIER: int = 10
+
     @property
     def tile_limits(self) -> dict:
         """
@@ -186,11 +189,11 @@ class Settings(BaseSettings):
 
         Staging uses low limits for testing, production uses calculated limits.
         Note: All tiles are anonymous (browser image requests don't send auth headers).
-        Only tracks global and per-IP limits.
+        Tracks global, per-IP (IPv6 per /64) and per-IPv6-/48 limits.
         """
         if self.ENVIRONMENT == "staging":
             # Low limits for staging to prevent accidental costs during testing
-            return {
+            limits = {
                 "global_premium": 10000,
                 "global_free": 10000,
                 "per_ip_premium": 1000,
@@ -198,7 +201,7 @@ class Settings(BaseSettings):
             }
         else:
             # Production limits based on OS API quotas and bandwidth
-            return {
+            limits = {
                 "global_premium": self.TILE_LIMIT_GLOBAL_PREMIUM_WEEKLY,
                 "global_free": self.TILE_LIMIT_GLOBAL_FREE_WEEKLY,
                 "per_ip_premium": int(
@@ -210,6 +213,11 @@ class Settings(BaseSettings):
                     * self.TILE_LIMIT_PERCENTAGE_PER_IP
                 ),
             }
+        for tile_type in ("premium", "free"):
+            limits[f"per_wide_prefix_{tile_type}"] = (
+                limits[f"per_ip_{tile_type}"] * self.TILE_LIMIT_WIDE_PREFIX_MULTIPLIER
+            )
+        return limits
 
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")
     @classmethod

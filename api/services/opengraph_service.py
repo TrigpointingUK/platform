@@ -455,8 +455,8 @@ def _fetch_single_tile(
     """Fetch a single OS tile, using EFS cache if available.
 
     An upstream fetch goes through the same usage limits as the tile proxy
-    (tiles.py): it is refused when client_ip or the site has used its weekly
-    quota, and is counted against both when it succeeds.
+    (tiles.py): it is counted against client_ip and the site before it is
+    made, failed or not, and refused when either has used its weekly quota.
     """
     if cache_dir:
         cached = cache_dir / layer / str(z) / str(x) / f"{y}.png"
@@ -467,7 +467,7 @@ def _fetch_single_tile(
                 pass
 
     tracker = get_tile_usage_tracker()
-    allowed, reason = tracker.check_limits(
+    allowed, reason = tracker.consume(
         layer, z, False, client_ip, source="OpenGraph card"
     )
     if not allowed:
@@ -484,7 +484,6 @@ def _fetch_single_tile(
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:  # nosec B310
             data = resp.read()
-        tracker.record_usage(layer, z, False, client_ip)
         img = Image.open(io.BytesIO(data)).convert("RGB")
         if cache_dir:
             try:
