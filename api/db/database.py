@@ -6,6 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from api.core.config import settings
+from api.core.sentry import instrument_database
 
 # from api.core.tracing import trace_function  # Removed to avoid conflicts
 
@@ -28,6 +29,8 @@ def get_engine():
             # Use logging levels instead via app/core/logging.py configuration
             echo=False,
         )
+        if settings.SENTRY_DSN:
+            instrument_database(_engine)
     return _engine
 
 

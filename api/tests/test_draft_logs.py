@@ -11,6 +11,7 @@ Uses fixtures from conftest.py: test_user, test_trig, make_trig
 """
 
 from datetime import date, time
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -277,8 +278,10 @@ class TestDraftLogApiEndpoints:
         data = response.json()
         assert data["id"] == draft_log.id
 
+    @patch("api.api.v1.endpoints.logs.sentry_sdk.metrics.count")
     def test_publish_draft_endpoint(
         self,
+        count,
         client: TestClient,
         db: Session,
         test_user: User,
@@ -313,6 +316,7 @@ class TestDraftLogApiEndpoints:
         data = response.json()
         assert data["status"] == "P"
         assert data["condition"] == "G"
+        count.assert_called_once_with("trigpointing.logs.submitted", 1)
 
     def test_publish_non_draft_fails(
         self,

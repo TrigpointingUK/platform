@@ -31,10 +31,13 @@ if (dsn) {
         createRoutesFromChildren,
         matchRoutes,
       }),
+      Sentry.browserProfilingIntegration(),
       Sentry.replayIntegration({
-        maskAllText: true,
+        maskAllText: false,
         maskAllInputs: true,
-        blockAllMedia: true,
+        blockAllMedia: false,
+        // Rich text editors render drafts as DOM text rather than input values.
+        block: ['[contenteditable="true"]'],
         networkCaptureBodies: false,
       }),
     ],
@@ -46,6 +49,8 @@ if (dsn) {
       urlQueryParams: false,
     },
     tracesSampleRate: environment === "development" ? 1 : 0.1,
+    profileLifecycle: "trace",
+    profileSessionSampleRate: 1,
     tracePropagationTargets: apiBase
       ? [new URL(apiBase, location.origin).origin + "/"]
       : [],
@@ -57,9 +62,22 @@ if (dsn) {
   }
 }
 
-export const createAppRouter = dsn
-  ? Sentry.wrapCreateBrowserRouter(createBrowserRouter)
-  : createBrowserRouter;
+export function createAppRouter(...args: Parameters<typeof createBrowserRouter>) {
+  if (!dsn) return createBrowserRouter(...args);
+
+  const router = Sentry.wrapCreateBrowserRouter(createBrowserRouter)(...args);
+  let lastPath: string | undefined;
+  function recordView({ location, matches }: typeof router.state) {
+    // Ignore revalidation, hash changes and edits to query parameters.
+    if (location.pathname === lastPath) return;
+    lastPath = location.pathname;
+    const route = matches[matches.length - 1]?.route.path ?? "unknown";
+    Sentry.metrics.count("trigpointing.page_views", 1, { attributes: { route } });
+  }
+  recordView(router.state);
+  router.subscribe(recordView);
+  return router;
+}
 
 export const rootErrorHandlers = dsn
   ? {

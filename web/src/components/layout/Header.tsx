@@ -74,6 +74,7 @@ export default function Header() {
             {isAuthenticated && user ? (
               <div className="relative">
                 <button
+                  data-sentry-block
                   onClick={() => setUserMenuOpen(!userMenuOpen)}
                   className="flex items-center gap-2 hover:bg-trig-green-700 px-3 py-2 rounded-md transition-colors"
                 >

@@ -7,6 +7,8 @@ This supports mobile apps in poor connectivity where retries may occur after
 the server successfully processed the first request.
 """
 
+from unittest.mock import patch
+
 from fastapi.testclient import TestClient
 
 from api.core.config import settings
@@ -50,8 +52,9 @@ class TestLogCreateIdempotent:
         assert body["date"] == "2025-01-15"
         assert body["condition"] == "G"
 
+    @patch("api.api.v1.endpoints.logs.sentry_sdk.metrics.count")
     def test_create_duplicate_log_returns_200_with_existing(
-        self, client: TestClient, test_trig, make_user
+        self, count, client: TestClient, test_trig, make_user
     ):
         """Test that creating a duplicate log returns 200 OK with the existing log.
 
@@ -98,6 +101,7 @@ class TestLogCreateIdempotent:
         assert second_body["trig_id"] == test_trig.id
         assert second_body["user_id"] == user.id
         assert second_body["date"] == "2025-02-20"
+        count.assert_called_once_with("trigpointing.logs.submitted", 1)
 
     def test_create_duplicate_log_with_different_payload_returns_existing(
         self, client: TestClient, test_trig, make_user

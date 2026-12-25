@@ -1,8 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const init = vi.hoisted(() => vi.fn());
+const { init, replayIntegration, browserProfilingIntegration, count } = vi.hoisted(() => ({
+  init: vi.fn(),
+  replayIntegration: vi.fn(),
+  browserProfilingIntegration: vi.fn(),
+  count: vi.fn(),
+}));
 vi.mock("@sentry/react", () => ({
   init,
+  replayIntegration,
+  browserProfilingIntegration,
+  metrics: { count },
+  reactRouterBrowserTracingIntegration: vi.fn(),
   wrapCreateBrowserRouter: (create: unknown) => create,
   reactErrorHandler: vi.fn(),
   logger: { info: vi.fn() },
@@ -13,7 +22,7 @@ describe("Sentry browser setup", () => {
     history.replaceState(null, "", "/");
     vi.unstubAllEnvs();
     vi.resetModules();
-    init.mockClear();
+    vi.clearAllMocks();
   });
 
   it("keeps the default React handlers without a DSN", async () => {
@@ -33,6 +42,36 @@ describe("Sentry browser setup", () => {
     },
   );
 
+  it("shows page text and media while protecting form values and drafts", async () => {
+    vi.stubEnv("VITE_SENTRY_DSN", "https://test@example.invalid/1");
+    await import("./instrument");
+    init.mock.calls[0][0].integrations([]);
+    expect(browserProfilingIntegration).toHaveBeenCalledOnce();
+    expect(replayIntegration).toHaveBeenCalledWith(expect.objectContaining({
+      maskAllText: false,
+      blockAllMedia: false,
+      maskAllInputs: true,
+      networkCaptureBodies: false,
+      block: expect.arrayContaining(['[contenteditable="true"]']),
+    }));
+  });
+
+  it("counts each page once by route template, without IDs or search strings", async () => {
+    vi.stubEnv("VITE_SENTRY_DSN", "https://test@example.invalid/1");
+    history.replaceState(null, "", "/trigs/123");
+    const { createAppRouter } = await import("./instrument");
+    const router = createAppRouter([{ path: "/trigs/:trigId" }]);
+    try {
+      await router.navigate("/trigs/123?q=private");
+      await router.navigate("/trigs/456");
+      expect(count.mock.calls).toEqual(Array(2).fill([
+        "trigpointing.page_views", 1, { attributes: { route: "/trigs/:trigId" } },
+      ]));
+    } finally {
+      router.dispose();
+    }
+  });
+
   it.each([
     ["staging", "https://api.trigpointing.me"],
     ["production", "https://api.trigpointing.uk"],
@@ -46,6 +85,8 @@ describe("Sentry browser setup", () => {
       environment,
       release: "test-release",
       tracesSampleRate: 0.1,
+      profileSessionSampleRate: 1,
+      profileLifecycle: "trace",
       tracePropagationTargets: [apiBase + "/"],
       replaysSessionSampleRate: 0,
       replaysOnErrorSampleRate: 1,

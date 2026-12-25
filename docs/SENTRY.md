@@ -30,10 +30,43 @@ reporting for one environment. An empty DSN disables that SDK.
 
 Development samples all traces. Other environments sample 10% of new traces.
 The web app propagates trace headers to the configured API and buffers
-masked replays for errors only. It skips initialization on Android and
-Auth0 callback loads. Both SDKs restrict request data and use explicit
-Sentry logs. Keep personal data and credentials out of exception messages
+replays for errors only. Page text and media are visible. Form values
+stay masked, and rich text drafts, chat messages and private account details
+are blocked. Mark new private UI sections with `data-sentry-block`.
+The browser skips initialization on Android and Auth0 callback loads.
+Both SDKs restrict request data and use explicit Sentry logs. Keep personal data and credentials out of exception messages
 and log arguments.
+
+## Metrics
+
+In Sentry Explore, select Metrics, the appropriate project and environment.
+Counters record application activity independently of trace sampling.
+
+| Project | Metric | Measurement |
+| --- | --- | --- |
+| Web | `trigpointing.page_views` | Initial page and each pathname change, grouped by route template |
+| API | `trigpointing.trigs.searched` | Successful trig listing, location, unified and trig-specific search requests, including pagination |
+| API | `trigpointing.logs.submitted` | New published logs and published drafts, excluding duplicate retries |
+| API | `trigpointing.photos.uploaded` | Photos saved after both the file and thumbnail uploads succeed |
+| API | `http.server.request.duration` | Milliseconds to response headers, grouped by route name and status, excluding health checks |
+| API | `db.query.duration` | Milliseconds per successful SQLAlchemy cursor execution, including health-check queries |
+
+Search counts measure requests, so a single search interaction can contribute
+multiple requests. Metric labels exclude search strings, URL parameters,
+record IDs and SQL.
+
+## CPU profiles
+
+Both SDKs use the trace lifecycle. Every process or browser session is
+eligible, and profiling runs during sampled root spans. The Python SDK
+decides eligibility once per process. A low session rate could exclude
+the single API task for its entire lifetime. Existing OpenTelemetry and
+Pyroscope exports continue independently.
+
+Browser profiling requires a browser supporting the JS Self-Profiling API
+and the `Document-Policy: js-profiling` response header. Vite and Nginx
+set the header on the app HTML. Verify both the root and deep links after
+changes to the reverse proxy. Very short requests may have no CPU samples.
 
 ## Browser source maps
 

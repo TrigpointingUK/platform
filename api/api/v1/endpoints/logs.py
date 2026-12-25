@@ -7,6 +7,7 @@ Only PATCH (no PUT). DELETE is hard-delete for logs and soft-deletes their photo
 from datetime import date as date_type
 from typing import Dict, List, Optional
 
+import sentry_sdk
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
@@ -623,6 +624,7 @@ def create_log(
     log = tlog_crud.create_log(
         db, trig_id=trig_id, user_id=int(current_user.id), values=log_data
     )
+    sentry_sdk.metrics.count("trigpointing.logs.submitted", 1)
     return TLogResponse.model_validate(log)
 
 
@@ -683,6 +685,7 @@ def publish_log(
     if not published:
         raise HTTPException(status_code=404, detail="Failed to publish draft")
 
+    sentry_sdk.metrics.count("trigpointing.logs.submitted", 1)
     return TLogResponse.model_validate(published)
 
 

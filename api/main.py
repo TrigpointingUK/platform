@@ -18,7 +18,7 @@ from api.api.v1.api import api_router
 from api.core.config import settings
 from api.core.logging import setup_logging
 from api.core.profiling import ProfilingMiddleware, should_enable_profiling
-from api.core.sentry import initialize_sentry
+from api.core.sentry import initialize_sentry, record_request
 from api.core.telemetry import initialize_telemetry
 from api.core.timing import TimingMiddleware
 from api.core.vary import VaryDedupeMiddleware
@@ -341,7 +341,7 @@ class AccessLoggingMiddleware(BaseHTTPMiddleware):
         if request.url.path == "/health":
             return await call_next(request)
 
-        start_time = time.time()
+        start_time = time.perf_counter()
 
         # Extract request info
         method = request.method
@@ -351,8 +351,11 @@ class AccessLoggingMiddleware(BaseHTTPMiddleware):
 
         try:
             response = await call_next(request)
-            duration_ms = (time.time() - start_time) * 1000
+            duration_ms = (time.perf_counter() - start_time) * 1000
             status_code = response.status_code
+
+            if settings.SENTRY_DSN:
+                record_request(request, status_code, duration_ms)
 
             # Log level based on status code
             if status_code >= 500:
@@ -377,7 +380,9 @@ class AccessLoggingMiddleware(BaseHTTPMiddleware):
             return response
 
         except Exception as exc:
-            duration_ms = (time.time() - start_time) * 1000
+            duration_ms = (time.perf_counter() - start_time) * 1000
+            if settings.SENTRY_DSN:
+                record_request(request, 500, duration_ms)
             logger.error(
                 f"{method} {path} -> EXCEPTION ({duration_ms:.1f}ms): {exc}",
                 extra={
