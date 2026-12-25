@@ -123,6 +123,7 @@ export default function UserProfile() {
       }
       // Invalidate to refetch
       queryClient.invalidateQueries({ queryKey: ["user", "profile"] });
+      if (field === "name") queryClient.invalidateQueries({ queryKey: ["currentUser"] });
     } catch (error) {
       console.error(`Failed to update ${field}:`, error);
       // EditableField puts the old value back; tell the member why

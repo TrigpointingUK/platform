@@ -21,6 +21,7 @@ describe("Sentry browser setup", () => {
   afterEach(() => {
     history.replaceState(null, "", "/");
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     vi.resetModules();
     vi.clearAllMocks();
   });
@@ -42,12 +43,26 @@ describe("Sentry browser setup", () => {
     },
   );
 
+  it("keeps the callback document unmonitored after Auth0 consumes the code", async () => {
+    vi.stubEnv("VITE_SENTRY_DSN", "https://test@example.invalid/1");
+    history.replaceState(null, "", "/?code=example&state=test");
+    const { finishSentryLogin } = await import("./instrument");
+    expect(init).not.toHaveBeenCalled();
+    const reload = vi.fn();
+    vi.stubGlobal("location", { pathname: "/", reload });
+    finishSentryLogin();
+    expect(document.location.search).toBe("");
+    expect(reload).toHaveBeenCalledOnce();
+    expect(init).not.toHaveBeenCalled();
+  });
+
   it("shows page text and media while protecting form values and drafts", async () => {
     vi.stubEnv("VITE_SENTRY_DSN", "https://test@example.invalid/1");
     await import("./instrument");
     init.mock.calls[0][0].integrations([]);
     expect(browserProfilingIntegration).toHaveBeenCalledOnce();
     expect(replayIntegration).toHaveBeenCalledWith(expect.objectContaining({
+      stickySession: false,
       maskAllText: false,
       blockAllMedia: false,
       maskAllInputs: true,

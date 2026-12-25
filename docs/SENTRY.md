@@ -37,6 +37,22 @@ The browser skips initialization on Android and Auth0 callback loads.
 Both SDKs restrict request data and use explicit Sentry logs. Keep personal data and credentials out of exception messages
 and log arguments.
 
+## Member identity
+
+After sign-in, the browser matches the current Auth0 subject against
+`/v1/users/me` before setting Sentry's user. FastAPI uses the member
+resolved by its authentication dependencies for the current request.
+Both use the numeric TrigpointingUK ID and username. A username containing
+`@` or `|` is omitted to avoid sending email addresses or provider IDs.
+Automatic user collection stays off. Unauthenticated traffic and activity
+before the member lookup completes can appear anonymous.
+
+After Auth0 consumes a successful web callback, the app removes callback
+parameters and reloads once so monitoring starts in a clean document.
+Replay buffers are discarded when accounts change or sign out. A full
+page reload starts a separate recording. Existing replays retain their
+original identity.
+
 ## Metrics
 
 In Sentry Explore, select Metrics, the appropriate project and environment.
