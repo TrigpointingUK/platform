@@ -2,13 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { init, replayIntegration, browserProfilingIntegration, count } = vi.hoisted(() => ({
   init: vi.fn(),
-  replayIntegration: vi.fn(),
+  replayIntegration: vi.fn(() => ({ name: "Replay" })),
   browserProfilingIntegration: vi.fn(),
   count: vi.fn(),
 }));
 vi.mock("@sentry/react", () => ({
   init,
   replayIntegration,
+  replayCanvasIntegration: () => ({ name: "ReplayCanvas" }),
   browserProfilingIntegration,
   metrics: { count },
   reactRouterBrowserTracingIntegration: vi.fn(),
@@ -56,10 +57,14 @@ describe("Sentry browser setup", () => {
     expect(init).not.toHaveBeenCalled();
   });
 
-  it("shows page text and media while protecting form values and drafts", async () => {
+  it("records canvases alongside Replay while protecting form values and drafts", async () => {
     vi.stubEnv("VITE_SENTRY_DSN", "https://test@example.invalid/1");
     await import("./instrument");
-    init.mock.calls[0][0].integrations([]);
+    const integrations = init.mock.calls[0][0].integrations([]);
+    expect(integrations).toEqual(expect.arrayContaining([
+      { name: "Replay" },
+      { name: "ReplayCanvas" },
+    ]));
     expect(browserProfilingIntegration).toHaveBeenCalledOnce();
     expect(replayIntegration).toHaveBeenCalledWith(expect.objectContaining({
       stickySession: false,

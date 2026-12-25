@@ -42,6 +42,7 @@ if (dsn) {
         block: ['[contenteditable="true"]'],
         networkCaptureBodies: false,
       }),
+      Sentry.replayCanvasIntegration(),
     ],
     dataCollection: {
       userInfo: false,

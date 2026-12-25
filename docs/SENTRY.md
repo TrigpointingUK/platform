@@ -37,6 +37,15 @@ The browser skips initialization on Android and Auth0 callback loads.
 Both SDKs restrict request data and use explicit Sentry logs. Keep personal data and credentials out of exception messages
 and log arguments.
 
+## Canvas recording
+
+The web app uses `Sentry.replayCanvasIntegration()` to capture canvas content
+such as Leaflet heatmaps and animated maps in error replays. Sentry cannot
+mask individual pixels. Wrap any canvas that displays private data in a
+`data-sentry-block` container and verify the recording before release.
+See [Sentry's canvas recording guide](https://docs.sentry.io/platforms/javascript/session-replay/#canvas-recording)
+for WebGL performance considerations.
+
 ## Member identity
 
 After sign-in, the browser matches the current Auth0 subject against
