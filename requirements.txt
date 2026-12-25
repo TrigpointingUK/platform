@@ -54,7 +54,7 @@ opentelemetry-instrumentation-sqlalchemy==0.67b2
 opentelemetry-exporter-otlp-proto-http==1.46.2
 
 # AI / RAG Chat Agent
-openai>=3.72.0
+openai>=3.74.1
 
 # Development dependencies
 black==26.12.0
