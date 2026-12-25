@@ -1,4 +1,4 @@
-fastapi==0.168.2
+fastapi==0.168.4
 sentry-sdk==3.1.0
 starlette>=1.10.0  # CVE-2025-62727 fix (DoS via Range header in FileResponse)
 uvicorn[standard]==0.58.0
@@ -7,7 +7,7 @@ psycopg2-binary==2.9.13
 geoalchemy2==0.21.0
 cryptography==51.0.1
 PyJWT==2.15.1
-python-multipart==0.0.36  # CVE-2026-42561 fix
+python-multipart==0.0.37  # CVE-2026-42561 fix
 pydantic[email]==2.14.4
 pydantic-settings==2.16.4
 python-dotenv==1.2.4
@@ -23,7 +23,7 @@ factory-boy==3.3.3
 
 # Auth0 dependencies
 requests==2.34.2
-boto3==1.45.3
+boto3==1.45.6
 types-requests==2.33.0.20261030
 
 # Redis/ElastiCache for token caching
