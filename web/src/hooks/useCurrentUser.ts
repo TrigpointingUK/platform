@@ -8,21 +8,21 @@ interface CurrentUser {
   id: number;
   name: string;
   email?: string;
-  // Add other fields as needed
+  auth0_user_id?: string;
 }
 
 export function useCurrentUser() {
-  const { getAccessTokenSilently, isAuthenticated } = useAuth0();
+  const { getAccessTokenSilently, isAuthenticated, isLoading, user } = useAuth0();
 
   return useQuery<CurrentUser>({
-    queryKey: ["currentUser"],
+    queryKey: ["currentUser", user?.sub],
     queryFn: async () => {
       return authenticatedGet<CurrentUser>(
         `${API_BASE}/v1/users/me`,
         getAccessTokenSilently
       );
     },
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && !isLoading && !!user?.sub,
     staleTime: 5 * 60 * 1000, // 5 minutes
   });
 }

@@ -41,6 +41,22 @@ def initialize_sentry(settings: Settings) -> None:
     sentry_sdk.logger.info("API monitoring initialized")
 
 
+def identify_member(member_id: str, username: str) -> None:
+    """Set identity only on the current FastAPI request's isolation scope."""
+    identity = {"id": member_id}
+    # A legacy username can itself be an email address.
+    if username and "@" not in username and "|" not in username:
+        identity["username"] = username
+    sentry_sdk.set_user(identity)
+
+    # With automatic user collection off, spans need explicit attributes.
+    span = sentry_sdk.get_current_span()
+    if span is not None:
+        span.set_attribute("user.id", identity["id"])
+        if "username" in identity:
+            span.set_attribute("user.name", identity["username"])
+
+
 def record_request(request: Request, status: int, duration_ms: float) -> None:
     """Use the matched route name, never the actual URL or search parameters."""
     route = getattr(request.scope.get("route"), "name", None) or "unmatched"

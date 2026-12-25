@@ -72,10 +72,13 @@ def test_get_current_user_rejects_unknown_identity(
     original_binding = member.auth0_user_id
     sub = f"auth0|attacker-{uuid.uuid4().hex[:8]}"
 
-    with _token_for(sub), patch(
-        "api.services.auth0_service.auth0_service.find_user_by_auth0_id",
-        return_value=_attacker_profile(member, sub),
-    ) as auth0_lookup:
+    with (
+        _token_for(sub),
+        patch(
+            "api.services.auth0_service.auth0_service.find_user_by_auth0_id",
+            return_value=_attacker_profile(member, sub),
+        ) as auth0_lookup,
+    ):
         with pytest.raises(HTTPException) as exc:
             get_current_user(db=db, credentials=_bearer())
 
@@ -93,10 +96,13 @@ def test_get_current_user_optional_rejects_unknown_identity(
     original_binding = member.auth0_user_id
     sub = f"auth0|attacker-{uuid.uuid4().hex[:8]}"
 
-    with _token_for(sub), patch(
-        "api.services.auth0_service.auth0_service.find_user_by_auth0_id",
-        return_value=_attacker_profile(member, sub),
-    ) as auth0_lookup:
+    with (
+        _token_for(sub),
+        patch(
+            "api.services.auth0_service.auth0_service.find_user_by_auth0_id",
+            return_value=_attacker_profile(member, sub),
+        ) as auth0_lookup,
+    ):
         result = get_current_user_optional(db=db, credentials=_bearer())
 
     assert result is None
@@ -126,3 +132,40 @@ def test_get_user_auth0_id_helper(bound_victim: User, db: Session):
     from api.crud.user import get_user_auth0_id
 
     assert get_user_auth0_id(db, int(bound_victim.id)) == bound_victim.auth0_user_id
+
+
+@pytest.mark.parametrize("mode", ["required", "optional", "scoped"])
+def test_sentry_receives_only_verified_member_identity(db, bound_victim, mode):
+    from api.api.deps import get_token_context, require_scopes
+
+    with (
+        _token_for(bound_victim.auth0_user_id),
+        patch("api.core.sentry.sentry_sdk.is_initialized", return_value=True),
+        patch("api.core.sentry.sentry_sdk.set_user") as set_user,
+        patch("api.core.sentry.sentry_sdk.get_current_span") as span,
+    ):
+        if mode == "scoped":
+            require_scopes()(ctx=get_token_context(_bearer()), db=db)
+        elif mode == "required":
+            get_current_user(db=db, credentials=_bearer())
+        else:
+            get_current_user_optional(db=db, credentials=_bearer())
+
+    set_user.assert_called_once_with(
+        {"id": str(bound_victim.id), "username": bound_victim.name}
+    )
+    span.return_value.set_attribute.assert_any_call("user.id", str(bound_victim.id))
+    span.return_value.set_attribute.assert_any_call("user.name", bound_victim.name)
+
+
+def test_anonymous_and_unlinked_requests_do_not_identify_members(db):
+    with (
+        _token_for("auth0|unknown"),
+        patch("api.core.sentry.sentry_sdk.is_initialized", return_value=True),
+        patch("api.core.sentry.sentry_sdk.set_user") as set_user,
+    ):
+        assert get_current_user_optional(db=db, credentials=None) is None
+        assert get_current_user_optional(db=db, credentials=_bearer()) is None
+        with pytest.raises(HTTPException):
+            get_current_user(db=db, credentials=_bearer())
+    set_user.assert_not_called()

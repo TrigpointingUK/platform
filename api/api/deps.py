@@ -6,6 +6,8 @@ API dependencies for authentication and database access.
 
 from typing import Optional
 
+import sentry_sdk
+
 # from api.schemas.user import TokenData
 from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -13,12 +15,20 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from api.core.security import auth0_validator, extract_scopes
+from api.core.sentry import identify_member
 from api.crud.user import get_user_by_auth0_id
 from api.db.database import get_db
 from api.models.user import User
 from api.services.email_verification import sync_email_verified_from_token
 
 security = HTTPBearer(auto_error=False)
+
+
+def _authenticated_member(user: User, token_payload: dict) -> User:
+    setattr(user, "_token_payload", token_payload)
+    if sentry_sdk.is_initialized():
+        identify_member(str(user.id), str(user.name))
+    return user
 
 
 def get_current_user(
@@ -72,8 +82,7 @@ def get_current_user(
             )
             raise credentials_exception
         sync_email_verified_from_token(db, user, token_payload)
-        setattr(user, "_token_payload", token_payload)
-        return user
+        return _authenticated_member(user, token_payload)
 
     # Only Auth0 tokens are supported
     raise credentials_exception
@@ -97,9 +106,7 @@ def get_current_user_optional(
             if not auth0_user_id:
                 return None
             user = get_user_by_auth0_id(db, auth0_user_id=auth0_user_id)
-            if user:
-                setattr(user, "_token_payload", token_payload)
-            return user
+            return _authenticated_member(user, token_payload) if user else None
 
     except Exception:
         return None
@@ -163,8 +170,7 @@ def require_scopes(*required_scopes: str):
                 detail="Only Auth0 tokens are supported",
             )
 
-        setattr(user, "_token_payload", token_payload)
-        return user
+        return _authenticated_member(user, token_payload)
 
     return _dep
 

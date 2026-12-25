@@ -66,11 +66,24 @@ def test_search_metrics_use_route_names_and_count_only_success(status):
 def test_database_metric_only_contains_elapsed_time():
     engine = create_engine("sqlite://")
     instrument_database(engine)
-    with engine.connect() as conn, patch(
-        "api.core.sentry.sentry_sdk.metrics.distribution"
-    ) as distribution:
+    with (
+        engine.connect() as conn,
+        patch("api.core.sentry.sentry_sdk.metrics.distribution") as distribution,
+    ):
         conn.execute(text("SELECT :value"), {"value": "private"})
     name, duration = distribution.call_args.args
     assert name == "db.query.duration"
     assert duration >= 0
     assert distribution.call_args.kwargs == {"unit": "millisecond"}
+
+
+@pytest.mark.parametrize("username", ["user@example.invalid", "auth0|example"])
+def test_member_identity_excludes_email_and_auth0_names(username):
+    from api.core.sentry import identify_member
+
+    with (
+        patch("api.core.sentry.sentry_sdk.set_user") as set_user,
+        patch("api.core.sentry.sentry_sdk.get_current_span", return_value=None),
+    ):
+        identify_member("42", username)
+    set_user.assert_called_once_with({"id": "42"})

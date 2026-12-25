@@ -1,10 +1,11 @@
-import { rootErrorHandlers } from "./instrument";
+import { finishSentryLogin, rootErrorHandlers, sentryEnabled } from "./instrument";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Auth0Provider, AppState } from "@auth0/auth0-react";
 import { Toaster } from "react-hot-toast";
 import AppRouter from "./router";
+import SentryUser from "./components/SentryUser";
 import ChatWidget from "./components/chat/ChatWidget";
 import ErrorBoundary from "./components/ErrorBoundary";
 import Auth0ErrorBoundary from "./components/Auth0ErrorBoundary";
@@ -96,10 +97,12 @@ ReactDOM.createRoot(document.getElementById("root")!, rootErrorHandlers).render(
             if (targetUrl && targetUrl !== '/' && targetUrl !== baseUrl) {
               sessionStorage.setItem('auth0_returnTo', targetUrl);
             }
+            finishSentryLogin();
           }}
         >
           <Auth0ErrorBoundary>
             <QueryClientProvider client={queryClient}>
+              {sentryEnabled && <SentryUser />}
               <AppRouter />
               {!isAndroidAuthCallbackPath && <ChatWidget />}
               <Toaster
