@@ -8,9 +8,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import trimesh
-from OCP.BRepCheck import BRepCheck_Analyzer
-from OCP.BRepMesh import BRepMesh_IncrementalMesh
-from OCP.StlAPI import StlAPI_Writer
+from nanocct.BRepCheck import BRepCheck_Analyzer
+from nanocct.BRepMesh import BRepMesh_IncrementalMesh
+from nanocct.StlAPI import StlAPI_Writer
 
 # Mesh quality for STL. ``STL_LINEAR_TOL`` is an **absolute** chord deflection in
 # mm: the furthest the flat mesh is allowed to stray from the true surface. It is
@@ -51,7 +51,7 @@ def _write_stl(part, path: Path) -> None:
     )
     mesher.Perform()
     writer = StlAPI_Writer()
-    writer.ASCIIMode = False
+    writer.SetASCIIMode(False)
     if not writer.Write(part.wrapped, str(path)):
         raise RuntimeError(f"STL write failed: {path}")
 
