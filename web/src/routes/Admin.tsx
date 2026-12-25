@@ -369,7 +369,7 @@ function LegacyMigrationCard({ getAccessTokenSilently }: LegacyMigrationCardProp
     Boolean(selectedUser?.has_auth0_account) && !allowMigrated && migrationMessage === null;
 
   return (
-    <Card className="mb-6">
+    <Card className="mb-6 sentry-block">
       <div className="flex items-center justify-between">
         <button
           type="button"
@@ -923,7 +923,7 @@ function DeleteAccountAdminCard({ getAccessTokenSilently }: DeleteAccountAdminCa
   }, [getAccessTokenSilently, query]);
 
   return (
-    <Card className="mb-6">
+    <Card className="mb-6 sentry-block">
       <div className="flex items-center justify-between">
         <button
           type="button"
@@ -1249,7 +1249,7 @@ function MergeUsersCard({ getAccessTokenSilently }: MergeUsersCardProps) {
   );
 
   return (
-    <Card className="mb-6">
+    <Card className="mb-6 sentry-block">
       <div className="flex items-center justify-between">
         <button
           type="button"

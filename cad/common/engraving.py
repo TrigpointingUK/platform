@@ -38,8 +38,8 @@ from build123d import (
     scale,
 )
 from ocpsvg import ColorAndLabel, import_svg_document
-from OCP.BRepCheck import BRepCheck_Analyzer
-from OCP.TopoDS import TopoDS_Face
+from nanocct.BRepCheck import BRepCheck_Analyzer
+from nanocct.TopoDS import TopoDS_Face
 
 # Cutters/adders start this far above the surface so the boolean is clean.
 _OVERSHOOT = 0.4  # mm

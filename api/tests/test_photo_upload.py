@@ -113,8 +113,9 @@ def create_test_image() -> io.BytesIO:
 
 @patch("api.services.image_processor.ImageProcessor.process_image")
 @patch("api.services.s3_service.S3Service.upload_photo_and_thumbnail")
+@patch("api.api.v1.endpoints.photos.sentry_sdk.metrics.count")
 def test_create_photo_with_user_facing_names_works(
-    mock_s3_upload, mock_image_processor, client: TestClient, db: Session
+    count, mock_s3_upload, mock_image_processor, client: TestClient, db: Session
 ):
     """
     Test that user-facing parameter names work correctly.
@@ -162,6 +163,7 @@ def test_create_photo_with_user_facing_names_works(
     ), f"Expected 201, got {resp.status_code}: {resp.json()}"
 
     body = resp.json()
+    count.assert_called_once_with("trigpointing.photos.uploaded", 1)
     assert body["caption"] == "Test Photo Caption"
     assert body["text_desc"] == "Test description"
     assert body["type"] == "T"

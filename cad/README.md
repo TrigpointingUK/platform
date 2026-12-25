@@ -67,6 +67,7 @@ cad/
 cd cad
 virtualenv -p python3.12 venv          # python3.12: OCP has wheels for it
 venv/bin/python -m pip install -r requirements.txt
+venv/bin/python smoke.py               # CI check, writes only temporary files
 
 # Run everything from the cad/ root (it must be on sys.path for the packages).
 venv/bin/python build.py               # every component: STEP masters + STLs
@@ -80,9 +81,10 @@ venv/bin/python -m models.plug.plug
 venv/bin/python -m models.driver_v3.driver_v3
 ```
 
-> Python 3.12 is used deliberately: `cadquery-ocp` (the OpenCASCADE binding)
-> ships binary wheels for 3.12 but not yet for the system's 3.14, and this repo
-> has no `python3.12-venv`, hence `virtualenv` rather than `python -m venv`.
+CI uses Python 3.12. Build123d 0.15 and ocpsvg 0.8 use `nanocct` for
+Open CASCADE. Use its types for SVG faces and for calls involving
+`part.wrapped`. Keep the `cadquery-ocp` packages installed because
+`bd_warehouse` 0.3 still imports `OCP` when loading its thread helpers.
 
 ## Output
 

@@ -45,8 +45,12 @@ export default defineConfig({
   // Set VITE_BASE_URL env var to override
   base: process.env.VITE_BASE_URL || '/',
   server: {
+    headers: { 'Document-Policy': 'js-profiling' },
     port: 5173,
     strictPort: true,
+  },
+  preview: {
+    headers: { 'Document-Policy': 'js-profiling' },
   },
   build: {
     outDir: 'dist',

@@ -123,6 +123,7 @@ export default function UserProfile() {
       }
       // Invalidate to refetch
       queryClient.invalidateQueries({ queryKey: ["user", "profile"] });
+      if (field === "name") queryClient.invalidateQueries({ queryKey: ["currentUser"] });
     } catch (error) {
       console.error(`Failed to update ${field}:`, error);
       // EditableField puts the old value back; tell the member why
@@ -247,7 +248,7 @@ export default function UserProfile() {
               </div>
 
               {/* User details fields */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+              <div data-sentry-block={isOwnProfile || undefined} className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                 <EditableField
                   label="Username"
                   value={user.name}
@@ -458,7 +459,7 @@ export default function UserProfile() {
 
         {/* Debug Info Section (for own profile only) */}
         {isOwnProfile && user && (
-          <Card className="mt-6">
+          <Card className="mt-6 sentry-block">
             <h2 className="text-lg font-semibold text-gray-800 dark:text-gray-100 mb-3">
               Account Information
             </h2>

@@ -7,6 +7,7 @@ import logging
 from typing import Optional
 
 import requests
+import sentry_sdk
 from fastapi import (
     APIRouter,
     Depends,
@@ -440,6 +441,8 @@ def create_photo(
         # Still record success since upload succeeded
         if metrics and tlog.trig_id is not None:
             metrics.record_photo_upload("success", trig_id=int(tlog.trig_id))
+
+    sentry_sdk.metrics.count("trigpointing.photos.uploaded", 1)
 
     # Log successful upload
     logger.info(

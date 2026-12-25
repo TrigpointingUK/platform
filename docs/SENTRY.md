@@ -30,10 +30,68 @@ reporting for one environment. An empty DSN disables that SDK.
 
 Development samples all traces. Other environments sample 10% of new traces.
 The web app propagates trace headers to the configured API and buffers
-masked replays for errors only. It skips initialization on Android and
-Auth0 callback loads. Both SDKs restrict request data and use explicit
-Sentry logs. Keep personal data and credentials out of exception messages
+replays for errors only. Page text and media are visible. Form values
+stay masked, and rich text drafts, chat messages and private account details
+are blocked. Mark new private UI sections with `data-sentry-block`.
+The browser skips initialization on Android and Auth0 callback loads.
+Both SDKs restrict request data and use explicit Sentry logs. Keep personal data and credentials out of exception messages
 and log arguments.
+
+## Canvas recording
+
+The web app uses `Sentry.replayCanvasIntegration()` to capture canvas content
+such as Leaflet heatmaps and animated maps in error replays. Sentry cannot
+mask individual pixels. Wrap any canvas that displays private data in a
+`data-sentry-block` container and verify the recording before release.
+See [Sentry's canvas recording guide](https://docs.sentry.io/platforms/javascript/session-replay/#canvas-recording)
+for WebGL performance considerations.
+
+## Member identity
+
+After sign-in, the browser matches the current Auth0 subject against
+`/v1/users/me` before setting Sentry's user. FastAPI uses the member
+resolved by its authentication dependencies for the current request.
+Both use the numeric TrigpointingUK ID and username. A username containing
+`@` or `|` is omitted to avoid sending email addresses or provider IDs.
+Automatic user collection stays off. Unauthenticated traffic and activity
+before the member lookup completes can appear anonymous.
+
+After Auth0 consumes a successful web callback, the app removes callback
+parameters and reloads once so monitoring starts in a clean document.
+Replay buffers are discarded when accounts change or sign out. A full
+page reload starts a separate recording. Existing replays retain their
+original identity.
+
+## Metrics
+
+In Sentry Explore, select Metrics, the appropriate project and environment.
+Counters record application activity independently of trace sampling.
+
+| Project | Metric | Measurement |
+| --- | --- | --- |
+| Web | `trigpointing.page_views` | Initial page and each pathname change, grouped by route template |
+| API | `trigpointing.trigs.searched` | Successful trig listing, location, unified and trig-specific search requests, including pagination |
+| API | `trigpointing.logs.submitted` | New published logs and published drafts, excluding duplicate retries |
+| API | `trigpointing.photos.uploaded` | Photos saved after both the file and thumbnail uploads succeed |
+| API | `http.server.request.duration` | Milliseconds to response headers, grouped by route name and status, excluding health checks |
+| API | `db.query.duration` | Milliseconds per successful SQLAlchemy cursor execution, including health-check queries |
+
+Search counts measure requests, so a single search interaction can contribute
+multiple requests. Metric labels exclude search strings, URL parameters,
+record IDs and SQL.
+
+## CPU profiles
+
+Both SDKs use the trace lifecycle. Every process or browser session is
+eligible, and profiling runs during sampled root spans. The Python SDK
+decides eligibility once per process. A low session rate could exclude
+the single API task for its entire lifetime. Existing OpenTelemetry and
+Pyroscope exports continue independently.
+
+Browser profiling requires a browser supporting the JS Self-Profiling API
+and the `Document-Policy: js-profiling` response header. Vite and Nginx
+set the header on the app HTML. Verify both the root and deep links after
+changes to the reverse proxy. Very short requests may have no CPU samples.
 
 ## Browser source maps
 
