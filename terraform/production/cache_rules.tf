@@ -12,22 +12,7 @@ resource "cloudflare_ruleset" "cache_rules" {
   phase       = "http_request_cache_settings"
 
   rules = [
-    # Rule 1: Bypass cache for SPA routes (all non-asset, non-API paths)
-    # Priority: Highest - ensure HTML/SPA routes are never cached
-    # This covers all client-side routes like /trigs, /logs, /users, /map, etc.
-    # Both root paths and /app/ paths are covered since the SPA serves at both.
-    {
-      action      = "set_cache_settings"
-      expression  = "(http.host in {\"trigpointing.uk\" \"www.trigpointing.uk\"}) and not starts_with(http.request.uri.path, \"/assets/\") and not starts_with(http.request.uri.path, \"/app/assets/\") and not starts_with(http.request.uri.path, \"/v1/\")"
-      description = "Bypass cache for SPA routes (all non-asset, non-API paths)"
-      enabled     = true
-
-      action_parameters = {
-        cache = false # Bypass cache entirely for SPA routes
-      }
-    },
-
-    # Rule 2: API Export endpoints - short cache with revalidation
+    # Rule 1: API Export endpoints - short cache with revalidation
     # Combines /v1/trigs/export and /v1/trigs/geojson to save on rule limit
     {
       action      = "set_cache_settings"
@@ -50,7 +35,7 @@ resource "cloudflare_ruleset" "cache_rules" {
       }
     },
 
-    # Rule 3: Respect origin cache headers for all other requests
+    # Rule 2: Respect origin cache headers for all other requests
     # This allows static assets with Cache-Control: immutable to be cached
     # while respecting no-cache headers from dynamic content
     {
@@ -65,6 +50,23 @@ resource "cloudflare_ruleset" "cache_rules" {
         # This makes assets eligible for cache while respecting origin headers
         # Static assets with Cache-Control: immutable will be cached
         # API responses with no-cache will not be cached
+      }
+    },
+
+    # Rule 3: Bypass cache for SPA routes (paths with no file extension)
+    # Covers client-side routes like /trigs, /logs, /users and /map. Must come
+    # after rule 2: when several rules match, the last one wins. nginx answers
+    # some of these URLs differently for crawlers, so a cached copy could reach
+    # the wrong visitors. Files outside /assets/ (logo, icons, maps) have an
+    # extension and stay under rule 2.
+    {
+      action      = "set_cache_settings"
+      expression  = "(http.host in {\"trigpointing.uk\" \"www.trigpointing.uk\"}) and not starts_with(http.request.uri.path, \"/assets/\") and not starts_with(http.request.uri.path, \"/app/assets/\") and not starts_with(http.request.uri.path, \"/v1/\") and http.request.uri.path.extension eq \"\""
+      description = "Bypass cache for SPA routes (paths with no file extension)"
+      enabled     = true
+
+      action_parameters = {
+        cache = false # Bypass cache entirely for SPA routes
       }
     },
 
@@ -127,4 +129,3 @@ resource "cloudflare_ruleset" "cache_rules" {
     }
   ]
 }
-
