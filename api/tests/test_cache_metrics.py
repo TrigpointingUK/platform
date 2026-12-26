@@ -15,6 +15,7 @@ def monitored_cache():
     client = MagicMock()
     with (
         patch.object(settings, "SENTRY_DSN", "https://test@example.invalid/1"),
+        patch.object(settings, "ENVIRONMENT", "development"),
         patch("api.services.cache_service.get_redis_client", return_value=client),
         patch("api.core.sentry.sentry_sdk.metrics") as metrics,
     ):

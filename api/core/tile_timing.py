@@ -9,6 +9,7 @@ import sentry_sdk
 from anyio import CapacityLimiter, to_thread
 
 from api.core.config import settings
+from api.core.sentry import sample_distributions
 
 # A separate limit keeps slow EFS operations from consuming the thread capacity
 # FastAPI uses for sync dependencies. AnyIO propagates the request's Sentry scope.
@@ -77,12 +78,14 @@ class TileTimings:
         if span is not None:
             for key, value in attributes.items():
                 span.set_attribute(key, value)
+        include_metrics = sample_distributions()
         for stage, duration in self.durations.items():
             if span is not None:
                 span.set_attribute(f"tile.{stage}_ms", duration)
-            sentry_sdk.metrics.distribution(
-                "trigpointing.tile.duration",
-                duration,
-                unit="millisecond",
-                attributes={**attributes, "stage": stage, "status": status},
-            )
+            if include_metrics:
+                sentry_sdk.metrics.distribution(
+                    "trigpointing.tile.duration",
+                    duration,
+                    unit="millisecond",
+                    attributes={**attributes, "stage": stage, "status": status},
+                )

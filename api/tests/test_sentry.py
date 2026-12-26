@@ -13,7 +13,9 @@ from api.core.sentry import (
     initialize_sentry,
     instrument_database,
     mark_bot_request,
+    record_cache_operation,
     record_request,
+    sample_distributions,
 )
 
 CRAWLER = (
@@ -115,18 +117,54 @@ def test_bot_telemetry(header, reason):
     assert before_send(normal, {}) is normal
 
 
+@pytest.mark.parametrize("environment", ["staging", "production"])
+def test_distribution_sampling_boundary(environment, monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", environment)
+    with patch("api.core.sentry.random", side_effect=[0.0999, 0.1]):
+        assert sample_distributions()
+        assert not sample_distributions()
+
+
+def test_development_keeps_all_distributions(monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+    with patch("api.core.sentry.random", return_value=0.99):
+        assert sample_distributions()
+
+
+def test_sampling_keeps_cache_size_and_timing_together(monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    with (
+        patch("api.core.sentry.random", side_effect=[0.5, 0.01]),
+        patch("api.core.sentry.sentry_sdk.metrics") as metrics,
+    ):
+        record_cache_operation("trig", "get", "hit", 2.0, 42)
+        metrics.distribution.assert_not_called()
+        record_cache_operation("trig", "get", "hit", 3.0, 54)
+    assert [call.args for call in metrics.distribution.call_args_list] == [
+        ("trigpointing.cache.duration", 3.0),
+        ("trigpointing.cache.item_size", 54),
+    ]
+
+
+@pytest.mark.parametrize("sampled", [True, False])
 @pytest.mark.parametrize("status", [200, 422, 500])
-def test_search_metrics_use_route_names_and_count_only_success(status):
+def test_search_metrics_use_route_names_and_count_only_success(status, sampled):
     route = Route("/search", endpoint=lambda request: None, name="search_all")
     request = Request({"type": "http", "route": route, "query_string": b"q=private"})
-    with patch("api.core.sentry.sentry_sdk.metrics") as metrics:
+    with (
+        patch("api.core.sentry.sample_distributions", return_value=sampled),
+        patch("api.core.sentry.sentry_sdk.metrics") as metrics,
+    ):
         record_request(request, status, 15.0)
-    metrics.distribution.assert_called_once_with(
-        "http.server.request.duration",
-        15.0,
-        unit="millisecond",
-        attributes={"route": "search_all", "status": status},
-    )
+    if sampled:
+        metrics.distribution.assert_called_once_with(
+            "http.server.request.duration",
+            15.0,
+            unit="millisecond",
+            attributes={"route": "search_all", "status": status},
+        )
+    else:
+        metrics.distribution.assert_not_called()
     if status == 200:
         metrics.count.assert_called_once_with(
             "trigpointing.trigs.searched", 1, attributes={"route": "search_all"}
@@ -140,9 +178,13 @@ def test_database_metric_only_contains_elapsed_time():
     instrument_database(engine)
     with (
         engine.connect() as conn,
+        patch("api.core.sentry.sample_distributions", side_effect=[False, True]),
         patch("api.core.sentry.sentry_sdk.metrics.distribution") as distribution,
     ):
+        conn.execute(text("SELECT 1"))
+        distribution.assert_not_called()
         conn.execute(text("SELECT :value"), {"value": "private"})
+    distribution.assert_called_once()
     name, duration = distribution.call_args.args
     assert name == "db.query.duration"
     assert duration >= 0
@@ -197,6 +239,7 @@ async def test_cache_status_reaches_request_metric_without_cache_key(status):
 
     with (
         patch.object(settings, "SENTRY_DSN", "https://test@example.invalid/1"),
+        patch.object(settings, "ENVIRONMENT", "development"),
         patch("api.core.sentry.sentry_sdk.metrics") as metrics,
     ):
         await AccessLoggingMiddleware(respond).dispatch(request, respond)

@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from random import random
 from time import perf_counter
 from typing import TYPE_CHECKING
 
@@ -12,7 +13,7 @@ from sqlalchemy.engine import Engine
 from starlette.datastructures import Headers
 from starlette.requests import Request
 
-from api.core.config import Settings
+from api.core.config import Settings, settings
 
 if TYPE_CHECKING:
     from sentry_sdk._types import Hint, Metric, SamplingContext
@@ -23,6 +24,7 @@ _RULES = json.loads(
 )
 _CRAWLER_TOKENS = tuple(token.lower() for token in _RULES["crawlerTokens"])
 _BOT_REQUESTS = "trigpointing.bot_requests"
+_DISTRIBUTION_SAMPLE_RATE = 0.1
 _CACHE_STATUSES = {
     "HIT",
     "MISS",
@@ -60,8 +62,14 @@ def mark_bot_request(request: Request) -> None:
         sentry_sdk.set_attribute("bot.reason", reason)
 
 
+def sample_distributions() -> bool:
+    """Decide once per operation, independently of traces, outcomes and counters."""
+    if settings.ENVIRONMENT == "development":
+        return True
+    return random() < _DISTRIBUTION_SAMPLE_RATE  # nosec B311
+
+
 def _filter_metric(metric: "Metric", hint: "Hint") -> "Metric | None":
-    # Metrics (including SQL timings) are emitted independently of tracing.
     if "bot.reason" in metric["attributes"]:
         if metric["name"] != _BOT_REQUESTS:
             return None
@@ -136,15 +144,16 @@ def record_request(
             _BOT_REQUESTS, 1, attributes={"route": route, "bot.reason": reason}
         )
         return
-    attributes: dict[str, str | int] = {"route": route, "status": status}
-    if cache_status is not None and cache_status in _CACHE_STATUSES:
-        attributes["cache.status"] = cache_status
-    sentry_sdk.metrics.distribution(
-        "http.server.request.duration",
-        duration_ms,
-        unit="millisecond",
-        attributes=attributes,
-    )
+    if sample_distributions():
+        attributes: dict[str, str | int] = {"route": route, "status": status}
+        if cache_status is not None and cache_status in _CACHE_STATUSES:
+            attributes["cache.status"] = cache_status
+        sentry_sdk.metrics.distribution(
+            "http.server.request.duration",
+            duration_ms,
+            unit="millisecond",
+            attributes=attributes,
+        )
     if status < 300 and route in {
         "list_trigs",
         "search_locations",
@@ -160,6 +169,8 @@ def record_cache_operation(
     family: str, operation: str, outcome: str, duration_ms: float, size: int | None
 ) -> None:
     """Count duration samples by outcome to measure hit rate without a second counter."""
+    if not sample_distributions():
+        return
     attributes = {
         "cache.family": family,
         "cache.operation": operation,
@@ -182,10 +193,12 @@ def instrument_database(engine: Engine) -> None:
 
     @event.listens_for(engine, "before_cursor_execute")
     def start_query(conn, cursor, statement, parameters, context, executemany):
-        context._sentry_query_start = perf_counter()
+        context._sentry_query_start = perf_counter() if sample_distributions() else None
 
     @event.listens_for(engine, "after_cursor_execute")
     def finish_query(conn, cursor, statement, parameters, context, executemany):
+        if context._sentry_query_start is None:
+            return
         sentry_sdk.metrics.distribution(
             "db.query.duration",
             (perf_counter() - context._sentry_query_start) * 1000,

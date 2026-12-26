@@ -63,7 +63,20 @@ parameters and reloads once so monitoring starts in a clean document.
 ## Metrics
 
 In Sentry Explore, select Metrics, the appropriate project and environment.
-Counters record application activity independently of trace sampling.
+The API and web app keep all activity counters, including bot counters.
+In staging and production, the API randomly samples 10% of SQL timings,
+HTTP timings, cache operations and tile requests. Development keeps all
+measurements. Metric sampling is independent of trace sampling.
+
+Each cache operation keeps its duration and size together. Each sampled tile
+request includes all recorded stages. Use distributions for percentiles and
+ratios. Their sample counts represent only the selected operations. Use the
+sum of the relevant counter for activity totals.
+
+Check organisation-wide application metric bytes in Sentry Stats after
+deployment. With a 5 GB monthly budget, aim for under 160 MB per day across
+all projects. Adjust `_DISTRIBUTION_SAMPLE_RATE` in `api/core/sentry.py` if
+traffic changes.
 
 | Project | Metric | Measurement |
 | --- | --- | --- |
@@ -76,6 +89,7 @@ Counters record application activity independently of trace sampling.
 | API | `http.server.request.duration` | Milliseconds to response headers, grouped by route name, status and optional `cache.status`, excluding health checks |
 | API | `trigpointing.cache.duration` | Milliseconds per response-cache get or set, including JSON decoding or encoding |
 | API | `trigpointing.cache.item_size` | Bytes of serialised JSON including cache metadata, on hits and successful writes |
+| API | `trigpointing.tile.duration` | Milliseconds per [tile request stage](infrastructure/TILE_PROXY.md#tile-latency-in-sentry) |
 | API | `db.query.duration` | Milliseconds per successful SQLAlchemy cursor execution, including health-check queries |
 
 Search counts measure requests, so a single search interaction can contribute
