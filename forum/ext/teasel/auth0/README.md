@@ -51,6 +51,9 @@ Run by `service/user_resolver.php`, serialised with a MySQL named lock:
 - These are never linked automatically: founder accounts, and accounts already
   linked to another Auth0 identity. The member is told to contact the
   administrators.
+- Linking an existing account ends all its sessions and replaces its forum
+  password with a random one, because whoever used it before may not own the
+  address.
 - Otherwise a new account is created: username from the Auth0 nickname, never
   the email address. It joins Registered users, and Newly registered users
   while `new_member_post_limit` applies.
@@ -117,8 +120,19 @@ it works without JavaScript. Keep the founder passwords long, random and stored
 safely: this form is reachable from the internet, and phpBB's only throttle is
 a captcha after three failures.
 
-Apache also blocks `mode=register`, `mode=sendpassword` and `mode=login_link`.
-Linking extra accounts from the UCP is refused in code.
+phpBB's `mode=register`, `mode=sendpassword` and `mode=login_link` pages are
+closed. Apache blocks the plain URLs, and the extension checks the mode phpBB
+reads, including from a POST body. `login_link` matters most: it accepts a
+forum password without raising the event above.
+
+## What members cannot change in the UCP
+
+- **Linked accounts.** The page is closed. Unlinking would hide the account
+  from `forum-deprovision` and from the ACP re-authentication check.
+- **Email address.** A first Auth0 sign-in is matched on it, and phpBB would
+  accept a new one without proof. Administrators can still change it in the
+  ACP: check first that the member owns the address. Changing the address on
+  trigpointing.uk does not change it here.
 
 ## Real visitor IP
 
@@ -158,8 +172,9 @@ Recommended board settings (ACP → General → Server configuration):
   (`forum/tests/unit/run.php`).
 - `make forum-e2e`: builds the real image and installs phpBB on MySQL.
   Against a fake Auth0, it drives every route above: CSRF, PKCE, linking,
-  deactivation, role sync, the break-glass form, ACP re-authentication,
-  persistent sessions and the deprovision command. See `forum/tests/e2e/run.sh`.
+  the closed pages, deactivation, role sync, the break-glass form, ACP
+  re-authentication, persistent sessions and the deprovision command. See
+  `forum/tests/e2e/run.sh`.
 
 CI runs both before building the image. Merging to `main` deploys straight to
 production, and the forum has no staging.
