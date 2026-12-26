@@ -4,16 +4,22 @@ and their use in photo and avatar uploads.
 """
 
 import io
+import struct
 import time
+import tracemalloc
+import warnings
+import zlib
 from unittest.mock import patch
 
-from PIL import Image
+import pytest
+from PIL import Image, ImageOps
 
 from api.core.config import settings
 from api.services.avatar_service import AvatarService
 from api.services.image_processor import ImageProcessor
 from api.utils.image_limits import (
     MAX_JPEG_EXIF_SEGMENTS,
+    MAX_JPEG_HEADER_JUNK,
     MAX_JPEG_MARKERS,
     MAX_JPEG_SCANS,
     check_decode_limits,
@@ -50,6 +56,35 @@ def _exif_flood_jpeg(segments: int = MAX_JPEG_MARKERS + 1) -> bytes:
     """
     app1 = b"\xff\xe1\x00\x10" + b"Exif\x00\x00" + b"\x00" * 8
     return b"\xff\xd8" + app1 * segments
+
+
+def _segment(marker: int, payload: bytes) -> bytes:
+    return b"\xff" + bytes([marker]) + struct.pack(">H", len(payload) + 2) + payload
+
+
+def _hidden_exif_jpeg(hide_in: int, segments: int = MAX_JPEG_EXIF_SEGMENTS + 1):
+    """A real JPEG with Exif segments that a naive marker walk doesn't see:
+    after an EOI (0xD9), or inside a reserved segment's payload."""
+    exif = _segment(0xE1, b"Exif\x00\x00" + b"\x00" * 8) * segments
+    hidden = b"\xff\xd9" + exif if hide_in == 0xD9 else _segment(hide_in, exif)
+    data = _jpeg()
+    return data[:2] + hidden + data[2:]
+
+
+def _overlapping_exif(entries: int, region: int) -> bytes:
+    """An Exif block whose directory entries all point at the same ``region``
+    bytes, so copying each one out would need ``entries * region`` bytes."""
+    offset = 8 + 2 + entries * 12 + 4
+    directory = b"".join(
+        struct.pack("<HHLL", 0x9000 + i, 7, region, offset) for i in range(entries)
+    )
+    return (
+        b"II*\x00"
+        + struct.pack("<LH", 8, entries)
+        + directory
+        + b"\x00" * 4
+        + b"A" * region
+    )
 
 
 def _with_app1_segments(payload_prefix: bytes, count: int) -> bytes:
@@ -165,6 +200,38 @@ class TestJpegScanLimit:
         data = b"\xff\xd8" + b"\xff" * 1000 + b"\xda\x00\x02" + b"\xff\xd9"
         assert jpeg_exceeds_scan_limit(data, max_scans=0) is True
 
+    @pytest.mark.parametrize("marker", [0xD9, 0xC8, 0xF0, 0xF7, 0xFD])
+    def test_exif_hidden_from_the_walk_is_rejected(self, marker):
+        """Pillow parses segments after an early EOI and inside JPG/JPGn
+        payloads, so a file that has those before its first scan is refused."""
+        data = _hidden_exif_jpeg(marker)
+        # The premise: Pillow really does join the hidden segments.
+        with Image.open(io.BytesIO(data)) as img:
+            assert len(img.info["exif"]) == 6 + 8 * (MAX_JPEG_EXIF_SEGMENTS + 1)
+        assert jpeg_exceeds_scan_limit(data) is True
+
+    @pytest.mark.parametrize("filler", [b"\xff", b"\x00", b"\xff\x00", b"\xff\xd0"])
+    def test_junk_before_first_scan_is_capped(self, filler):
+        """Pillow steps through junk between header segments byte by byte."""
+        data = _jpeg()
+        # After the first segment: the file must still start FF D8 FF.
+        split = 4 + int.from_bytes(data[4:6], "big")
+        a_little = filler * 100
+        too_much = filler * (MAX_JPEG_HEADER_JUNK // len(filler) + 1)
+        assert jpeg_exceeds_scan_limit(data[:split] + a_little + data[split:]) is False
+        assert jpeg_exceeds_scan_limit(data[:split] + too_much + data[split:]) is True
+        # Nothing but junk to the end of the file costs Pillow just as much.
+        assert jpeg_exceeds_scan_limit(data[:split] + too_much) is True
+
+    def test_mpo_passes(self):
+        """iPhones write MPO files: a second JPEG follows the first one's EOI."""
+        frames = [Image.new("RGB", (200, 100), c) for c in ("red", "blue")]
+        buf = io.BytesIO()
+        frames[0].save(buf, format="MPO", save_all=True, append_images=frames[1:])
+        assert jpeg_exceeds_scan_limit(buf.getvalue()) is False
+        ok, msg = ImageProcessor().validate_image(buf.getvalue())
+        assert ok is True, msg
+
     def test_truncated_input_does_not_raise(self):
         data = _jpeg(progressive=True)
         for cut in range(0, len(data), max(1, len(data) // 50)):
@@ -204,6 +271,52 @@ class TestCheckRawLimits:
         start = time.perf_counter()
         assert check_raw_limits(data) is not None
         assert time.perf_counter() - start < 1.0
+
+
+class TestPillowExifGuard:
+    """Pillow stops copying Exif tag data once the entries declare more than
+    the block holds, so overlapping entries can't multiply a small upload into
+    gigabytes. Our upload path has no check of its own and relies on this: if a
+    Pillow upgrade fails these tests, add one to image_limits."""
+
+    MAX_PEAK_BYTES = 50 * 1024 * 1024  # copying every entry would need ~256 MB
+
+    def _peak_while_transposing(self, data: bytes) -> int:
+        tracemalloc.start()
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                with Image.open(io.BytesIO(data)) as img:
+                    ImageOps.exif_transpose(img)
+                    assert img.info["exif"]
+            return tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+    def test_png_overlapping_exif_entries(self):
+        exif = _overlapping_exif(entries=512, region=512 * 1024)
+        buf = io.BytesIO()
+        Image.new("RGB", (60, 60)).save(buf, format="PNG")
+        png = buf.getvalue()
+        chunk = b"eXIf" + exif
+        after_ihdr = 33
+        data = (
+            png[:after_ihdr]
+            + struct.pack(">L", len(exif))
+            + chunk
+            + struct.pack(">L", zlib.crc32(chunk))
+            + png[after_ihdr:]
+        )
+        assert self._peak_while_transposing(data) < self.MAX_PEAK_BYTES
+
+    def test_jpeg_overlapping_exif_entries(self):
+        exif = _overlapping_exif(entries=512, region=512 * 1024)
+        parts = [exif[i : i + 60_000] for i in range(0, len(exif), 60_000)]
+        segments = b"".join(_segment(0xE1, b"Exif\x00\x00" + p) for p in parts)
+        jpeg = _jpeg()
+        data = jpeg[:2] + segments + jpeg[2:]
+        assert check_raw_limits(data) is None  # within the segment cap
+        assert self._peak_while_transposing(data) < self.MAX_PEAK_BYTES
 
 
 class TestCheckDecodeLimits:
@@ -251,6 +364,15 @@ class TestPhotoUploadLimits:
         with _no_open():
             result = ImageProcessor().process_image(_exif_flood_jpeg())
         assert result == (None, None, None, None)
+
+    @pytest.mark.parametrize("marker", [0xD9, 0xC8, 0xF0])
+    def test_rejects_hidden_exif_before_open(self, marker):
+        data = _hidden_exif_jpeg(marker)
+        with _no_open():
+            ok, msg = ImageProcessor().validate_image(data)
+            assert ImageProcessor().process_image(data) == (None, None, None, None)
+        assert ok is False
+        assert "invalid header" in msg
 
     def test_validate_accepts_progressive_jpeg(self):
         ok, _ = ImageProcessor().validate_image(_jpeg(progressive=True))
@@ -305,6 +427,15 @@ class TestAvatarUploadLimits:
     def test_process_rejects_exif_flood_before_open(self):
         with _no_open():
             assert AvatarService().process_image(_exif_flood_jpeg()) is None
+
+    @pytest.mark.parametrize("marker", [0xD9, 0xC8, 0xF0])
+    def test_rejects_hidden_exif_before_open(self, marker):
+        data = _hidden_exif_jpeg(marker)
+        with _no_open():
+            ok, msg = AvatarService().validate_image(data)
+            assert AvatarService().process_image(data) is None
+        assert ok is False
+        assert "invalid header" in msg
 
     def test_validate_accepts_png(self):
         buf = io.BytesIO()

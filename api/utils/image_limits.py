@@ -15,6 +15,13 @@ byte-size limits don't:
   the first scan, so the marker count must be capped on the raw bytes, before
   Image.open is called. Pillow also joins every Exif APP1 payload by copying
   the whole buffer so far, so the number of those segments is capped too.
+  Both caps only hold if our walk sees the same segments Pillow does, so
+  before the first scan we reject the markers that Pillow steps over without
+  skipping a payload: they could hide segments from the count.
+
+The Exif directory itself needs no limit here: Pillow (13.0.0) never copies
+more tag data out of an Exif block than the block holds, even when entries
+overlap. TestPillowExifGuard checks that this stays true.
 """
 
 import re
@@ -40,6 +47,11 @@ MAX_JPEG_MARKERS = 2000
 # about 1 s for 2000 segments in 20 MB. Capping N keeps that negligible.
 MAX_JPEG_EXIF_SEGMENTS = 16
 
+# Bytes between segments before the first scan: fill bytes, stuffing or junk.
+# Pillow steps through them one at a time in Python. Encoders write none, or a
+# little padding.
+MAX_JPEG_HEADER_JUNK = 64 * 1024
+
 # Process-wide backstop for any decode that skips the explicit checks: Pillow
 # warns above MAX_IMAGE_PIXELS and raises DecompressionBombError above twice
 # that. Our explicit per-upload limits are at or below this value.
@@ -53,6 +65,14 @@ Image.MAX_IMAGE_PIXELS = max(settings.MAX_IMAGE_PIXELS, settings.AVATAR_MAX_PIXE
 # run of 0xFF with no marker after it, the regex backtracks quadratically.
 _MARKER = re.compile(rb"\xff([^\x00\x01\xd0-\xd8\xff])")
 
+# Markers that must not appear before the first scan: EOI, and the reserved
+# JPG (C8) and JPG0-JPG13 (F0-FD). Pillow's header parser has no handler for
+# them, so it carries on reading at the very next byte. It would parse segments
+# after an "end" of image, or inside what looks like a reserved segment's
+# payload, that the walk below doesn't count. No image libjpeg can decode has
+# them there.
+_FORBIDDEN_BEFORE_SCAN = frozenset({0xC8, 0xD9, *range(0xF0, 0xFE)})
+
 
 def jpeg_exceeds_scan_limit(
     data: bytes,
@@ -62,24 +82,34 @@ def jpeg_exceeds_scan_limit(
 ) -> bool:
     """True if the first JPEG image in ``data`` has more than ``max_scans``
     SOS (start-of-scan) markers, more than ``max_exif_segments`` Exif APP1
-    segments, or more than ``max_markers`` markers at all.
+    segments, or more than ``max_markers`` markers at all, or if its header
+    (everything before the first SOS) can't be walked the way Pillow walks it:
+    see ``_FORBIDDEN_BEFORE_SCAN`` and ``MAX_JPEG_HEADER_JUNK``.
 
     Walks the marker structure: segment payloads are skipped by their length
     field, and entropy-coded data by searching for the next real marker. The
-    walk stops at the first EOI, as libjpeg stops decoding there (MPO files
-    hold further images that aren't decoded). Non-JPEG data returns False.
+    walk stops at the first EOI after a scan, as libjpeg stops decoding there
+    (MPO files hold further images that aren't decoded). Non-JPEG data returns
+    False.
     """
     if not data.startswith(b"\xff\xd8"):
         return False
 
     scans = 0
     exif_segments = 0
+    header_junk = 0
     pos = 2
     for _ in range(max_markers):
         match = _MARKER.search(data, pos)
+        if scans == 0:
+            header_junk += (match.start() if match else len(data)) - pos
+            if header_junk > MAX_JPEG_HEADER_JUNK:
+                return True
         if match is None:
             return False
         marker = match.group(1)[0]
+        if scans == 0 and marker in _FORBIDDEN_BEFORE_SCAN:
+            return True
         if marker == 0xD9:  # EOI
             return False
         if marker == 0xDA:  # SOS
@@ -108,11 +138,14 @@ def check_raw_limits(image_bytes: bytes) -> Optional[str]:
     Call this on the raw upload *before* ``Image.open``. Pillow's JPEG header
     parser walks every marker up to the first scan, with no segment limit, and
     joins repeated EXIF APP1 segments by copying the whole buffer each time
-    (quadratic in the number of segments, with the GIL held). The marker and
-    Exif segment caps here bound that walk. Non-JPEG data passes through.
+    (quadratic in the number of segments, with the GIL held). The checks here
+    bound that walk. Non-JPEG data passes through.
     """
     if jpeg_exceeds_scan_limit(image_bytes):
-        return "JPEG has too many progressive scans, markers or Exif segments"
+        return (
+            "JPEG has an invalid header, or too many progressive scans, "
+            "markers or Exif segments"
+        )
     return None
 
 
