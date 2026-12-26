@@ -5,11 +5,13 @@ on:
     branches: [main, develop]
     paths:
       - 'web/**'
+      - 'res/sentry_bots.json'
       - '.github/workflows/web-build.yml'
   pull_request:
     branches: [main, develop]
     paths:
       - 'web/**'
+      - 'res/sentry_bots.json'
       - 'web/package.json'
       - 'web/package-lock.json'
       - '.github/workflows/web-build.yml'

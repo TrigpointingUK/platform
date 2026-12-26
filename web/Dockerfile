@@ -17,6 +17,8 @@ COPY requirements.txt requirements-dev.txt ./parent/
 
 # Copy source code
 COPY web/ .
+# Keep the same relative path as the shared API and browser telemetry rules.
+COPY res/sentry_bots.json /res/sentry_bots.json
 
 # Build arguments for environment-specific builds
 ARG VITE_ENVIRONMENT

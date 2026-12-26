@@ -3,12 +3,23 @@
 from unittest.mock import patch
 
 import pytest
+import sentry_sdk
 from fastapi import Request
 from sqlalchemy import create_engine, text
 from starlette.routing import Route
 
 from api.core.config import settings
-from api.core.sentry import initialize_sentry, instrument_database, record_request
+from api.core.sentry import (
+    initialize_sentry,
+    instrument_database,
+    mark_bot_request,
+    record_request,
+)
+
+CRAWLER = (
+    b"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+    b"Chrome/143.0.7499.4 Safari/537.36"
+)
 
 
 def test_sentry_disabled_without_dsn():
@@ -35,12 +46,73 @@ def test_sentry_config(environment, rate):
     assert options["dsn"] == config.SENTRY_DSN
     assert options["environment"] == environment
     assert options["release"] == "test-release"
-    assert options["traces_sample_rate"] == rate
+    sample = options["traces_sampler"]
+    assert sample({}) == rate
+    assert sample({"parent_sampled": False}) == 0
+    assert sample({"parent_sampled": True}) == 1
+    assert sample({"asgi_scope": {"headers": [(b"user-agent", CRAWLER)]}}) == 0
+    ordinary = [(b"user-agent", CRAWLER.replace(b"7499.4", b"7499.5"))]
+    assert sample({"asgi_scope": {"headers": ordinary}}) == rate
     assert options["profile_lifecycle"] == "trace"
     assert options["profile_session_sample_rate"] == 1.0
     assert options["data_collection"]["stack_frame_variables"] is False
     assert options["data_collection"]["http_bodies"] == []
     assert options["data_collection"]["url_query_params"] == {"mode": "off"}
+
+
+@pytest.mark.parametrize(
+    "header, reason",
+    [
+        ((b"user-agent", CRAWLER), "suspected_crawler"),
+        ((b"user-agent", b"Mozilla/5.0 (compatible; BINGBOT/2.0)"), "known_crawler"),
+        ((b"user-agent", b"HeadlessChrome/145.0.0"), "headless_chrome"),
+        ((b"baggage", b"sentry-sampled=false, sentry-webdriver=1"), "webdriver"),
+    ],
+)
+def test_bot_telemetry(header, reason):
+    request = Request(
+        {
+            "type": "http",
+            "headers": [header],
+            "route": Route("/search", endpoint=lambda request: None, name="search_all"),
+            "query_string": b"q=private",
+        }
+    )
+    with patch("api.core.sentry.sentry_sdk.init") as init:
+        initialize_sentry(
+            settings.model_copy(update={"SENTRY_DSN": "https://test@example.invalid/1"})
+        )
+    options = init.call_args.kwargs
+    context = {"asgi_scope": request.scope, "parent_sampled": True}
+    assert options["traces_sampler"](context) == 0
+
+    with (
+        sentry_sdk.isolation_scope() as scope,
+        patch("api.core.sentry.sentry_sdk.metrics") as metrics,
+        patch("api.core.sentry.sentry_sdk.set_tag") as set_tag,
+    ):
+        mark_bot_request(request)
+        set_tag.assert_called_once_with("bot.reason", reason)
+        record_request(request, 200, 15.0)
+        metrics.distribution.assert_not_called()
+        metrics.count.assert_called_once_with(
+            "trigpointing.bot_requests",
+            1,
+            attributes={"route": "search_all", "bot.reason": reason},
+        )
+        metric = {
+            "name": "db.query.duration",
+            "attributes": {"user_agent.original": "UA"},
+        }
+        scope.apply_to_telemetry(metric)
+        before_send = options["before_send_metric"]
+        assert before_send(metric, {}) is None
+        metric["name"] = "trigpointing.bot_requests"
+        assert "user_agent.original" not in before_send(metric, {})["attributes"]
+
+    normal = {"name": "db.query.duration", "attributes": {}}
+    sentry_sdk.get_isolation_scope().apply_to_telemetry(normal)
+    assert before_send(normal, {}) is normal
 
 
 @pytest.mark.parametrize("status", [200, 422, 500])

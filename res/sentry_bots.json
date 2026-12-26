@@ -1,0 +1,12 @@
+{
+  "suspectedUserAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.4 Safari/537.36",
+  "crawlerTokens": [
+    "Googlebot", "Google-InspectionTool", "Storebot-Google", "GoogleOther",
+    "bingbot", "Slurp", "DuckDuckBot", "Baiduspider", "YandexBot", "Applebot",
+    "Facebot", "facebookexternalhit", "LinkedInBot", "Twitterbot", "Slackbot",
+    "TelegramBot", "Discordbot", "AhrefsBot", "SemrushBot", "PetalBot",
+    "GPTBot", "ChatGPT-User", "OAI-SearchBot", "ClaudeBot", "Claude-SearchBot",
+    "Claude-User", "PerplexityBot", "Bytespider", "Amazonbot", "CCBot",
+    "Epochal-Search", "Reflectionbot", "ShapBot"
+  ]
+}

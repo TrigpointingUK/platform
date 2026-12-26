@@ -1,25 +1,84 @@
 """Optional Sentry monitoring for the API."""
 
+import json
+from pathlib import Path
 from time import perf_counter
+from typing import TYPE_CHECKING
 
 import sentry_sdk
 from sentry_sdk.integrations.logging import LoggingIntegration
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
+from starlette.datastructures import Headers
 from starlette.requests import Request
 
 from api.core.config import Settings
+
+if TYPE_CHECKING:
+    from sentry_sdk._types import Hint, Metric, SamplingContext
+
+
+_RULES = json.loads(
+    (Path(__file__).resolve().parents[2] / "res/sentry_bots.json").read_text()
+)
+_CRAWLER_TOKENS = tuple(token.lower() for token in _RULES["crawlerTokens"])
+_BOT_REQUESTS = "trigpointing.bot_requests"
+
+
+def _bot_reason(headers: Headers) -> str | None:
+    """Untrusted telemetry hints only. Never use these for access decisions."""
+    user_agent = headers.get("user-agent", "")
+    if user_agent == _RULES["suspectedUserAgent"]:
+        return "suspected_crawler"
+    ua = user_agent.lower()
+    if "headlesschrome/" in ua:
+        return "headless_chrome"
+    if any(token in ua for token in _CRAWLER_TOKENS):
+        return "known_crawler"
+    for baggage in headers.getlist("baggage"):
+        if any(item.strip() == "sentry-webdriver=1" for item in baggage.split(",")):
+            return "webdriver"
+    return None
+
+
+def mark_bot_request(request: Request) -> None:
+    """Set error tags and metric attributes on the SDK's ASGI isolation scope."""
+    reason = _bot_reason(request.headers)
+    if reason:
+        request.state.sentry_bot_reason = reason
+        sentry_sdk.set_tag("bot.reason", reason)
+        sentry_sdk.set_attribute("bot.reason", reason)
+
+
+def _filter_metric(metric: "Metric", hint: "Hint") -> "Metric | None":
+    # Metrics (including SQL timings) are emitted independently of tracing.
+    if "bot.reason" in metric["attributes"]:
+        if metric["name"] != _BOT_REQUESTS:
+            return None
+        metric["attributes"].pop("user_agent.original", None)
+    return metric
 
 
 def initialize_sentry(settings: Settings) -> None:
     if not settings.SENTRY_DSN:
         return
 
+    def sample_trace(context: "SamplingContext") -> float:
+        # Sampling happens before application middleware, even for direct API calls.
+        scope = context.get("asgi_scope")
+        if scope and _bot_reason(Headers(raw=scope.get("headers", []))):
+            return 0.0
+        parent = context.get("parent_sampled")
+        if parent is not None:
+            return float(parent)
+        return 1.0 if settings.ENVIRONMENT == "development" else 0.1
+
     sentry_sdk.init(
         dsn=settings.SENTRY_DSN,
         environment=settings.ENVIRONMENT,
         release=settings.SENTRY_RELEASE or None,
-        traces_sample_rate=1.0 if settings.ENVIRONMENT == "development" else 0.1,
+        traces_sampler=sample_trace,
+        before_send_metric=_filter_metric,
         # The SDK decides once per process. Profile only during sampled traces.
         profile_session_sample_rate=1.0,
         profile_lifecycle="trace",
@@ -60,6 +119,11 @@ def identify_member(member_id: str, username: str) -> None:
 def record_request(request: Request, status: int, duration_ms: float) -> None:
     """Use the matched route name, never the actual URL or search parameters."""
     route = getattr(request.scope.get("route"), "name", None) or "unmatched"
+    if reason := getattr(request.state, "sentry_bot_reason", None):
+        sentry_sdk.metrics.count(
+            _BOT_REQUESTS, 1, attributes={"route": route, "bot.reason": reason}
+        )
+        return
     sentry_sdk.metrics.distribution(
         "http.server.request.duration",
         duration_ms,
