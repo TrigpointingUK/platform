@@ -9,13 +9,27 @@ to determine which areas contain a given trigpoint.
 import sys
 
 from geoalchemy2 import Geography
-from sqlalchemy import DECIMAL, Column, ForeignKey, Integer, String, Text
+from sqlalchemy import DECIMAL, Column, ForeignKey, Integer, String, Table, Text
 from sqlalchemy.orm import deferred, relationship
 
 from api.db.database import Base
 
 # Detect if we're running tests (pytest imports this module when running tests)
 _IS_SQLITE = "pytest" in sys.modules
+
+
+COUNTRY_AREA_TYPE_ID = 3
+COUNTY_1991_AREA_TYPE_ID = 7
+
+# Maintained by triggers on trig.location and area.boundary.
+TRIG_AREA = Table(
+    "trig_area",
+    Base.metadata,
+    Column("trig_id", Integer, primary_key=True, index=True, autoincrement=False),
+    Column("area_id", Integer, primary_key=True, index=True),
+    Column("area_type_id", Integer, nullable=False, index=True),
+    Column("area_type_code", String(50), nullable=False, index=True),
+)
 
 
 class AreaType(Base):

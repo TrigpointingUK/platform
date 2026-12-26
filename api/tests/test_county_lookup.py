@@ -1,189 +1,116 @@
-"""
-Tests for county lookup functions in export_formats and area CRUD.
-
-These tests cover the county lookup functionality that uses the trig_area table
-and spatial point-in-polygon queries. Since SQLite doesn't support PostGIS or
-the trig_area table, we use mocking to test all code paths including
-PostgreSQL-specific ones.
-"""
+"""Tests for stored trig memberships, spatial county lookups and exports."""
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+from sqlalchemy import event
+
 from api.crud import area as area_crud
 from api.crud import trig as trig_crud
+from api.models.area import TRIG_AREA, Area, AreaType
 from api.services import export_formats
 
 
-class TestGetCountyNamesForTrigs:
-    """Tests for get_county_names_for_trigs function."""
+@pytest.fixture
+def add_membership(db):
+    """The test schema has no spatial triggers, so seed memberships explicitly."""
 
-    def test_empty_trig_ids_returns_empty_dict(self):
-        """Test that empty trig_ids list returns empty dict immediately."""
-        mock_db = MagicMock()
-        result = export_formats.get_county_names_for_trigs(mock_db, [])
-        assert result == {}
-        mock_db.query.assert_not_called()
+    def add(trig, type_id, code, name):
+        area_type = db.get(AreaType, type_id)
+        if area_type is None:
+            area_type = AreaType(
+                id=type_id, code=f"type_{type_id}", name=f"Area {type_id}"
+            )
+            db.add(area_type)
+        area = Area(
+            area_type=area_type, code=code, name=name, boundary="MULTIPOLYGON EMPTY"
+        )
+        db.add(area)
+        db.flush()
+        db.execute(
+            TRIG_AREA.insert().values(
+                trig_id=trig.id,
+                area_id=area.id,
+                area_type_id=type_id,
+                area_type_code=area_type.code,
+            )
+        )
 
-    def test_with_mock_postgres_and_results(self):
-        """Test successful county lookup with mocked PostgreSQL database."""
-        mock_db = MagicMock()
-
-        mock_inspector = MagicMock()
-        mock_inspector.get_table_names.return_value = ["trig_area", "area"]
-
-        mock_result = [(1, "Greater London"), (2, "Surrey")]
-        mock_query = MagicMock()
-        mock_query.join.return_value = mock_query
-        mock_query.filter.return_value = mock_query
-        mock_query.all.return_value = mock_result
-        mock_db.query.return_value = mock_query
-
-        with patch("sqlalchemy.inspect") as mock_inspect:
-            mock_inspect.return_value = mock_inspector
-            result = export_formats.get_county_names_for_trigs(mock_db, [1, 2, 3])
-
-        assert result == {1: "Greater London", 2: "Surrey"}
-
-    def test_with_mock_postgres_no_trig_area_table(self):
-        """Test when trig_area table doesn't exist in PostgreSQL."""
-        mock_db = MagicMock()
-
-        mock_inspector = MagicMock()
-        mock_inspector.get_table_names.return_value = ["area", "trig"]
-
-        with patch("sqlalchemy.inspect") as mock_inspect:
-            mock_inspect.return_value = mock_inspector
-            result = export_formats.get_county_names_for_trigs(mock_db, [1, 2, 3])
-
-        assert result == {}
-        mock_db.query.assert_not_called()
-
-    def test_with_exception_during_inspect(self):
-        """Test that exception during inspection returns empty dict."""
-        mock_db = MagicMock()
-
-        with patch("sqlalchemy.inspect") as mock_inspect:
-            mock_inspect.side_effect = Exception("Inspection failed")
-            result = export_formats.get_county_names_for_trigs(mock_db, [1, 2, 3])
-
-        assert result == {}
+    return add
 
 
-class TestGetCountyNamesForTrigsAreaCrud:
-    """Tests for area_crud.get_county_names_for_trigs (canonical location)."""
-
-    def test_empty_trig_ids_returns_empty_dict(self):
-        """Test that empty list returns empty dict without querying."""
-        mock_db = MagicMock()
-        result = area_crud.get_county_names_for_trigs(mock_db, [])
-        assert result == {}
-        mock_db.query.assert_not_called()
-
-    def test_sqlite_returns_empty_dict(self):
-        """Test that SQLite database returns empty dict."""
-        mock_db = MagicMock()
-        mock_db.bind.dialect.name = "sqlite"
-        result = area_crud.get_county_names_for_trigs(mock_db, [1, 2])
-        assert result == {}
-
-    def test_with_mock_postgres_and_results(self):
-        """Test batch county lookup returns correct mapping."""
-        mock_db = MagicMock()
-
-        mock_inspector = MagicMock()
-        mock_inspector.get_table_names.return_value = ["trig_area", "area"]
-
-        mock_result = [(10, "Derbyshire"), (20, "Staffordshire")]
-        mock_query = MagicMock()
-        mock_query.join.return_value = mock_query
-        mock_query.filter.return_value = mock_query
-        mock_query.all.return_value = mock_result
-        mock_db.query.return_value = mock_query
-
-        with patch("sqlalchemy.inspect") as mock_inspect:
-            mock_inspect.return_value = mock_inspector
-            result = area_crud.get_county_names_for_trigs(mock_db, [10, 20, 30])
-
-        assert result == {10: "Derbyshire", 20: "Staffordshire"}
-        assert 30 not in result
+def test_county_lookups_and_filter(db, test_trig, test_trig_two, add_membership):
+    add_membership(test_trig, 3, "E92000001", "England")
+    add_membership(test_trig, 7, "HRT", "Hertfordshire")
+    add_membership(test_trig_two, 3, "IE", "Ireland")
+    with patch("sqlalchemy.inspect") as inspect:
+        assert area_crud.get_county_name_for_trig(db, test_trig.id) == "Hertfordshire"
+        assert area_crud.get_county_name_for_trig(db, test_trig_two.id) is None
+        assert export_formats.get_county_names_for_trigs(
+            db, [test_trig.id, test_trig_two.id]
+        ) == {test_trig.id: "Hertfordshire"}
+        assert trig_crud.list_trigs_filtered(db, county="Hertfordshire") == [test_trig]
+        assert trig_crud.list_trigs_filtered(db, county="England") == []
+        inspect.assert_not_called()
 
 
-class TestGetCountyNameForTrig:
-    """Tests for get_county_name_for_trig function."""
+def test_empty_trig_ids_returns_empty_dict():
+    db = MagicMock()
+    assert area_crud.get_county_names_for_trigs(db, []) == {}
+    db.query.assert_not_called()
 
-    def test_sqlite_returns_none(self):
-        """Test that SQLite database returns None (no trig_area table)."""
-        mock_db = MagicMock()
-        mock_db.bind.dialect.name = "sqlite"
 
-        result = area_crud.get_county_name_for_trig(mock_db, 1)
-        assert result is None
+@pytest.mark.parametrize(
+    "code, country, grid, county",
+    [
+        ("E92000001", "England", "gb", "Surrey"),
+        ("N92000002", "Northern Ireland", "ie", "Antrim"),
+        ("IE", "Ireland", "ie", None),
+        ("unknown", "Other", None, None),
+        (None, None, None, None),
+    ],
+)
+def test_trig_detail_area_queries(
+    db, client, test_trig, add_membership, code, country, grid, county
+):
+    if country:
+        add_membership(test_trig, 3, code, country)
+    if county:
+        add_membership(test_trig, 7, "county", county)
+    add_membership(test_trig, 8, "other", "Unrelated area")
 
-    def test_with_mock_postgres_and_result(self):
-        """Test successful county lookup with mocked PostgreSQL database."""
-        mock_db = MagicMock()
-        mock_db.bind.dialect.name = "postgresql"
+    statements = []
 
-        mock_inspector = MagicMock()
-        mock_inspector.get_table_names.return_value = ["trig_area", "area"]
+    @event.listens_for(db.connection(), "before_cursor_execute")
+    def capture_sql(conn, cursor, statement, params, context, executemany):
+        statements.append(statement.lower())
 
-        mock_result = ("Greater London",)
-        mock_query = MagicMock()
-        mock_query.join.return_value = mock_query
-        mock_query.filter.return_value = mock_query
-        mock_query.first.return_value = mock_result
-        mock_db.query.return_value = mock_query
+    for path in (
+        f"{test_trig.id}?include=details,stats,attrs",
+        f"waypoint/{test_trig.waypoint}",
+    ):
+        statements.clear()
+        response = client.get(f"/v1/trigs/{path}")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["country_name"] == country
+        assert data["grid_system"] == grid
+        if path.startswith("waypoint/"):
+            assert data["details"] is None
+        else:
+            assert data["details"]["county"] == county
+        assert sum("trig_area" in sql for sql in statements) == 1
+        assert not any("st_covers" in sql or "pg_catalog" in sql for sql in statements)
 
-        with patch("sqlalchemy.inspect") as mock_inspect:
-            mock_inspect.return_value = mock_inspector
-            result = area_crud.get_county_name_for_trig(mock_db, 1)
 
-        assert result == "Greater London"
-
-    def test_with_mock_postgres_no_result(self):
-        """Test when trig has no county in trig_area table."""
-        mock_db = MagicMock()
-        mock_db.bind.dialect.name = "postgresql"
-
-        mock_inspector = MagicMock()
-        mock_inspector.get_table_names.return_value = ["trig_area", "area"]
-
-        mock_query = MagicMock()
-        mock_query.join.return_value = mock_query
-        mock_query.filter.return_value = mock_query
-        mock_query.first.return_value = None
-        mock_db.query.return_value = mock_query
-
-        with patch("sqlalchemy.inspect") as mock_inspect:
-            mock_inspect.return_value = mock_inspector
-            result = area_crud.get_county_name_for_trig(mock_db, 999)
-
-        assert result is None
-
-    def test_with_mock_postgres_no_trig_area_table(self):
-        """Test when trig_area table doesn't exist in PostgreSQL."""
-        mock_db = MagicMock()
-        mock_db.bind.dialect.name = "postgresql"
-
-        mock_inspector = MagicMock()
-        mock_inspector.get_table_names.return_value = ["area", "trig"]
-
-        with patch("sqlalchemy.inspect") as mock_inspect:
-            mock_inspect.return_value = mock_inspector
-            result = area_crud.get_county_name_for_trig(mock_db, 1)
-
-        assert result is None
-
-    def test_with_exception_during_inspect(self):
-        """Test that exception during inspection returns None."""
-        mock_db = MagicMock()
-        mock_db.bind.dialect.name = "postgresql"
-
-        with patch("sqlalchemy.inspect") as mock_inspect:
-            mock_inspect.side_effect = Exception("Inspection failed")
-            result = area_crud.get_county_name_for_trig(mock_db, 1)
-
-        assert result is None
+def test_shared_boundary_uses_lowest_area_id(db, test_trig, add_membership):
+    add_membership(test_trig, 3, "W92000004", "Wales")
+    add_membership(test_trig, 3, "E92000001", "England")
+    assert area_crud.get_country_and_county_for_trig(db, test_trig.id) == (
+        "W92000004",
+        "Wales",
+        None,
+    )
 
 
 class TestGetCountyNameForPoint:
@@ -231,57 +158,6 @@ class TestGetCountyNameForPoint:
 
         result = area_crud.get_county_name_for_point(mock_db, 51.5, -0.1)
         assert result is None
-
-
-class TestTrigAreaTableExists:
-    """Tests for _trig_area_table_exists function."""
-
-    def test_sqlite_returns_false(self):
-        """Test that SQLite database returns False."""
-        mock_db = MagicMock()
-        mock_db.bind.dialect.name = "sqlite"
-
-        result = trig_crud._trig_area_table_exists(mock_db)
-        assert result is False
-
-    def test_with_mock_postgres_table_exists(self):
-        """Test when trig_area table exists in PostgreSQL."""
-        mock_db = MagicMock()
-        mock_db.bind.dialect.name = "postgresql"
-
-        mock_inspector = MagicMock()
-        mock_inspector.get_table_names.return_value = ["trig_area", "area"]
-
-        with patch("sqlalchemy.inspect") as mock_inspect:
-            mock_inspect.return_value = mock_inspector
-            result = trig_crud._trig_area_table_exists(mock_db)
-
-        assert result is True
-
-    def test_with_mock_postgres_table_not_exists(self):
-        """Test when trig_area table doesn't exist in PostgreSQL."""
-        mock_db = MagicMock()
-        mock_db.bind.dialect.name = "postgresql"
-
-        mock_inspector = MagicMock()
-        mock_inspector.get_table_names.return_value = ["area", "trig"]
-
-        with patch("sqlalchemy.inspect") as mock_inspect:
-            mock_inspect.return_value = mock_inspector
-            result = trig_crud._trig_area_table_exists(mock_db)
-
-        assert result is False
-
-    def test_with_exception_during_inspect(self):
-        """Test that exception during inspection returns False."""
-        mock_db = MagicMock()
-        mock_db.bind.dialect.name = "postgresql"
-
-        with patch("sqlalchemy.inspect") as mock_inspect:
-            mock_inspect.side_effect = Exception("Inspection failed")
-            result = trig_crud._trig_area_table_exists(mock_db)
-
-        assert result is False
 
 
 class TestSearchLocationHelpers:

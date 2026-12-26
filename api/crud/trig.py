@@ -23,8 +23,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
-from api.crud.area import COUNTY_1991_AREA_TYPE_ID, TRIG_AREA
-from api.models.area import Area
+from api.models.area import COUNTY_1991_AREA_TYPE_ID, TRIG_AREA, Area
 from api.models.trig import Trig
 from api.models.trig_list import TrigListItem
 from api.models.user import TLog
@@ -46,21 +45,6 @@ def _get_trigstats_crud():
 def _is_sqlite(db: Session) -> bool:
     """Check if the database is SQLite."""
     return db.bind.dialect.name == "sqlite"  # type: ignore[union-attr]
-
-
-def _trig_area_table_exists(db: Session) -> bool:
-    """Check if the trig_area table exists in the database."""
-    if _is_sqlite(db):
-        return False
-    try:
-        from typing import Any, cast
-
-        from sqlalchemy import inspect
-
-        inspector = cast(Any, inspect(db.bind))
-        return "trig_area" in inspector.get_table_names()
-    except Exception:
-        return False
 
 
 def _get_type_ids_for_codes(db: Session, type_codes: List[str]) -> List[int]:
@@ -342,7 +326,7 @@ def _apply_trig_filters(
 
     if name:
         query = query.filter(Trig.name.ilike(f"%{name}%"))
-    if county and _trig_area_table_exists(db):
+    if county:
         # Filter by county using trig_area join (area_type_id=7 = county_1991)
         county_subquery = (
             select(TRIG_AREA.c.trig_id)
