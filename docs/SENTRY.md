@@ -28,7 +28,8 @@ builds select GitHub Actions repository variables by branch.
 Clear the corresponding variable and rebuild that image to disable
 reporting for one environment. An empty DSN disables that SDK.
 
-Development samples all traces. Other environments sample 10% of new traces.
+For ordinary traffic, development samples all new traces. Other environments
+sample 10% of new traces.
 The web app propagates trace headers to the configured API and buffers
 replays for errors only. Page text and media are visible. Form values
 stay masked, and rich text drafts, chat messages and private account details
@@ -70,6 +71,8 @@ Counters record application activity independently of trace sampling.
 | Project | Metric | Measurement |
 | --- | --- | --- |
 | Web | `trigpointing.page_views` | Initial page and each pathname change, grouped by route template |
+| Web | `trigpointing.bot_page_views` | Automated page views, grouped by route template and `bot.reason` |
+| API | `trigpointing.bot_requests` | Automated requests seen by the access middleware, grouped by route name and `bot.reason`, including failures |
 | API | `trigpointing.trigs.searched` | Successful trig listing, location, unified and trig-specific search requests, including pagination |
 | API | `trigpointing.logs.submitted` | New published logs and published drafts, excluding duplicate retries |
 | API | `trigpointing.photos.uploaded` | Photos saved after both the file and thumbnail uploads succeed |
@@ -79,6 +82,32 @@ Counters record application activity independently of trace sampling.
 Search counts measure requests, so a single search interaction can contribute
 multiple requests. Metric labels exclude search strings, URL parameters,
 record IDs and SQL.
+
+## Automated traffic
+
+In Explore → Metrics, select the **sum** of either bot counter and group by
+`bot.reason` or `route`. For example, filter the web counter to
+`route:"/profile/:userId"` to monitor automated profile loads. The web counter
+requires JavaScript and counts one view per pathname change. A page can make
+several API requests. The counters measure different things and should be
+charted separately. Neither estimates unique visitors.
+
+Both apps use [shared rules](../res/sentry_bots.json). The first matching
+reason wins.
+
+| `bot.reason` | Signal |
+| --- | --- |
+| `suspected_crawler` | Exact Linux Chrome user agent observed repeatedly loading public profiles |
+| `headless_chrome` | Explicit HeadlessChrome browser token |
+| `known_crawler` | Recognised crawler token in the user agent |
+| `webdriver` | Browser reports WebDriver control. The web SDK passes this hint in Sentry baggage to the API. |
+
+Detected automation gets zero trace sampling, no trace-linked profiles or
+browser replays, and separate counters in place of ordinary Sentry metrics.
+Errors remain enabled with a `bot.reason` tag, subject to project inbound
+filters. Historical data is unchanged. Keep the exact browser match narrow
+and review it if the crawling pattern changes. These signals are spoofable
+and apply only to monitoring. They don't affect access or rate limits.
 
 ## CPU profiles
 

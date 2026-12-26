@@ -104,6 +104,14 @@ link_auth0($ids['alice'], 'auth0|alice');
 
 $ids['bob'] = make_user('bob', 'Bob-legacy-1', 'bob@example.org', 5);
 
+// Never linked, like most of the live board's older accounts
+$ids['dave'] = make_user('dave', 'Dave-legacy-1', 'dave@example.org', 7);
+$ids['frank'] = make_user('frank', 'Frank-legacy-1', 'frank@example.org', 9);
+
+// Linked, and still knows the old forum password, which the UCP asks for
+$ids['erin'] = make_user('erin', 'Erin-legacy-1', 'erin@example.org', 4);
+link_auth0($ids['erin'], 'auth0|erin');
+
 $ids['carol'] = make_user('carol', 'Carol-legacy-1', 'carol@example.org', 1);
 link_auth0($ids['carol'], 'auth0|carol');
 user_active_flip('deactivate', [$ids['carol']], INACTIVE_MANUAL);

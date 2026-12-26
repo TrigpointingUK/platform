@@ -7,6 +7,18 @@ import {
   useLocation,
   useNavigationType,
 } from "react-router-dom";
+import botRules from "../../res/sentry_bots.json";
+
+// Telemetry only. Match the observed Linux browser exactly, never Chrome generally.
+function detectBot({ userAgent, webdriver }: Navigator) {
+  if (userAgent === botRules.suspectedUserAgent) return "suspected_crawler";
+  const ua = userAgent.toLowerCase();
+  if (ua.includes("headlesschrome/")) return "headless_chrome";
+  if (botRules.crawlerTokens.some((token) => ua.includes(token.toLowerCase()))) {
+    return "known_crawler";
+  }
+  return webdriver ? "webdriver" : undefined;
+}
 
 // Auth callbacks may contain credentials in the URL or a deep link.
 const query = new URLSearchParams(location.search);
@@ -16,34 +28,43 @@ const dsn = !isCallback && webDsn;
 export const sentryEnabled = Boolean(dsn);
 const environment = import.meta.env.VITE_ENVIRONMENT || import.meta.env.MODE;
 const apiBase = import.meta.env.VITE_API_BASE;
+const botReason = dsn ? detectBot(navigator) : undefined;
 
 if (dsn) {
-  Sentry.init({
+  const client = Sentry.init({
     dsn,
     environment,
     release: import.meta.env.VITE_SENTRY_RELEASE || undefined,
-    integrations: (defaults) => [
-      ...defaults.filter(({ name }) => name !== "Console"),
-      Sentry.reactRouterBrowserTracingIntegration({
-        useEffect,
-        useLocation,
-        useNavigationType,
-        createRoutesFromChildren,
-        matchRoutes,
-      }),
-      Sentry.browserProfilingIntegration(),
-      Sentry.replayIntegration({
-        // A full-page Auth0 logout must not carry the replay across accounts.
-        stickySession: false,
-        maskAllText: false,
-        maskAllInputs: true,
-        blockAllMedia: false,
-        // Rich text editors render drafts as DOM text rather than input values.
-        block: ['[contenteditable="true"]'],
-        networkCaptureBodies: false,
-      }),
-      Sentry.replayCanvasIntegration(),
-    ],
+    initialScope: botReason ? { tags: { "bot.reason": botReason } } : undefined,
+    integrations: (defaults) => {
+      const integrations = defaults.filter(({ name }) => name !== "Console");
+      integrations.push(
+        Sentry.reactRouterBrowserTracingIntegration({
+          useEffect,
+          useLocation,
+          useNavigationType,
+          createRoutesFromChildren,
+          matchRoutes,
+        }),
+      );
+      // Keep trace propagation to the API, without buffering bot recordings.
+      if (botReason) return integrations;
+      return [
+        ...integrations,
+        Sentry.browserProfilingIntegration(),
+        Sentry.replayIntegration({
+          // A full-page Auth0 logout must not carry the replay across accounts.
+          stickySession: false,
+          maskAllText: false,
+          maskAllInputs: true,
+          blockAllMedia: false,
+          // Rich text editors render drafts as DOM text rather than input values.
+          block: ['[contenteditable="true"]'],
+          networkCaptureBodies: false,
+        }),
+        Sentry.replayCanvasIntegration(),
+      ];
+    },
     dataCollection: {
       userInfo: false,
       cookies: false,
@@ -51,15 +72,25 @@ if (dsn) {
       httpBodies: [],
       urlQueryParams: false,
     },
-    tracesSampleRate: environment === "development" ? 1 : 0.1,
+    // Override even an incoming sampled parent for automated traffic.
+    ...(botReason
+      ? { tracesSampler: () => 0 }
+      : { tracesSampleRate: environment === "development" ? 1 : 0.1 }),
     profileLifecycle: "trace",
-    profileSessionSampleRate: 1,
+    profileSessionSampleRate: botReason ? 0 : 1,
     tracePropagationTargets: apiBase
       ? [new URL(apiBase, location.origin).origin + "/"]
       : [],
     replaysSessionSampleRate: 0,
-    replaysOnErrorSampleRate: 1,
+    replaysOnErrorSampleRate: botReason ? 0 : 1,
   });
+  if (botReason === "webdriver") {
+    // The API can see the other signatures directly. Carry this browser-only
+    // signal in the existing Sentry baggage on traced requests to our API.
+    client?.on("createDsc", (context) => {
+      Object.assign(context, { webdriver: "1" });
+    });
+  }
   if (environment === "development") {
     Sentry.logger.info("Web monitoring initialized");
   }
@@ -83,7 +114,13 @@ export function createAppRouter(...args: Parameters<typeof createBrowserRouter>)
     if (location.pathname === lastPath) return;
     lastPath = location.pathname;
     const route = matches[matches.length - 1]?.route.path ?? "unknown";
-    Sentry.metrics.count("trigpointing.page_views", 1, { attributes: { route } });
+    if (botReason) {
+      Sentry.metrics.count("trigpointing.bot_page_views", 1, {
+        attributes: { route, "bot.reason": botReason },
+      });
+    } else {
+      Sentry.metrics.count("trigpointing.page_views", 1, { attributes: { route } });
+    }
   }
   recordView(router.state);
   router.subscribe(recordView);

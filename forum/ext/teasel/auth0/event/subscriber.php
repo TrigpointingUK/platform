@@ -21,6 +21,9 @@ use teasel\auth0\service\provider;
  *    accounts, whatever page or URL it is posted from.
  *  - Auth0-linked administrators re-authenticate for the ACP with Auth0;
  *    founders keep using their password.
+ *  - phpBB's own registration, password-reset and account-linking pages are
+ *    closed, and members cannot change the email address that Auth0 sign-ins
+ *    are matched on.
  */
 class subscriber implements EventSubscriberInterface
 {
@@ -29,6 +32,14 @@ class subscriber implements EventSubscriberInterface
 
     /** How long a sign-in may take before the return page is forgotten, in seconds */
     const RETURN_TTL = 900;
+
+    /**
+     * ucp.php modes nobody uses here. login_link matters most: it checks a
+     * forum password and starts a session without raising
+     * core.auth_login_session_create_before, so the founders-only rule
+     * would never run.
+     */
+    const CLOSED_UCP_MODES = ['login_link', 'register', 'sendpassword'];
 
     /** @var auth */
     protected $auth;
@@ -88,6 +99,9 @@ class subscriber implements EventSubscriberInterface
     {
         return [
             'core.user_setup'                       => 'load_language',
+            'core.user_setup_after'                 => 'refuse_closed_pages',
+            'core.module_auth'                      => 'close_account_linking',
+            'core.ucp_profile_reg_details_validate' => 'refuse_email_change',
             'core.login_box_before'                 => 'before_login_box',
             'core.login_box_modify_template_data'   => 'explain_password_form',
             'core.auth_login_session_create_before' => 'enforce_login_policy',
@@ -102,6 +116,51 @@ class subscriber implements EventSubscriberInterface
         $lang_set_ext = $event['lang_set_ext'];
         $lang_set_ext[] = ['ext_name' => 'teasel/auth0', 'lang_set' => 'common'];
         $event['lang_set_ext'] = $lang_set_ext;
+    }
+
+    /**
+     * Apache blocks these too, but it sees only the raw query string. phpBB
+     * also takes mode from the POST body and decodes it, so check its value.
+     */
+    public function refuse_closed_pages()
+    {
+        if (defined('IN_ERROR_HANDLER') || !in_array($this->request->variable('mode', ''), self::CLOSED_UCP_MODES, true)) {
+            return;
+        }
+
+        send_status_line(403, 'Forbidden');
+        trigger_error('AUTH0_PAGE_CLOSED');
+    }
+
+    /**
+     * Close the UCP page where members link and unlink OAuth accounts.
+     *
+     * Unlinking would hide the account from the deprovision command and from
+     * the ACP re-authentication check. authmethod_oauth guards only that page.
+     */
+    public function close_account_linking($event)
+    {
+        if (trim($event['module_auth']) !== 'authmethod_oauth') {
+            return;
+        }
+
+        $event['valid_tokens'] = array_merge($event['valid_tokens'], ['authmethod_([a-z0-9_\\\\]+)' => '0']);
+    }
+
+    /**
+     * A first Auth0 sign-in is matched to a forum account by email address,
+     * and phpBB would store a new address without proof that the member owns it.
+     */
+    public function refuse_email_change($event)
+    {
+        if (!$event['submit'] || $this->may_change_email()) {
+            return;
+        }
+
+        // phpBB lower-cases the submitted address
+        if ($event['data']['email'] !== strtolower($this->user->data['user_email'])) {
+            $event['error'] = array_merge($event['error'], ['AUTH0_EMAIL_CHANGE_CLOSED']);
+        }
     }
 
     public function before_login_box($event)
@@ -151,6 +210,14 @@ class subscriber implements EventSubscriberInterface
         // phpBB's OAuth provider handles exactly the requests that name an OAuth service
         if ($this->request->is_set('oauth_service')) {
             if ($login['status'] != LOGIN_SUCCESS) {
+                return;
+            }
+
+            // The ACP's own login box was used. Re-authentication never comes
+            // back this way, so this is an ordinary Auth0 sign-in, which may
+            // not have asked for credentials and must not open the ACP.
+            if ($event['admin']) {
+                $event['login'] = $this->refusal('AUTH0_REAUTH_FAILED');
                 return;
             }
 
@@ -206,7 +273,20 @@ class subscriber implements EventSubscriberInterface
             $vars['S_LOGIN_ACTION'] = append_sid($this->root_path . 'ucp.' . $this->php_ext, 'mode=login&amp;local=1');
         }
 
+        // Show the address on the UCP account page as text, not as a field
+        if (!$this->may_change_email()) {
+            $vars['S_CHANGE_EMAIL'] = false;
+        }
+
         $this->template->assign_vars($vars);
+    }
+
+    /**
+     * Founders are never matched by email address, so theirs is not a sign-in key.
+     */
+    protected function may_change_email()
+    {
+        return (int) $this->user->data['user_type'] === USER_FOUNDER;
     }
 
     /**

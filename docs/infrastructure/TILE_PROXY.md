@@ -237,6 +237,35 @@ osDigital: {
 
 ## Monitoring
 
+### Tile latency in Sentry
+
+Filter the API project to the production environment and the transaction
+`/v1/tiles/os/{layer}/{z}/{x}/{y}.png`. Compare the median and p95 of
+`trigpointing.tile.duration` in milliseconds, grouped by `stage`, `tile.layer`
+and `tile.cache`. Filter by `status` and `tile.zoom` for like-for-like comparisons.
+The cache attribute describes the EFS read (`hit`, `miss` or `error`).
+Browser and Cloudflare hits never reach this endpoint.
+
+| Stage | What the duration includes |
+| --- | --- |
+| `lookup_queue`, `write_queue` | Waiting for a free worker and dispatching the job |
+| `cache_read` | Opening, reading and closing the file on EFS, including failed lookups |
+| `quota` | Initialising the tracker if needed and checking usage limits |
+| `upstream` | The async OS request, including HTTP pool wait and response download |
+| `cache_write` | Creating the directory, writing a temporary file and atomically replacing the tile |
+| `lookup_resume`, `write_resume` | Delay between the worker finishing and the event loop resuming this request |
+
+Sampled requests also have child spans for the four operations and
+`tile.<stage>_ms` attributes on the server span. Compare that span's duration
+with the stages to spot delays outside the endpoint, including response delivery.
+The resume measurements indicate scheduling delays on these requests only.
+
+The tile proxy uses a separate AnyIO limit of eight concurrent blocking jobs
+per process. A lookup and quota check share one job. The async upstream fetch
+releases that capacity, then the proxy awaits a separate write job before
+returning the PNG. Check queue times alongside EFS timings before raising
+the limit. Slow writes can also delay reads during a burst of misses.
+
 ### CloudWatch Logs
 
 Search for limit breaches:

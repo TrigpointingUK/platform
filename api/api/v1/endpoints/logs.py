@@ -4,6 +4,7 @@ Logs endpoints under /v1/logs (create, read, update, delete) and nested photos.
 Only PATCH (no PUT). DELETE is hard-delete for logs and soft-deletes their photos.
 """
 
+import math
 from datetime import date as date_type
 from typing import Dict, List, Optional
 
@@ -132,9 +133,15 @@ def enrich_logs_with_names(
                     float(log.osgb_eastings), float(log.osgb_northings)
                 )
 
-                # Calculate distance using Haversine formula
-                distance = haversine_distance(log_lat, log_lon, trig_lat, trig_lon)
-                log_dict["location_distance_m"] = round(distance, 1)
+                # Coordinates far outside the grid convert to infinity. The
+                # schemas refuse them now, but one older row must not fail the
+                # whole list for everyone.
+                if math.isfinite(log_lat) and math.isfinite(log_lon):
+                    # Calculate distance using Haversine formula
+                    distance = haversine_distance(log_lat, log_lon, trig_lat, trig_lon)
+                    log_dict["location_distance_m"] = round(distance, 1)
+                else:
+                    log_dict["location_distance_m"] = None
             else:
                 log_dict["location_distance_m"] = None
         else:

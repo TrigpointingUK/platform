@@ -20,21 +20,25 @@ RUN set -eux; \
   git clone -b REL1_45 https://gerrit.wikimedia.org/r/mediawiki/extensions/ChangeAuthor; \
   git clone -b REL1_45 https://gerrit.wikimedia.org/r/mediawiki/extensions/MobileFrontend
 
-# Install composer and update dependencies for the OIDC extension
+# Install composer and update dependencies for the OIDC extension. The installer
+# must stay out of the web root (this WORKDIR): Apache would run it for anyone.
 COPY composer.local.json /var/www/html/
-RUN php -r "copy('https://getcomposer.org/installer','composer-setup.php');" \
- && php composer-setup.php --install-dir=/usr/local/bin --filename=composer \
+RUN php -r "copy('https://getcomposer.org/installer','/tmp/composer-setup.php');" \
+ && php /tmp/composer-setup.php --install-dir=/usr/local/bin --filename=composer \
+ && rm /tmp/composer-setup.php \
  && composer update -n --no-dev --no-security-blocking
 
 # The web installer is never needed in production (upgrades run via
 # maintenance/run.php update), and a known upgrade key would unlock it.
 RUN rm -rf /var/www/html/mw-config
 
-RUN a2enmod rewrite
+RUN a2enmod rewrite remoteip
 COPY apache-shorturl-root.conf /etc/apache2/conf-available/shorturl-root.conf
 RUN a2enconf shorturl-root
 COPY apache-performance.conf /etc/apache2/conf-available/performance.conf
 RUN a2enconf performance
+COPY apache-visitor-ip.conf /etc/apache2/conf-available/visitor-ip.conf
+RUN a2enconf visitor-ip
 
 
 # Bake parameterised LocalSettings.php into image

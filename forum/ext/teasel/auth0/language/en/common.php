@@ -33,6 +33,8 @@ $lang = array_merge($lang, [
     'AUTH0_LOGIN_CANCELLED' => 'Signing in with your TrigpointingUK account did not complete. Please try again.',
     'AUTH0_LOGIN_FAILED' => 'Sorry, signing in did not work. Please try again in a moment.',
     'AUTH0_LINKING_DISABLED' => 'Linking other accounts is not available on this forum: you sign in with your TrigpointingUK account.',
+    'AUTH0_PAGE_CLOSED' => 'This page is not available: you sign in to the forum with your TrigpointingUK account.',
+    'AUTH0_EMAIL_CHANGE_CLOSED' => 'You cannot change your forum email address here, because it is used to match your TrigpointingUK account. Please contact the forum administrators.',
     'AUTH0_REAUTH_FAILED' => 'The administration control panel needs you to confirm your identity again, and that did not work. Please sign in again and retry.',
 
     // Unsent post backup (overall_header_head_append.html)

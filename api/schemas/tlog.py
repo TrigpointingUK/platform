@@ -4,11 +4,18 @@ Pydantic schemas for TLog (logs) endpoints.
 
 from datetime import date as DateType
 from datetime import time as TimeType
-from typing import Optional, Union
+from typing import Annotated, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from api.schemas.tphoto import TPhotoResponse
+
+# Limits on a log's own location, in metres. They cover every trigpoint area,
+# not just the OSGB National Grid (0-700000, 0-1300000): Irish and Channel
+# Islands positions have negative OSGB eastings or northings. Values far outside
+# this can't be converted to a latitude and longitude at all.
+OsgbEastings = Annotated[int, Field(ge=-500_000, le=1_000_000)]
+OsgbNorthings = Annotated[int, Field(ge=-500_000, le=1_500_000)]
 
 
 class TLogBase(BaseModel):
@@ -66,8 +73,8 @@ class TLogCreate(BaseModel):
     trig_id: Optional[int] = None
     date: DateType
     time: TimeType
-    osgb_eastings: Optional[int] = None
-    osgb_northings: Optional[int] = None
+    osgb_eastings: Optional[OsgbEastings] = None
+    osgb_northings: Optional[OsgbNorthings] = None
     osgb_gridref: Optional[str] = Field(default=None, max_length=14)
     fb_number: str = Field("", max_length=10)
     condition: str = Field(..., min_length=1, max_length=1)
@@ -80,8 +87,8 @@ class TLogUpdate(BaseModel):
     # Partial updates only - all fields optional
     date: Union[DateType, None] = None
     time: Union[TimeType, None] = None
-    osgb_eastings: Union[int, None] = None
-    osgb_northings: Union[int, None] = None
+    osgb_eastings: Union[OsgbEastings, None] = None
+    osgb_northings: Union[OsgbNorthings, None] = None
     osgb_gridref: Union[str, None] = Field(default=None, max_length=14)
     fb_number: Union[str, None] = Field(default=None, max_length=10)
     condition: Union[str, None] = Field(default=None, min_length=1, max_length=1)

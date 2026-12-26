@@ -24,6 +24,7 @@ from api.models import TLog, TPhoto, Trig
 from api.models.condition import Condition
 from api.models.server import Server
 from api.models.user import TLOG_NOT_DRAFT, User
+from api.services.tile_cache import write_cached_tile
 from api.services.tile_usage import get_tile_usage_tracker
 from api.utils.condition_mapping import get_condition_description
 from api.utils.url import join_url
@@ -488,9 +489,7 @@ def _fetch_single_tile(
         if cache_dir:
             try:
                 tile_path = cache_dir / layer / str(z) / str(x) / f"{y}.png"
-                tile_path.parent.mkdir(parents=True, exist_ok=True)
-                with open(tile_path, "wb") as f:
-                    f.write(data)
+                write_cached_tile(tile_path, data)
             except Exception:  # nosec B110
                 pass
         return img

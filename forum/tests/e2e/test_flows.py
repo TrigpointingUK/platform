@@ -34,6 +34,8 @@ MSG = {
     "cancelled": "did not complete",
     "founders_only": "only for emergency administrator accounts",
     "reauth_failed": "needs you to confirm your identity again",
+    "page_closed": "This page is not available",
+    "email_closed": "You cannot change your forum email address here",
 }
 
 
@@ -56,9 +58,9 @@ class Browser:
             headers.update({"Host": "forum.test", "X-Forwarded-Proto": "https", "CF-Connecting-IP": self.ip})
             if self.cookies:
                 headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.cookies.items())
-            response = requests.request(
-                method, ARGS.forum + path, data=data, headers=headers, allow_redirects=False, timeout=30
-            )
+            request = requests.Request(method, ARGS.forum + path, data=data, headers=headers).prepare()
+            request.url = ARGS.forum + path  # requests decodes escapes such as %5F; send them as written
+            response = requests.Session().send(request, allow_redirects=False, timeout=30)
             for raw in response.raw.headers.getlist("Set-Cookie"):
                 self.store_cookie(raw)
             location = response.headers.get("Location", "")
@@ -460,7 +462,7 @@ def test_break_glass_founder_login_and_acp():
 
 
 def test_password_form_refuses_everyone_but_founders():
-    for username, password in (("bob", "Bob-legacy-1"), ("bob", "wrong"), ("nobody-here", "x"),
+    for username, password in (("dave", "Dave-legacy-1"), ("dave", "wrong"), ("nobody-here", "x"),
                                ("Teasel", "Teasel-legacy-1")):
         browser = Browser(ip="198.51.100.31")
         response, _ = password_login(browser, username, password)
@@ -472,10 +474,138 @@ def test_password_form_refuses_everyone_but_founders():
     check("incorrect password" in response.text, "founder's wrong password lost phpBB's own message")
 
     browser = Browser(ip="198.51.100.33")
-    response = browser.fetch("/ucp.php?mode=login", "POST", {"username": "bob", "password": "Bob-legacy-1",
+    response = browser.fetch("/ucp.php?mode=login", "POST", {"username": "dave", "password": "Dave-legacy-1",
                                                              "login": "Login"})
     check(response.status_code == 302 and "login=external" in response.headers.get("Location", ""),
           "password POST without local=1 was not sent to Auth0")
+
+
+def test_login_link_page_accepts_no_password():
+    # phpBB's account-linking page checks a forum password by itself. Apache
+    # sees only the raw query string, so send the mode in the ways it misses.
+    fields = {"auth_provider": "db", "login": "Login", "login_username": "dave", "login_password": "Dave-legacy-1"}
+    for url, extra in (
+        ("/ucp.php?login_link_x=1", {"mode": "login_link"}),
+        ("/ucp.php?mode=login%5Flink&login_link_x=1", {}),
+        ("/ucp.php?mode=x&mod%65=login_link&login_link_x=1", {}),
+    ):
+        browser = Browser(ip="198.51.100.34")
+        browser.follow("/viewforum.php?f=2")
+        response, _ = browser.follow(url, "POST", dict(fields, **extra))
+        check(session(browser)["user_id"] == 1, f"{url}: signed in with a forum password")
+        check(response.status_code == 403 and MSG["page_closed"] in response.text,
+              f"{url}: not refused ({response.status_code})")
+
+    for mode in ("register", "sendpassword"):
+        response = Browser().fetch("/ucp.php", "POST", {"mode": mode})
+        check(response.status_code == 403 and MSG["page_closed"] in response.text, f"mode={mode} not refused")
+
+
+def replay_sign_in_on_acp(browser, username):
+    """Start an ordinary Auth0 sign-in from the ACP's login box and finish it there."""
+    acp = (f"/adm/index.php?sid={browser.sid}&mode=login&login=external&oauth_service={PROVIDER}"
+           f"&username={username}&credential={'a' * 32}")
+    start = browser.fetch(acp)
+    check(start.status_code == 302, f"no Auth0 sign-in from the ACP login box ({start.status_code})")
+    authorize = start.headers["Location"]
+    check("prompt=login" not in authorize, "expected an ordinary sign-in, not a re-authentication")
+    callback = browser.fetch(authorize).headers["Location"]
+    answer = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(callback).query))
+    return browser.follow(acp + "&" + urllib.parse.urlencode({"code": answer["code"], "state": answer["state"]}))[0]
+
+
+def test_ordinary_sign_in_never_opens_the_acp():
+    identity("auth0|founder2", "founder2@example.org", roles=[])
+    browser = Browser(ip="198.51.100.45")
+    sign_in(browser)
+    check(session(browser)["user_id"] == IDS["TrigpointingUK"], "linked founder not signed in")
+    response = replay_sign_in_on_acp(browser, "TrigpointingUK")
+    check(not session(browser)["admin"], "founder's ACP opened without the password")
+    check(MSG["reauth_failed"] in response.text, "founder: no refusal shown")
+
+    # An administrator whose account is not linked is not sent to re-authenticate
+    identity("auth0|teasel", "teasel@example.org", roles=["forum-admin"])
+    browser = Browser(ip="198.51.100.46")
+    sign_in(browser)
+    sql(f"DELETE FROM phpbb_oauth_accounts WHERE user_id = {IDS['Teasel']}")
+    response = replay_sign_in_on_acp(browser, "Teasel")
+    check(not session(browser)["admin"], "unlinked administrator's ACP opened without re-authentication")
+    check(MSG["reauth_failed"] in response.text, "administrator: no refusal shown")
+    check(mapped_user("auth0|teasel") == IDS["Teasel"], "Teasel's link not restored")
+
+
+def test_members_cannot_unlink_auth0():
+    identity("auth0|alice", "alice@example.org")
+    browser = Browser()
+    sign_in(browser)
+    ucp, _ = browser.follow("/ucp.php?i=ucp_profile&mode=reg_details")
+    check(ucp.status_code == 200 and 'name="cur_password"' in ucp.text, "UCP account page did not load")
+    check("auth_link" not in ucp.text, "UCP still offers account linking")
+
+    page, _ = browser.follow("/ucp.php?i=ucp_auth_link&mode=auth_link")
+    for form in Forms(page.text).forms.values():
+        if "form_token" in form["fields"]:
+            time.sleep(1.1)
+            fields = dict(form["fields"], submit="Unlink", oauth_service=PROVIDER)
+            browser.follow("/ucp.php?i=ucp_auth_link&mode=auth_link", "POST", fields)
+    check(mapped_user("auth0|alice") == IDS["alice"], "a member unlinked their Auth0 identity")
+    check(PROVIDER not in page.text, "the account-linking page still opens")
+
+
+def change_account_details(browser, **changes):
+    url = "/ucp.php?i=ucp_profile&mode=reg_details"
+    page, _ = browser.follow(url)
+    fields = dict(Forms(page.text).forms["ucp"]["fields"], submit="Submit", **changes)
+    time.sleep(1.1)
+    return page, browser.follow(url, "POST", fields)[0]
+
+
+def test_members_cannot_change_their_forum_email():
+    identity("auth0|erin", "erin@example.org")
+    browser = Browser()
+    sign_in(browser)
+    check(session(browser)["user_id"] == IDS["erin"], "erin not signed in")
+
+    email_of_erin = f"SELECT user_email FROM phpbb_users WHERE user_id = {IDS['erin']}"
+    page, response = change_account_details(browser, cur_password="Erin-legacy-1", email="victim@example.org")
+    check(sql_value(email_of_erin) == "erin@example.org", "a member claimed an address without proving it")
+    check(MSG["email_closed"] in response.text, "no reason given for the refused address")
+    check('name="email"' not in page.text and "erin@example.org" in page.text, "address not shown as plain text")
+
+    # The rest of the page still works, whether or not the address is sent
+    hash_of_erin = f"SELECT user_password FROM phpbb_users WHERE user_id = {IDS['erin']}"
+    before = sql_value(hash_of_erin)
+    change_account_details(browser, cur_password="Erin-legacy-1", email="Erin@Example.org",
+                           new_password="Erin-changed-2", password_confirm="Erin-changed-2")
+    check(sql_value(hash_of_erin) != before, "account page no longer saves other changes")
+    check(sql_value(email_of_erin) == "erin@example.org", "address changed")
+
+
+def test_first_link_locks_out_the_earlier_holder():
+    old_sid = "f" * 32
+    sql("INSERT INTO phpbb_sessions (session_id, session_user_id, session_time, session_start, session_ip, "
+        f"session_browser, session_page, session_forwarded_for) VALUES ('{old_sid}', {IDS['frank']}, "
+        "UNIX_TIMESTAMP(), UNIX_TIMESTAMP(), '192.0.2.70', 'old', '', '')")
+    sql(f"INSERT INTO phpbb_sessions_keys (key_id, user_id, last_ip, last_login) VALUES ('{'e' * 32}', "
+        f"{IDS['frank']}, '192.0.2.70', UNIX_TIMESTAMP())")
+    hash_of_frank = f"SELECT user_password FROM phpbb_users WHERE user_id = {IDS['frank']}"
+    before = sql_value(hash_of_frank)
+
+    identity("auth0|frank", "frank@example.org")
+    browser = Browser()
+    sign_in(browser)
+    check(session(browser)["user_id"] == IDS["frank"], "verified email did not reach frank's account")
+    check(sql_value(f"SELECT COUNT(*) FROM phpbb_sessions WHERE session_id = '{old_sid}'") == "0",
+          "the earlier holder's session survived the first link")
+    check(count_for("phpbb_sessions_keys", "user_id", IDS["frank"]) == 0, "the earlier persistent login survived")
+    linked = sql_value(hash_of_frank)
+    check(linked != before, "the earlier holder's password still works")
+
+    # Only the first link does this
+    second = Browser(ip="198.51.100.60")
+    sign_in(second)
+    check(session(browser)["user_id"] == IDS["frank"], "a later sign-in ended the member's other session")
+    check(sql_value(hash_of_frank) == linked, "a later sign-in changed the password")
 
 
 def test_acp_reauthentication_with_auth0():

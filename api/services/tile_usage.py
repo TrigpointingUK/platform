@@ -25,6 +25,7 @@ fastapi:{environment}:tiles:usage:weekly:{YYYY-WW}:{metric_type}:{identifier}
 import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from threading import Lock
 from typing import List, Optional, Tuple
 
 import redis
@@ -488,6 +489,7 @@ def _send_ip_breach_email(
 
 # Global instance
 _tracker = None
+_tracker_lock = Lock()
 
 
 def get_tile_usage_tracker() -> TileUsageTracker:
@@ -498,6 +500,8 @@ def get_tile_usage_tracker() -> TileUsageTracker:
         TileUsageTracker instance
     """
     global _tracker
-    if _tracker is None:
-        _tracker = TileUsageTracker()
-    return _tracker
+    # Multiple tile workers can reach the initial Redis connection together.
+    with _tracker_lock:
+        if _tracker is None:
+            _tracker = TileUsageTracker()
+        return _tracker

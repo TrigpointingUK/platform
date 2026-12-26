@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { suspectedUserAgent } from "../../res/sentry_bots.json";
 
 const { init, replayIntegration, browserProfilingIntegration, count } = vi.hoisted(() => ({
   init: vi.fn(),
@@ -90,6 +91,60 @@ describe("Sentry browser setup", () => {
     } finally {
       router.dispose();
     }
+  });
+
+  it.each([
+    [suspectedUserAgent, false, "suspected_crawler"],
+    ["Mozilla/5.0 (compatible; Googlebot/2.1)", false, "known_crawler"],
+    ["Mozilla/5.0 (compatible; ShapBot/0.1.0)", false, "known_crawler"],
+    ["Mozilla/5.0 HeadlessChrome/143.0.7499.4", true, "headless_chrome"],
+    ["Mozilla/5.0 Chrome/159.0.0.0", true, "webdriver"],
+  ] as const)("separates %s from visitor performance", async (userAgent, webdriver, reason) => {
+    vi.stubEnv("VITE_SENTRY_DSN", "https://test@example.invalid/1");
+    vi.stubGlobal("navigator", { userAgent, webdriver });
+    const on = vi.fn();
+    init.mockReturnValueOnce({ on });
+    history.replaceState(null, "", "/profile/42");
+    const { createAppRouter, rootErrorHandlers } = await import("./instrument");
+    const options = init.mock.calls[0][0];
+    expect(rootErrorHandlers).toBeDefined();
+    expect(options.initialScope.tags).toEqual({ "bot.reason": reason });
+    expect(options.tracesSampler({ parentSampled: true })).toBe(0);
+    expect(options.profileSessionSampleRate).toBe(0);
+    expect(options.replaysOnErrorSampleRate).toBe(0);
+    options.integrations([]);
+    expect(browserProfilingIntegration).not.toHaveBeenCalled();
+    expect(replayIntegration).not.toHaveBeenCalled();
+    if (reason === "webdriver") {
+      const context = { sampled: "false" };
+      expect(on).toHaveBeenCalledWith("createDsc", expect.any(Function));
+      on.mock.calls[0][1](context);
+      expect(context).toEqual({ sampled: "false", webdriver: "1" });
+    } else {
+      expect(on).not.toHaveBeenCalled();
+    }
+    const router = createAppRouter([{ path: "/profile/:userId" }]);
+    try {
+      await router.navigate("/profile/42?q=private");
+      await router.navigate("/profile/55");
+      expect(count.mock.calls).toEqual(Array(2).fill([
+        "trigpointing.bot_page_views", 1,
+        { attributes: { route: "/profile/:userId", "bot.reason": reason } },
+      ]));
+    } finally {
+      router.dispose();
+    }
+  });
+
+  it("keeps normal telemetry for a neighbouring Linux Chrome build", async () => {
+    vi.stubEnv("VITE_SENTRY_DSN", "https://test@example.invalid/1");
+    vi.stubEnv("VITE_ENVIRONMENT", "development");
+    vi.stubGlobal("navigator", { userAgent: suspectedUserAgent.replace("7499.4", "7499.5") });
+    await import("./instrument");
+    const options = init.mock.calls[0][0];
+    expect(options.initialScope).toBeUndefined();
+    expect(options.tracesSampler).toBeUndefined();
+    expect(options.tracesSampleRate).toBe(1);
   });
 
   it.each([

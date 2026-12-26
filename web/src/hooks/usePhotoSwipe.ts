@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { Photo } from '../lib/api';
 import { authenticatedPost, authenticatedPut, authenticatedDelete } from '../lib/api';
 import { invalidatePhotoQueries } from '../lib/queryInvalidation';
+import { escapeHtml } from '../lib/escapeHtml';
 
 const API_BASE = import.meta.env.VITE_API_BASE as string;
 
@@ -25,7 +26,12 @@ function isEmptyOrNone(value: string | null | undefined): boolean {
 const STAR_SVG_PATH =
   'M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z';
 
-function createMetadataOverlay(photo: Photo, authenticated: boolean): string {
+/**
+ * Build the caption overlay's HTML, which is assigned to innerHTML. Captions,
+ * descriptions and names are written by members, so every photo value must go
+ * through escapeHtml.
+ */
+export function createMetadataOverlay(photo: Photo, authenticated: boolean): string {
   const photoTypes: Record<string, string> = {
     'T': 'Trigpoint',
     'F': 'Flush Bracket',
@@ -62,12 +68,12 @@ function createMetadataOverlay(photo: Photo, authenticated: boolean): string {
   return `
     <div class="pswp__custom-caption">
       <div class="pswp__caption-content">
-        ${hasCaption ? `<h3 class="pswp__caption-title">${photo.caption}</h3>` : ''}
-        ${hasDescription ? `<p class="pswp__caption-desc">${photo.text_desc}</p>` : ''}
-        ${waypoint && photo.trig_name ? `<div class="pswp__caption-location">${waypoint} · ${photo.trig_name}</div>` : ''}
-        ${photo.user_name ? `<div class="pswp__caption-user">By ${photo.user_name}</div>` : ''}
+        ${hasCaption ? `<h3 class="pswp__caption-title">${escapeHtml(photo.caption)}</h3>` : ''}
+        ${hasDescription ? `<p class="pswp__caption-desc">${escapeHtml(photo.text_desc)}</p>` : ''}
+        ${waypoint && photo.trig_name ? `<div class="pswp__caption-location">${escapeHtml(waypoint)} · ${escapeHtml(photo.trig_name)}</div>` : ''}
+        ${photo.user_name ? `<div class="pswp__caption-user">By ${escapeHtml(photo.user_name)}</div>` : ''}
         ${formattedDate ? `<div class="pswp__caption-date">${formattedDate}</div>` : ''}
-        <div class="pswp__caption-rating" data-photo-id="${photo.id}">
+        <div class="pswp__caption-rating" data-photo-id="${escapeHtml(photo.id)}">
           <div class="pswp__rating-stars" data-readonly="${!authenticated}" data-score="0" data-user-score="0">
             ${starHtml}
           </div>
@@ -76,15 +82,15 @@ function createMetadataOverlay(photo: Photo, authenticated: boolean): string {
           ${loginHint}
         </div>
         <div class="pswp__caption-meta">
-          ${photo.type !== 'X' ? '<span class="pswp__caption-meta-item">Type: ' + typeLabel + '</span>' : ''}
-          ${licenseLabel !== undefined ? '<span class="pswp__caption-meta-item">License: ' + licenseLabel + '</span>' : ''}
-          <span class="pswp__caption-meta-item">${photo.width}×${photo.height}px</span>
+          ${photo.type !== 'X' ? '<span class="pswp__caption-meta-item">Type: ' + escapeHtml(typeLabel) + '</span>' : ''}
+          ${licenseLabel !== undefined ? '<span class="pswp__caption-meta-item">License: ' + escapeHtml(licenseLabel) + '</span>' : ''}
+          <span class="pswp__caption-meta-item">${escapeHtml(photo.width)}×${escapeHtml(photo.height)}px</span>
           <span class="pswp__caption-meta-item">${filesize} KB</span>
         </div>
         <div class="pswp__caption-links">
-          <a href="/logs/${photo.log_id}" class="pswp__caption-link">View Log</a>
-          <a href="/profile/${photo.user_id}" class="pswp__caption-link">View User</a>
-          ${photo.trig_id != null ? '<a href="/trigs/' + photo.trig_id + '" class="pswp__caption-link">View Trig</a>' : ''}
+          <a href="/logs/${escapeHtml(photo.log_id)}" class="pswp__caption-link">View Log</a>
+          <a href="/profile/${escapeHtml(photo.user_id)}" class="pswp__caption-link">View User</a>
+          ${photo.trig_id != null ? '<a href="/trigs/' + escapeHtml(photo.trig_id) + '" class="pswp__caption-link">View Trig</a>' : ''}
         </div>
       </div>
     </div>

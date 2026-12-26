@@ -4,6 +4,7 @@ namespace teasel\auth0\service;
 use phpbb\auth\provider\oauth\service\exception;
 use phpbb\config\config;
 use phpbb\db\driver\driver_interface;
+use phpbb\user;
 
 /**
  * Finds the forum account for an Auth0 identity, and links or creates one on
@@ -20,6 +21,9 @@ class user_resolver
     /** @var config */
     protected $config;
 
+    /** @var user */
+    protected $user;
+
     /** @var string */
     protected $root_path;
 
@@ -35,10 +39,11 @@ class user_resolver
     /** @var string */
     protected $oauth_accounts_table;
 
-    public function __construct(driver_interface $db, config $config, $root_path, $php_ext, $users_table, $groups_table, $oauth_accounts_table)
+    public function __construct(driver_interface $db, config $config, user $user, $root_path, $php_ext, $users_table, $groups_table, $oauth_accounts_table)
     {
         $this->db = $db;
         $this->config = $config;
+        $this->user = $user;
         $this->root_path = $root_path;
         $this->php_ext = $php_ext;
         $this->users_table = $users_table;
@@ -107,6 +112,9 @@ class user_resolver
      * address is verified. Founder accounts (the break-glass administrators)
      * and accounts already linked to another Auth0 identity are never taken.
      *
+     * Whoever used an existing account before may not own the address, so
+     * linking it also ends every session and replaces the forum password.
+     *
      * @return int user_id
      * @throws exception With a language key the login page shows
      */
@@ -127,7 +135,9 @@ class user_resolver
             }
 
             $user_id = $this->existing_account_for_email($provider, $email);
-            if (!$user_id) {
+            if ($user_id) {
+                $this->end_earlier_access($user_id);
+            } else {
                 $user_id = $this->create_user($claims, $email);
             }
 
@@ -197,6 +207,31 @@ class user_resolver
     }
 
     /**
+     * Lock out whoever held the account before it was linked.
+     */
+    protected function end_earlier_access($user_id)
+    {
+        $sql = 'UPDATE ' . $this->users_table . '
+            SET ' . $this->db->sql_build_array('UPDATE', [
+                'user_password' => $this->unknown_password_hash(),
+                'user_passchg'  => time(),
+            ]) . '
+            WHERE user_id = ' . (int) $user_id;
+        $this->db->sql_query($sql);
+
+        // Deletes every persistent-login key and session of the account
+        $this->user->reset_login_keys((int) $user_id);
+    }
+
+    /**
+     * Hash of a password nobody knows, for accounts that sign in only through Auth0.
+     */
+    protected function unknown_password_hash()
+    {
+        return phpbb_hash(bin2hex(random_bytes(32)));
+    }
+
+    /**
      * @return int user_id
      * @throws exception When phpBB cannot create the account
      */
@@ -208,8 +243,7 @@ class user_resolver
 
         $user_row = [
             'username'             => $this->unique_username($this->base_username($claims)),
-            // Nobody knows this password: these accounts only sign in through Auth0
-            'user_password'        => phpbb_hash(bin2hex(random_bytes(32))),
+            'user_password'        => $this->unknown_password_hash(),
             'user_email'           => $email,
             'group_id'             => $this->registered_group_id(),
             'user_type'            => USER_NORMAL,

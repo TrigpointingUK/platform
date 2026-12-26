@@ -21,6 +21,7 @@ services:
         arguments:
             - '@dbal.conn'
             - '@config'
+            - '@user'
             - '%core.root_path%'
             - '%core.php_ext%'
             - '%tables.users%'
