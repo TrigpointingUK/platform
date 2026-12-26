@@ -4,8 +4,8 @@ Grid system classification service.
 Determines whether a point falls within the GB (OSGB36/EPSG:27700) or
 Irish (TM65/EPSG:29903) grid system based on country polygon boundaries.
 
-Country classification uses direct PostGIS ST_Covers queries against the
-area table (area_type_id=3 for countries), not materialized views.
+Arbitrary coordinates use PostGIS ST_Covers against country boundaries.
+Stored trigs use their precomputed country code from trig_area.
 
 Mapping:
 - GB grid (EPSG:27700): England (E92000001), Scotland (S92000003), Wales (W92000004)
@@ -18,6 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from api.core.logging import get_logger
+from api.models.area import COUNTRY_AREA_TYPE_ID
 
 logger = get_logger(__name__)
 
@@ -30,9 +31,6 @@ GB_COUNTRY_CODES = frozenset(
     {"E92000001", "S92000003", "W92000004"}
 )  # England, Scotland, Wales
 IE_COUNTRY_CODES = frozenset({"N92000002", "IE"})  # Northern Ireland, Ireland (ROI)
-
-# Country area_type_id (from your database)
-COUNTRY_AREA_TYPE_ID = 3
 
 
 def classify_country_for_point(db: Session, lat: float, lon: float) -> Optional[str]:

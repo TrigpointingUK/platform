@@ -18,6 +18,7 @@ from redis.exceptions import RedisError
 
 from api.core.config import settings
 from api.core.logging import get_logger
+from api.core.sentry import record_cache_operation
 
 logger = get_logger(__name__)
 
@@ -182,6 +183,38 @@ def generate_cache_key(
     return ":".join(parts)
 
 
+# Only allow known resource and subresource names into metrics. Redis keys also
+# contain member IDs, query hashes and versions, none of which belong in labels.
+_CACHE_RESOURCES = frozenset("""
+    area area_boundary area_types areas_by_type areas_containing condition conditions
+    location_search log logs photo photos reference_current_use reference_historic_use
+    reference_variant_groups search_logs_regex search_logs_substring search_places
+    search_postcodes search_station_numbers search_trigpoints search_users sitemap stats
+    trig trig_type trig_type_categories trig_type_category trig_types trigs unified_search
+    user users
+    """.split())
+_CACHE_SUBRESOURCES = frozenset("""
+    area-breakdown badge export geojson index list log-timeline logged-trigs logs
+    map photos points site static trigs-{page}
+    """.split())
+
+
+def _cache_family(key: str) -> str:
+    if key.startswith("triglist:default_trig_ids:"):
+        return "triglist.default_trig_ids"
+    parts = key.split(":")
+    if len(parts) < 4 or parts[0] != "fastapi" or parts[2] not in _CACHE_RESOURCES:
+        return "other"
+    family = parts[2]
+    for part in parts[3:5]:
+        if part in _CACHE_SUBRESOURCES:
+            family += "." + part
+            break
+    if parts[-1] == "meta":
+        family += ".meta"
+    return family
+
+
 def cache_get(key: str) -> tuple[Optional[Any], Optional[int]]:
     """
     Get value from cache.
@@ -196,6 +229,9 @@ def cache_get(key: str) -> tuple[Optional[Any], Optional[int]]:
     if not client:
         return None, None
 
+    start = time.perf_counter()
+    outcome = "error"
+    size = None
     try:
         # Use pipeline to get value and TTL atomically
         pipe = client.pipeline()
@@ -207,6 +243,7 @@ def cache_get(key: str) -> tuple[Optional[Any], Optional[int]]:
         ttl = results[1]
 
         if value is None:
+            outcome = "miss"
             return None, None
 
         # Deserialize JSON
@@ -219,7 +256,14 @@ def cache_get(key: str) -> tuple[Optional[Any], Optional[int]]:
                 original_ttl = data.get("ttl", ttl)
                 age = original_ttl - ttl
 
-            return data.get("value"), age
+            cached = data.get("value")
+            if cached is not None:
+                outcome = "hit"
+                # cache_set writes ASCII-escaped JSON, so length is the wire size.
+                size = len(value)
+            else:
+                outcome = "miss"
+            return cached, age
         except json.JSONDecodeError:
             logger.warning(f"Failed to decode cached value for key: {key}")
             return None, None
@@ -235,6 +279,15 @@ def cache_get(key: str) -> tuple[Optional[Any], Optional[int]]:
             )
         )
         return None, None
+    finally:
+        if settings.SENTRY_DSN:
+            record_cache_operation(
+                _cache_family(key),
+                "get",
+                outcome,
+                (time.perf_counter() - start) * 1000,
+                size,
+            )
 
 
 def cache_set(key: str, value: Any, ttl: Optional[int] = None) -> bool:
@@ -253,6 +306,8 @@ def cache_set(key: str, value: Any, ttl: Optional[int] = None) -> bool:
     if not client:
         return False
 
+    start = time.perf_counter()
+    size = None
     try:
         # Wrap value with metadata
         cache_data = {
@@ -268,6 +323,7 @@ def cache_set(key: str, value: Any, ttl: Optional[int] = None) -> bool:
         else:
             client.setex(key, ttl, serialized)
 
+        size = len(serialized)
         logger.debug(
             json.dumps(
                 {
@@ -290,6 +346,15 @@ def cache_set(key: str, value: Any, ttl: Optional[int] = None) -> bool:
             )
         )
         return False
+    finally:
+        if settings.SENTRY_DSN:
+            record_cache_operation(
+                _cache_family(key),
+                "set",
+                "stored" if size is not None else "error",
+                (time.perf_counter() - start) * 1000,
+                size,
+            )
 
 
 def cache_delete(key: str) -> bool:

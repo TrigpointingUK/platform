@@ -5,24 +5,19 @@ Uses PostGIS spatial functions for containment queries.
 
 from typing import Any, Dict, List, Optional
 
-import sqlalchemy as sa
 from geoalchemy2 import Geometry
 from geoalchemy2.functions import ST_AsGeoJSON, ST_Covers, ST_MakePoint, ST_SetSRID
 from sqlalchemy import cast, func
 from sqlalchemy.orm import Session
 
-from api.models.area import Area, AreaType
-from api.models.user import TLOG_NOT_DRAFT, TLog
-
-# Reference to the trig_area table for efficient trig-to-area lookups
-# (Previously a materialized view, now a table with triggers for incremental updates)
-TRIG_AREA = sa.table(
-    "trig_area",
-    sa.column("trig_id", sa.Integer),
-    sa.column("area_id", sa.Integer),
-    sa.column("area_type_id", sa.Integer),
-    sa.column("area_type_code", sa.String),
+from api.models.area import (
+    COUNTRY_AREA_TYPE_ID,
+    COUNTY_1991_AREA_TYPE_ID,
+    TRIG_AREA,
+    Area,
+    AreaType,
 )
+from api.models.user import TLOG_NOT_DRAFT, TLog
 
 
 def _is_sqlite(db: Session) -> bool:
@@ -262,10 +257,6 @@ def get_user_log_counts_by_area(
         List of dicts with area_name and count, ordered by count descending.
         Format: [{"area_name": str, "count": int}, ...]
     """
-    if _is_sqlite(db):
-        # SQLite doesn't support the trig_area table - return empty list for tests
-        return []
-
     # Query: join user's logged trigs with areas via the trig_area table
     # trig_area has area_type_code so we can filter directly
     query = (
@@ -293,8 +284,31 @@ def get_user_log_counts_by_area(
     ]
 
 
-# Area type ID for county_1991 (UK Counties 1991)
-COUNTY_1991_AREA_TYPE_ID = 7
+def get_country_and_county_for_trig(
+    db: Session, trig_id: int
+) -> tuple[str | None, str | None, str | None]:
+    """Return country code, country name and 1991 county from one membership lookup."""
+    rows = (
+        db.query(TRIG_AREA.c.area_type_id, Area.code, Area.name)
+        .select_from(TRIG_AREA)
+        .join(Area, Area.id == TRIG_AREA.c.area_id)
+        .filter(
+            TRIG_AREA.c.trig_id == trig_id,
+            TRIG_AREA.c.area_type_id.in_(
+                (COUNTRY_AREA_TYPE_ID, COUNTY_1991_AREA_TYPE_ID)
+            ),
+        )
+        # A point on a shared boundary can belong to more than one area.
+        .order_by(Area.id)
+        .all()
+    )
+    country_code = country_name = county_name = None
+    for area_type_id, code, name in rows:
+        if area_type_id == COUNTRY_AREA_TYPE_ID and country_name is None:
+            country_code, country_name = code, name
+        elif area_type_id == COUNTY_1991_AREA_TYPE_ID and county_name is None:
+            county_name = name
+    return country_code, country_name, county_name
 
 
 def get_county_name_for_trig(db: Session, trig_id: int) -> Optional[str]:
@@ -310,22 +324,6 @@ def get_county_name_for_trig(db: Session, trig_id: int) -> Optional[str]:
     Returns:
         County name string, or None if not found
     """
-    if _is_sqlite(db):
-        # SQLite doesn't have the trig_area table - return None for tests
-        return None
-
-    # Check if trig_area table exists before querying
-    try:
-        from typing import Any, cast
-
-        from sqlalchemy import inspect
-
-        inspector = cast(Any, inspect(db.bind))
-        if "trig_area" not in inspector.get_table_names():
-            return None
-    except Exception:
-        return None
-
     result = (
         db.query(Area.name)
         .join(TRIG_AREA, TRIG_AREA.c.area_id == Area.id)
@@ -353,21 +351,6 @@ def get_county_names_for_trigs(db: Session, trig_ids: List[int]) -> Dict[int, st
         Dict mapping trig_id to county name (only includes trigs with a county)
     """
     if not trig_ids:
-        return {}
-
-    if _is_sqlite(db):
-        return {}
-
-    try:
-        from typing import Any as AnyType
-        from typing import cast as type_cast
-
-        from sqlalchemy import inspect
-
-        inspector = type_cast(AnyType, inspect(db.bind))
-        if "trig_area" not in inspector.get_table_names():
-            return {}
-    except Exception:
         return {}
 
     results = (

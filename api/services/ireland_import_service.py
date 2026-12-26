@@ -20,6 +20,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from api.core.logging import get_logger
+from api.models.area import COUNTRY_AREA_TYPE_ID, TRIG_AREA
 from api.models.trig import Trig
 from api.services.coordinate_service import (
     convert_irish_to_wgs84,
@@ -208,20 +209,13 @@ def get_irish_trigs_from_db(db: Session) -> list[DBIrishTrig]:
           JOIN trig_area ta ON ta.trig_id = t.id
           WHERE ta.area_type_id = 3 AND ta.area_id IN (339, 342)
     """
-    trig_area = sa.table(
-        "trig_area",
-        sa.column("trig_id", sa.Integer),
-        sa.column("area_id", sa.Integer),
-        sa.column("area_type_id", sa.Integer),
-    )
-
     stmt = (
-        sa.select(Trig, trig_area.c.area_id)
-        .select_from(Trig.__table__.join(trig_area, Trig.id == trig_area.c.trig_id))
+        sa.select(Trig, TRIG_AREA.c.area_id)
+        .select_from(Trig.__table__.join(TRIG_AREA, Trig.id == TRIG_AREA.c.trig_id))
         .where(
             sa.and_(
-                trig_area.c.area_type_id == 3,
-                trig_area.c.area_id.in_(
+                TRIG_AREA.c.area_type_id == COUNTRY_AREA_TYPE_ID,
+                TRIG_AREA.c.area_id.in_(
                     [AREA_ID_NORTHERN_IRELAND, AREA_ID_REPUBLIC_OF_IRELAND]
                 ),
             )

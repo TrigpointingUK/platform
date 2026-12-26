@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { memo, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import { useMap } from "react-leaflet";
 import { useAuth0 } from "@auth0/auth0-react";
 import type { Map as LeafletMap } from "leaflet";
 import BaseMap from "../components/map/BaseMap";
 import TrigMarker from "../components/map/TrigMarker";
+import type { TrigData } from "../components/map/types";
 import HeatmapLayer from "../components/map/HeatmapLayer";
 import AreaBoundaryLayer from "../components/map/AreaBoundaryLayer";
 import TilesetSelector from "../components/map/TilesetSelector";
@@ -41,7 +42,7 @@ import {
   getConditionColor,
   type IconColor,
 } from "../lib/mapIcons";
-import { Menu, X, List } from "lucide-react";
+import { Settings, X, List } from "lucide-react";
 
 // All status levels (IDs) - maps to trig_category.sort_order
 const ALL_STATUSES = [10, 20, 30, 40, 50, 60];
@@ -79,6 +80,33 @@ const STATUS_DISPLAY_NAMES: Record<number, string> = {
 
 const ALL_ICON_COLORS: IconColor[] = ["green", "yellow", "red", "grey"];
 const USER_LOG_ICON_COLORS: IconColor[] = ["green", "yellow", "red"];
+
+// Tailwind's md breakpoint, where the header also switches to its phone layout
+const SIDEBAR_OPEN_MIN_WIDTH = 768;
+
+// Repositioning an open marker can restart Leaflet's popup auto-pan on every
+// moveend. Build the log status and actions inside the memoised component so
+// viewport updates alone leave the marker and popup untouched.
+const MapMarker = memo(function MapMarker({
+  trig,
+  colorMode,
+  getLogStatus,
+  showListActions,
+}: {
+  trig: TrigData;
+  colorMode: IconColorMode;
+  getLogStatus: (trigId: number) => UserLogStatus | null;
+  showListActions: boolean;
+}) {
+  return (
+    <TrigMarker
+      trig={trig}
+      colorMode={colorMode}
+      logStatus={getLogStatus(trig.id)}
+      actions={showListActions ? <AddToListButton trigId={trig.id} /> : undefined}
+    />
+  );
+});
 
 /**
  * Component to track map viewport changes
@@ -204,7 +232,10 @@ export default function Map() {
   );
   const [mapBounds, setMapBounds] = useState<MapBounds | undefined>(undefined);
   const [mapInstance, setMapInstance] = useState<LeafletMap | null>(null);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  // Start closed on phones, where the filters would cover most of the map
+  const [isSidebarOpen, setIsSidebarOpen] = useState(
+    () => window.innerWidth >= SIDEBAR_OPEN_MIN_WIDTH,
+  );
   const [renderMode, setRenderMode] = useState<"auto" | "markers" | "heatmap">(
     "auto",
   );
@@ -534,13 +565,16 @@ export default function Map() {
       params.set("zoom", currentZoom.toFixed(1));
     }
 
-    setSearchParams(params, { replace: true });
+    if (params.toString() !== searchParams.toString()) {
+      setSearchParams(params, { replace: true });
+    }
   }, [
     selectedStatuses,
     excludeFound,
     areaId,
     currentCenter,
     currentZoom,
+    searchParams,
     setSearchParams,
   ]);
 
@@ -638,6 +672,7 @@ export default function Map() {
               <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">Map Filters</h2>
               <button
                 onClick={() => setIsSidebarOpen(false)}
+                aria-label="Hide map filters"
                 className="lg:hidden p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
               >
                 <X size={20} className="text-gray-700 dark:text-gray-300" />
@@ -864,12 +899,12 @@ export default function Map() {
             ) : (
               <>
                 {visibleTrigpoints.map((trig) => (
-                  <TrigMarker
+                  <MapMarker
                     key={trig.id}
                     trig={trig}
                     colorMode={iconColorMode}
-                    logStatus={getLogStatus(trig.id)}
-                    actions={showListActions ? <AddToListButton trigId={trig.id} /> : undefined}
+                    getLogStatus={getLogStatus}
+                    showListActions={showListActions}
                   />
                 ))}
               </>
@@ -901,9 +936,11 @@ export default function Map() {
           {!isSidebarOpen && (
             <button
               onClick={() => setIsSidebarOpen(true)}
+              aria-label="Show map filters"
+              title="Show map filters"
               className="absolute top-4 left-20 z-[1000] bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 p-3 rounded-lg shadow-md dark:shadow-gray-900/50"
             >
-              <Menu size={24} className="text-gray-700 dark:text-gray-300" />
+              <Settings size={24} className="text-gray-700 dark:text-gray-300" />
             </button>
           )}
 

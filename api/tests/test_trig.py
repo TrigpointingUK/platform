@@ -5,7 +5,9 @@ Tests for trig endpoints.
 import uuid
 from datetime import date, time
 from decimal import Decimal
+from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -16,6 +18,33 @@ from api.models.trig import Trig
 from api.models.trig_type import TrigCategory, TrigType
 from api.models.trigstats import TrigStats
 from api.schemas.trig import TrigExport
+
+
+@pytest.mark.parametrize("status", ["HIT", "MISS", "BYPASS"])
+def test_trig_cache_reads_and_metrics(client, test_trig, status):
+    headers = {"Cache-Control": "no-cache"} if status == "BYPASS" else {}
+    with (
+        patch("api.utils.cache_decorator.cache_get") as read,
+        patch("api.utils.cache_decorator.cache_set") as write,
+        patch("api.api.v1.endpoints.trigs.get_metrics_collector") as metrics,
+    ):
+        read.return_value = (None, None) if status == "MISS" else ({"cached": True}, 5)
+        response = client.get(
+            f"/v1/trigs/{test_trig.id}?include=details", headers=headers
+        )
+
+    assert response.status_code == 200
+    assert response.headers["X-Cache-Status"] == status
+    assert response.headers["Cache-Control"] == "no-cache"
+    assert read.call_count == (0 if status == "BYPASS" else 1)
+    assert write.call_count == (1 if status == "MISS" else 0)
+    if status == "HIT":
+        assert response.json() == {"cached": True}
+    else:
+        assert response.json()["id"] == test_trig.id
+    metrics.return_value.record_trig_view.assert_called_once_with(
+        test_trig.id, cache_status=status.lower()
+    )
 
 
 def test_get_trig_success_minimal(client: TestClient, db: Session):
@@ -117,7 +146,6 @@ def test_get_trig_with_details_include(client: TestClient, db: Session):
     data = response.json()
     assert "details" in data and isinstance(data["details"], dict)
     assert data["details"]["postcode"] is None
-    # county is now derived from trig_area table which doesn't exist in tests
     assert data["details"]["county"] is None
 
 
@@ -338,7 +366,6 @@ def test_get_trig_details_endpoint(client: TestClient, db: Session):
     assert response.status_code == 200
     data = response.json()
     assert data["details"]["postcode"] is None
-    # county is now derived from trig_area table which doesn't exist in tests
     assert data["details"]["county"] is None
     assert data["details"]["stn_number"] == "DET123"
 
@@ -401,7 +428,6 @@ def test_get_trig_stats_endpoint_and_include(client: TestClient, db: Session):
     assert resp_inc.status_code == 200
     data = resp_inc.json()
     assert "stats" in data and data["stats"]["logged_count"] == 5
-    # county is now derived from trig_area table which doesn't exist in tests
     assert "details" in data and data["details"]["county"] is None
 
 

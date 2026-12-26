@@ -3,19 +3,16 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import SentryUser from "../SentryUser";
 
-const { session, get, setUser, stop, startBuffering } = vi.hoisted(() => ({
+const { session, get, setUser } = vi.hoisted(() => ({
   session: { isAuthenticated: true, isLoading: false, user: { sub: "auth0|alice" } },
   get: vi.fn(),
   setUser: vi.fn(),
-  stop: vi.fn(async () => {}),
-  startBuffering: vi.fn(),
 }));
 
 vi.mock("@auth0/auth0-react", () => ({ useAuth0: () => session }));
 vi.mock("../../lib/api", () => ({ authenticatedGet: get }));
 vi.mock("@sentry/react", () => ({
   setUser,
-  getReplay: () => ({ stop, startBuffering }),
 }));
 
 function setup() {
@@ -36,14 +33,12 @@ describe("Sentry member identity", () => {
     });
   });
 
-  it("sets only the member ID and username, clearing identity and replay on logout", async () => {
+  it("sets only the member ID and username, clearing identity on logout", async () => {
     const { refresh } = setup();
     await waitFor(() => expect(setUser).toHaveBeenLastCalledWith({ id: "42", username: "Hiker" }));
     session.isAuthenticated = false;
     refresh();
     expect(setUser).toHaveBeenLastCalledWith(null);
-    expect(stop).toHaveBeenCalledWith({ flush: false });
-    await waitFor(() => expect(startBuffering).toHaveBeenCalledOnce());
   });
 
   it("does not reuse a cached profile when switching accounts", async () => {

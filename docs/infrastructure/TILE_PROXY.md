@@ -255,8 +255,10 @@ Browser and Cloudflare hits never reach this endpoint.
 | `cache_write` | Creating the directory, writing a temporary file and atomically replacing the tile |
 | `lookup_resume`, `write_resume` | Delay between the worker finishing and the event loop resuming this request |
 
-Sampled requests also have child spans for the four operations and
-`tile.<stage>_ms` attributes on the server span. Compare that span's duration
+In staging and production, 10% of tile requests contribute all their stage
+metrics. Trace sampling is independent. Traced requests have child spans
+for the four operations and `tile.<stage>_ms` attributes on the server span.
+Compare that span's duration
 with the stages to spot delays outside the endpoint, including response delivery.
 The resume measurements indicate scheduling delays on these requests only.
 

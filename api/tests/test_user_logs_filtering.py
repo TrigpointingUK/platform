@@ -112,18 +112,15 @@ class TestUserLogsFilteringEndpointParams:
         body = resp.json()
         assert "items" in body
 
-    def test_list_user_logs_with_all_filter_params_except_area(
+    def test_list_user_logs_with_all_filter_params(
         self, client: TestClient, db: Session
     ):
-        """Test that all filter parameters (except area_id) can be combined.
-
-        Note: area_id is not tested here as it requires the trig_area
-        table which isn't present in the test database.
-        """
+        """Test that all filter parameters can be combined."""
         user_id = _get_test_user_id(db)
         resp = client.get(
             f"{settings.API_V1_STR}/users/{user_id}/logs"
             "?lat=52.0&lon=-1.5&max_km=100"
+            "&area_id=123"
             "&groups=PILLAR,FBM,SURVEY_MARK"
             "&from_date=2024-01-01&to_date=2024-12-31"
         )
@@ -185,18 +182,15 @@ class TestUserLogsFilteringLinks:
         body = resp.json()
         assert "to_date=2024-12-31" in body["links"]["self"]
 
-    def test_list_user_logs_links_include_all_params_except_area(
+    def test_list_user_logs_links_include_all_params(
         self, client: TestClient, db: Session
     ):
-        """Test that pagination links include all filter parameters.
-
-        Note: area_id is not tested here as it requires the trig_area
-        table which isn't present in the test database.
-        """
+        """Test that pagination links include all filter parameters."""
         user_id = _get_test_user_id(db)
         resp = client.get(
             f"{settings.API_V1_STR}/users/{user_id}/logs"
             "?lat=52.0&lon=-1.5&max_km=50"
+            "&area_id=123"
             "&groups=PILLAR,FBM"
             "&from_date=2024-01-01&to_date=2024-12-31"
             "&limit=1"
@@ -207,6 +201,7 @@ class TestUserLogsFilteringLinks:
         assert "lat=52.0" in links_self
         assert "lon=-1.5" in links_self
         assert "max_km=50" in links_self
+        assert "area_id=123" in links_self
         assert "groups=PILLAR,FBM" in links_self or "groups=PILLAR%2CFBM" in links_self
         assert "from_date=2024-01-01" in links_self
         assert "to_date=2024-12-31" in links_self

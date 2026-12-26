@@ -56,6 +56,7 @@ from api.services.cache_service import (
     generate_cache_key,
     get_redis_client,
 )
+from api.services.grid_system import grid_system_for_country_code
 from api.utils.cache_decorator import cached
 from api.utils.geocalibrate import CalibrationResult
 from api.utils.url import join_url
@@ -814,17 +815,24 @@ def export_trigs_geojson(
     cache_control="no-cache",
 )  # 24h Redis
 def _get_trig_cached(
+    request: FastAPIRequest,
     trig_id: int,
     include: Optional[str],
     db: Session,
 ):
     """Internal cached function for fetching trig data."""
-    from api.services.grid_system import get_country_info_for_point
-
     trig = trig_crud.get_trig_by_id(db, trig_id=trig_id)
     if trig is None:
         raise HTTPException(status_code=404, detail="Trigpoint not found")
 
+    return _build_trig_response(db, trig, include)
+
+
+def _build_trig_response(
+    db: Session, trig: Trig, include: Optional[str] = None
+) -> TrigWithIncludes:
+    """Build the same trig details for ID and waypoint requests."""
+    trig_id = int(trig.id)
     # Build minimal response
     minimal_data = TrigMinimal.model_validate(trig).model_dump()
 
@@ -837,13 +845,11 @@ def _get_trig_cached(
             minimal_data["category_code"] = trig.trig_type.category.code
             minimal_data["category_name"] = trig.trig_type.category.name
 
-    # Add grid system and country classification
-    if trig.wgs_lat is not None and trig.wgs_long is not None:
-        grid_system, _, country_name = get_country_info_for_point(
-            db, float(trig.wgs_lat), float(trig.wgs_long)
-        )
-        minimal_data["grid_system"] = grid_system
-        minimal_data["country_name"] = country_name
+    country_code, country_name, county_name = area_crud.get_country_and_county_for_trig(
+        db, trig_id
+    )
+    minimal_data["grid_system"] = grid_system_for_country_code(country_code)
+    minimal_data["country_name"] = country_name
 
     # Attach includes
     details_obj: Optional[TrigDetails] = None
@@ -862,10 +868,7 @@ def _get_trig_cached(
             )
         if "details" in tokens:
             details_obj = TrigDetails.model_validate(trig)
-            # Override county with value from trig_area table (area_type_id=7 = county_1991)
-            county_name = area_crud.get_county_name_for_trig(db, trig_id)
-            if county_name:
-                details_obj.county = county_name
+            details_obj.county = county_name
         if "stats" in tokens:
             stats = trigstats_crud.get_trigstats_by_id(db, trig_id=trig_id)
             if stats:
@@ -978,31 +981,15 @@ def get_trig(
 
     Default: minimal fields. Supports include=details,stats,attrs.
     """
-    # Determine cache status by checking if the cached function will return cached data
-    # Generate the same cache key that the @cached decorator will use
-    from api.utils.cache_decorator import cache_get, generate_cache_key
-
-    cache_key = generate_cache_key(
-        resource_type="trig",
-        resource_id=str(trig_id),
-        params={"include": include} if include else None,
+    response = _get_trig_cached(
+        request=request, trig_id=trig_id, include=include, db=db
     )
-
-    # Check if we have a cached value
-    cached_value, _ = cache_get(cache_key)
-    cache_status = "hit" if cached_value is not None else "miss"
-
-    # Check for cache bypass header
-    if request and "no-cache" in request.headers.get("cache-control", "").lower():
-        cache_status = "bypass"
-
-    # Record trig view metric with cache status
     metrics = get_metrics_collector()
     if metrics:
-        metrics.record_trig_view(trig_id, cache_status=cache_status)
-
-    # Call the cached function to get the data
-    return _get_trig_cached(trig_id=trig_id, include=include, db=db)
+        metrics.record_trig_view(
+            trig_id, cache_status=response.headers["X-Cache-Status"].lower()
+        )
+    return response
 
 
 @router.get(
@@ -1018,32 +1005,11 @@ def get_trig_by_waypoint(
 
     Returns minimal data by waypoint.
     """
-    from api.services.grid_system import get_country_info_for_point
-
     trig = trig_crud.get_trig_by_waypoint(db, waypoint=waypoint)
     if trig is None:
         raise HTTPException(status_code=404, detail="Trigpoint not found")
 
-    minimal_data = TrigMinimal.model_validate(trig).model_dump()
-
-    # Add type information from relationship
-    if trig.trig_type:
-        minimal_data["type_code"] = trig.trig_type.code
-        minimal_data["type_name"] = trig.trig_type.name
-        minimal_data["type_wiki_url"] = trig.trig_type.wiki_url or None
-        if trig.trig_type.category:
-            minimal_data["category_code"] = trig.trig_type.category.code
-            minimal_data["category_name"] = trig.trig_type.category.name
-
-    # Add grid system and country classification
-    if trig.wgs_lat is not None and trig.wgs_long is not None:
-        grid_system, _, country_name = get_country_info_for_point(
-            db, float(trig.wgs_lat), float(trig.wgs_long)
-        )
-        minimal_data["grid_system"] = grid_system
-        minimal_data["country_name"] = country_name
-
-    return TrigWithIncludes(**minimal_data)
+    return _build_trig_response(db, trig)
 
 
 # removed deprecated name search endpoint

@@ -3,9 +3,6 @@ Tests for user area breakdown endpoint and CRUD functions.
 
 Tests the area breakdown feature that shows user log counts grouped by area
 for a specific area type (e.g., counties).
-
-Note: Tests that require the trig_area table will be skipped
-if the table does not exist in the test database.
 """
 
 import uuid
@@ -22,45 +19,6 @@ from api.models.trig import Trig
 from api.models.user import TLog, User
 
 
-def _trig_area_exists(db: Session) -> bool:
-    """Check if trig_area table exists."""
-    try:
-        result = db.execute(
-            text(
-                "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE tablename = 'trig_area')"
-            )
-        ).scalar()
-        return bool(result)
-    except Exception:
-        return False
-
-
-def _create_test_trig_area(db: Session) -> None:
-    """Create a minimal test version of the trig_area table if it doesn't exist."""
-    if _trig_area_exists(db):
-        return
-
-    # Create the trig_area table for testing (no FKs for test simplicity)
-    try:
-        db.execute(text("""
-                CREATE TABLE IF NOT EXISTS trig_area (
-                    trig_id INTEGER NOT NULL,
-                    area_id INTEGER NOT NULL,
-                    area_type_id INTEGER NOT NULL,
-                    area_type_code VARCHAR(50) NOT NULL,
-                    PRIMARY KEY (trig_id, area_id)
-                )
-            """))
-        db.execute(
-            text(
-                "CREATE INDEX IF NOT EXISTS ix_trig_area_area_type_code ON trig_area (area_type_code)"
-            )
-        )
-        db.commit()
-    except Exception:
-        db.rollback()
-
-
 @pytest.fixture
 def area_breakdown_test_data(db: Session):
     """
@@ -73,9 +31,6 @@ def area_breakdown_test_data(db: Session):
     - 1 user with logs for both trigs
     - trig_area table entries for trig-area mapping
     """
-    # Ensure the trig_area table exists (create if needed)
-    _create_test_trig_area(db)
-
     unique_suffix = uuid.uuid4().hex[:6]
     base_id = abs(hash(unique_suffix)) % 20000 + 30000
 

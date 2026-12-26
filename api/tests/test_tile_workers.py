@@ -122,12 +122,29 @@ def test_cache_replacement_is_atomic_and_cleans_up_on_failure(tmp_path):
     assert list(tmp_path.iterdir()) == [path]
 
 
+def test_tile_sampling_keeps_span_timings_when_metrics_are_dropped(monkeypatch):
+    monkeypatch.setattr(settings, "SENTRY_DSN", "test")
+    timings = tile_timing.TileTimings("Leisure_27700", 8)
+    timings.durations = {"cache_read": 2.0, "quota": 3.0}
+    with (
+        patch.object(tile_timing, "sample_distributions", return_value=False) as sample,
+        patch.object(tile_timing, "sentry_sdk") as sdk,
+    ):
+        timings.record(200)
+    sample.assert_called_once()
+    sdk.metrics.distribution.assert_not_called()
+    span = sdk.get_current_span.return_value
+    span.set_attribute.assert_any_call("tile.cache_read_ms", 2.0)
+    span.set_attribute.assert_any_call("tile.quota_ms", 3.0)
+
+
 @pytest.mark.parametrize(
     "cache,status", [("hit", 200), ("miss", 200), ("hit", 429), ("miss", 502)]
 )
 async def test_tile_timings(proxy, tmp_path, monkeypatch, cache, status):
     tracker, client = proxy
     monkeypatch.setattr(settings, "SENTRY_DSN", "test")
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
     if cache == "hit":
         write_cached_tile(tmp_path / "Leisure_27700/8/1/2.png", b"cached")
     if status == 429:
