@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { memo, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import { useMap } from "react-leaflet";
 import { useAuth0 } from "@auth0/auth0-react";
 import type { Map as LeafletMap } from "leaflet";
 import BaseMap from "../components/map/BaseMap";
 import TrigMarker from "../components/map/TrigMarker";
+import type { TrigData } from "../components/map/types";
 import HeatmapLayer from "../components/map/HeatmapLayer";
 import AreaBoundaryLayer from "../components/map/AreaBoundaryLayer";
 import TilesetSelector from "../components/map/TilesetSelector";
@@ -82,6 +83,30 @@ const USER_LOG_ICON_COLORS: IconColor[] = ["green", "yellow", "red"];
 
 // Tailwind's md breakpoint, where the header also switches to its phone layout
 const SIDEBAR_OPEN_MIN_WIDTH = 768;
+
+// Repositioning an open marker can restart Leaflet's popup auto-pan on every
+// moveend. Build the log status and actions inside the memoised component so
+// viewport updates alone leave the marker and popup untouched.
+const MapMarker = memo(function MapMarker({
+  trig,
+  colorMode,
+  getLogStatus,
+  showListActions,
+}: {
+  trig: TrigData;
+  colorMode: IconColorMode;
+  getLogStatus: (trigId: number) => UserLogStatus | null;
+  showListActions: boolean;
+}) {
+  return (
+    <TrigMarker
+      trig={trig}
+      colorMode={colorMode}
+      logStatus={getLogStatus(trig.id)}
+      actions={showListActions ? <AddToListButton trigId={trig.id} /> : undefined}
+    />
+  );
+});
 
 /**
  * Component to track map viewport changes
@@ -540,13 +565,16 @@ export default function Map() {
       params.set("zoom", currentZoom.toFixed(1));
     }
 
-    setSearchParams(params, { replace: true });
+    if (params.toString() !== searchParams.toString()) {
+      setSearchParams(params, { replace: true });
+    }
   }, [
     selectedStatuses,
     excludeFound,
     areaId,
     currentCenter,
     currentZoom,
+    searchParams,
     setSearchParams,
   ]);
 
@@ -871,12 +899,12 @@ export default function Map() {
             ) : (
               <>
                 {visibleTrigpoints.map((trig) => (
-                  <TrigMarker
+                  <MapMarker
                     key={trig.id}
                     trig={trig}
                     colorMode={iconColorMode}
-                    logStatus={getLogStatus(trig.id)}
-                    actions={showListActions ? <AddToListButton trigId={trig.id} /> : undefined}
+                    getLogStatus={getLogStatus}
+                    showListActions={showListActions}
                   />
                 ))}
               </>
