@@ -9,7 +9,6 @@ Proxies requests to OS Maps API while:
 """
 
 from pathlib import Path
-from typing import Optional
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -18,6 +17,8 @@ from fastapi.responses import Response
 from api.api.deps import get_current_user_optional, require_admin
 from api.core.config import settings
 from api.core.logging import get_logger
+from api.core.tile_timing import TileTimings
+from api.services.tile_cache import write_cached_tile
 from api.services.tile_usage import get_tile_usage_tracker, is_premium_tile
 from api.utils.ip_address import get_client_ip
 
@@ -49,6 +50,74 @@ def get_http_client() -> httpx.AsyncClient:
             ),
         )
     return _http_client
+
+
+def _read_and_check_limit(
+    path: Path, layer: str, z: int, client_ip: str, timings: TileTimings
+) -> bytes | None:
+    """Run the cache lookup and quota check together in one worker."""
+    cached_tile = None
+    with timings.stage("cache_read"):
+        try:
+            with open(path, "rb") as stream:
+                cached_tile = stream.read()
+            timings.cache = "hit"
+        except FileNotFoundError:
+            timings.cache = "miss"
+        except OSError as exc:
+            timings.cache = "error"
+            logger.error("Failed to read cached tile %s: %s", path, exc)
+
+    if cached_tile is None and not settings.OS_API_KEY:
+        raise HTTPException(status_code=500, detail="OS API key not configured")
+
+    # Charge hits as free and count upstream attempts before issuing them.
+    # A refusal must never fall through to an OS fetch.
+    with timings.stage("quota"):
+        tracker = get_tile_usage_tracker()
+        allowed, error_message = tracker.consume(
+            layer, z, cached_tile is not None, client_ip
+        )
+    if not allowed:
+        logger.warning(
+            f"Tile request blocked: {error_message} "
+            f"(layer={layer}, z={z}, ip={client_ip})"
+        )
+        raise HTTPException(status_code=429, detail=error_message)
+    return cached_tile
+
+
+def _write_tile(path: Path, data: bytes, timings: TileTimings) -> None:
+    try:
+        with timings.stage("cache_write"):
+            write_cached_tile(path, data)
+    except OSError as exc:
+        # A failed cache fill must not lose the successful upstream response.
+        logger.error("Failed to cache tile to %s: %s", path, exc)
+
+
+async def _fetch_tile(layer: str, z: int, x: int, y: int) -> bytes:
+    # The key goes in the `key` header that OS supports, never in the URL, so
+    # the URL can appear in our logs (and httpx's request log) without the key.
+    os_url = f"https://api.os.uk/maps/raster/v1/zxy/{layer}/{z}/{x}/{y}.png"
+
+    try:
+        client = get_http_client()
+        response = await client.get(os_url, headers={"key": settings.OS_API_KEY})
+        response.raise_for_status()
+        return response.content
+    except httpx.HTTPStatusError as e:
+        logger.error(f"OS API returned error {e.response.status_code} for {os_url}")
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to fetch tile from OS API: HTTP {e.response.status_code}",
+        )
+    except httpx.RequestError as e:
+        logger.error(f"Failed to connect to OS API: {e}")
+        raise HTTPException(
+            status_code=502,
+            detail="Failed to connect to OS Maps API",
+        )
 
 
 @router.get("/{layer}/{z}/{x}/{y}.png")
@@ -95,110 +164,43 @@ async def proxy_os_tile(
     # Construct tile path
     tile_path = Path(settings.TILE_CACHE_DIR) / layer / str(z) / str(x) / f"{y}.png"
 
-    tracker = get_tile_usage_tracker()
-
-    # Try to serve from cache first (faster than exists() check). Only the read
-    # is guarded: a limit refusal below must end the request, never fall
-    # through to a paid OS fetch for a tile we already hold.
-    cached_tile: Optional[bytes] = None
+    timings = TileTimings(layer, z)
+    status = 500
     try:
-        with open(tile_path, "rb") as f:
-            cached_tile = f.read()
-    except FileNotFoundError:
-        pass  # Tile not cached - proxy from OS API below
-    except Exception as e:
-        logger.error(f"Failed to read cached tile {tile_path}: {e}")
-        # Fall through to proxy if cache read fails
-
-    if cached_tile is not None:
-        # Cached tile = free, counted against the free limits
-        allowed, error_message = tracker.consume(layer, z, True, client_ip)
-        if not allowed:
-            logger.warning(
-                f"Tile request blocked: {error_message} "
-                f"(layer={layer}, z={z}, ip={client_ip})"
+        data = await timings.run_worker(
+            "lookup",
+            lambda: _read_and_check_limit(tile_path, layer, z, client_ip, timings),
+        )
+        from_cache = data is not None
+        if data is None:
+            # Don't occupy a worker while waiting on the async HTTP connection.
+            with timings.stage("upstream"):
+                data = await _fetch_tile(layer, z, x, y)
+            await timings.run_worker(
+                "write", lambda: _write_tile(tile_path, data, timings)
             )
-            raise HTTPException(status_code=429, detail=error_message)
 
+        premium = is_premium_tile(layer, z, from_cache)
+        status = 200
         return Response(
-            content=cached_tile,
+            content=data,
             media_type="image/png",
             headers={
-                "Cache-Control": "public, max-age=31536000",  # 1 year for Cloudflare
-                "Vary": "Origin",  # Required for Cloudflare to cache CORS correctly
-                "X-Tile-Source": "cache",
-                "X-Tile-Type": "free",  # Cached tiles are always free
-            },
-        )
-
-    if not settings.OS_API_KEY:
-        raise HTTPException(
-            status_code=500,
-            detail="OS API key not configured",
-        )
-
-    # Count the upstream attempt before making it, whether or not it succeeds,
-    # so requests in flight cannot all pass the same check and failures cannot
-    # be retried without limit.
-    allowed, error_message = tracker.consume(layer, z, False, client_ip)
-    if not allowed:
-        logger.warning(
-            f"Tile request blocked: {error_message} "
-            f"(layer={layer}, z={z}, ip={client_ip})"
-        )
-        raise HTTPException(status_code=429, detail=error_message)
-
-    # The key goes in the `key` header that OS supports, never in the URL, so
-    # the URL can appear in our logs (and httpx's request log) without the key.
-    os_url = f"https://api.os.uk/maps/raster/v1/zxy/{layer}/{z}/{x}/{y}.png"
-
-    # Use singleton httpx client for connection pooling
-    client = get_http_client()
-    try:
-        response = await client.get(os_url, headers={"key": settings.OS_API_KEY})
-        response.raise_for_status()
-
-        tile_data = response.content
-
-        # Save to EFS cache for future requests (don't wait for this)
-        try:
-            tile_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(tile_path, "wb") as f:
-                f.write(tile_data)
-        except Exception as e:
-            logger.error(f"Failed to cache tile to {tile_path}: {e}")
-            # Continue even if caching fails
-
-        # Determine if this was a premium tile
-        premium = is_premium_tile(layer, z, False)
-
-        return Response(
-            content=tile_data,
-            media_type="image/png",
-            headers={
-                "Cache-Control": "public, max-age=31536000",  # 1 year for Cloudflare
-                "Vary": "Origin",  # Required for Cloudflare to cache CORS correctly
-                "X-Tile-Source": "os-api",
+                "Cache-Control": "public, max-age=31536000",
+                "Vary": "Origin",
+                "X-Tile-Source": "cache" if from_cache else "os-api",
                 "X-Tile-Type": "premium" if premium else "free",
             },
         )
-
-    except httpx.HTTPStatusError as e:
-        logger.error(f"OS API returned error {e.response.status_code} for {os_url}")
-        raise HTTPException(
-            status_code=502,
-            detail=f"Failed to fetch tile from OS API: HTTP {e.response.status_code}",
-        )
-    except httpx.RequestError as e:
-        logger.error(f"Failed to connect to OS API: {e}")
-        raise HTTPException(
-            status_code=502,
-            detail="Failed to connect to OS Maps API",
-        )
+    except HTTPException as exc:
+        status = exc.status_code
+        raise
+    finally:
+        timings.record(status)
 
 
 @router.get("/usage")
-async def get_tile_usage(
+def get_tile_usage(
     request: Request,
     _admin=Depends(require_admin()),
 ):
