@@ -25,6 +25,7 @@ To check a change locally before pushing:
 
 ```bash
 cd wiki && docker build -t tuk-wiki-test .
+tests/test_visitor_ip.sh tuk-wiki-test   # PHP must see the visitor's address, not the load balancer's
 ```
 
 The container won't serve pages on its own. `LocalSettings.php` needs a MySQL database and real `MW_SECRET_KEY` / `MW_UPGRADE_KEY` values, and it refuses to start on missing or placeholder keys.

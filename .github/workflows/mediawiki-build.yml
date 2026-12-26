@@ -52,6 +52,18 @@ jobs:
         echo "sha7=${GITHUB_SHA::7}" >> $GITHUB_OUTPUT
         echo "utc=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> $GITHUB_OUTPUT
 
+    - name: Build the image for testing
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: ./wiki
+        load: true
+        tags: wiki:test
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+
+    - name: Test the visitor address
+      run: wiki/tests/test_visitor_ip.sh wiki:test
+
     - name: Build and push MediaWiki Docker image
       uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       with:

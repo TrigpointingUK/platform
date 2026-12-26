@@ -32,11 +32,13 @@ RUN php -r "copy('https://getcomposer.org/installer','/tmp/composer-setup.php');
 # maintenance/run.php update), and a known upgrade key would unlock it.
 RUN rm -rf /var/www/html/mw-config
 
-RUN a2enmod rewrite
+RUN a2enmod rewrite remoteip
 COPY apache-shorturl-root.conf /etc/apache2/conf-available/shorturl-root.conf
 RUN a2enconf shorturl-root
 COPY apache-performance.conf /etc/apache2/conf-available/performance.conf
 RUN a2enconf performance
+COPY apache-visitor-ip.conf /etc/apache2/conf-available/visitor-ip.conf
+RUN a2enconf visitor-ip
 
 
 # Bake parameterised LocalSettings.php into image
