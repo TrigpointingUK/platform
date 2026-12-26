@@ -30,22 +30,22 @@ reporting for one environment. An empty DSN disables that SDK.
 
 For ordinary traffic, development samples all new traces. Other environments
 sample 10% of new traces.
-The web app propagates trace headers to the configured API and buffers
-replays for errors only. Page text and media are visible. Form values
-stay masked, and rich text drafts, chat messages and private account details
-are blocked. Mark new private UI sections with `data-sentry-block`.
+The web app propagates trace headers to the configured API.
 The browser skips initialization on Android and Auth0 callback loads.
 Both SDKs restrict request data and use explicit Sentry logs. Keep personal data and credentials out of exception messages
 and log arguments.
 
-## Canvas recording
+## Session Replay
 
-The web app uses `Sentry.replayCanvasIntegration()` to capture canvas content
-such as Leaflet heatmaps and animated maps in error replays. Sentry cannot
-mask individual pixels. Wrap any canvas that displays private data in a
-`data-sentry-block` container and verify the recording before release.
-See [Sentry's canvas recording guide](https://docs.sentry.io/platforms/javascript/session-replay/#canvas-recording)
-for WebGL performance considerations.
+Replay is disabled in every environment to preserve the monthly quota.
+Both sample rates are zero and the web app loads neither the session nor
+canvas recorder. Errors still reach Sentry. Already open tabs running older
+builds can continue sending recordings until they reload.
+
+Keep `data-sentry-block` on private UI. Before enabling recordings again,
+restore input masking, draft and private content blocking, disabled network
+body capture, and buffer disposal on account changes and logout. Review
+canvas privacy separately because individual pixels cannot be masked.
 
 ## Member identity
 
@@ -59,9 +59,6 @@ before the member lookup completes can appear anonymous.
 
 After Auth0 consumes a successful web callback, the app removes callback
 parameters and reloads once so monitoring starts in a clean document.
-Replay buffers are discarded when accounts change or sign out. A full
-page reload starts a separate recording. Existing replays retain their
-original identity.
 
 ## Metrics
 
@@ -76,12 +73,35 @@ Counters record application activity independently of trace sampling.
 | API | `trigpointing.trigs.searched` | Successful trig listing, location, unified and trig-specific search requests, including pagination |
 | API | `trigpointing.logs.submitted` | New published logs and published drafts, excluding duplicate retries |
 | API | `trigpointing.photos.uploaded` | Photos saved after both the file and thumbnail uploads succeed |
-| API | `http.server.request.duration` | Milliseconds to response headers, grouped by route name and status, excluding health checks |
+| API | `http.server.request.duration` | Milliseconds to response headers, grouped by route name, status and optional `cache.status`, excluding health checks |
+| API | `trigpointing.cache.duration` | Milliseconds per response-cache get or set, including JSON decoding or encoding |
+| API | `trigpointing.cache.item_size` | Bytes of serialised JSON including cache metadata, on hits and successful writes |
 | API | `db.query.duration` | Milliseconds per successful SQLAlchemy cursor execution, including health-check queries |
 
 Search counts measure requests, so a single search interaction can contribute
 multiple requests. Metric labels exclude search strings, URL parameters,
 record IDs and SQL.
+
+### Redis response cache
+
+In Explore → Metrics, select `platform-api` and one environment.
+
+1. Count `trigpointing.cache.duration` samples filtered to `cache.operation:get`.
+   Group by `cache.family` and `cache.outcome`. Calculate hit rate as
+   `hits / (hits + misses)`, excluding errors. A lookup that fails to decode
+   is an error. Disabled caches and bypassed lookups produce no samples.
+2. Compare p95 duration and item size by family and operation (`get` or `set`).
+   Writes report `stored` or `error`. Export and GeoJSON metadata use
+   separate families ending in `.meta`. One request can make multiple lookups.
+3. To measure the effect on visitors, compare p95 `http.server.request.duration`
+   for the same route by `cache.status`. This reflects the response's
+   `X-Cache-Status`, including bypasses and revalidation. A response marked
+   `MISS` can also follow a failed lookup. Use the operation metric for Redis
+   hit rates.
+
+These measurements use the application metrics quota independently of trace
+sampling. They add no cache spans or extra Redis commands. When introducing
+cache families, update the allowed names in `api/services/cache_service.py`.
 
 ## Automated traffic
 
@@ -102,8 +122,8 @@ reason wins.
 | `known_crawler` | Recognised crawler token in the user agent |
 | `webdriver` | Browser reports WebDriver control. The web SDK passes this hint in Sentry baggage to the API. |
 
-Detected automation gets zero trace sampling, no trace-linked profiles or
-browser replays, and separate counters in place of ordinary Sentry metrics.
+Detected automation gets zero trace sampling, no trace-linked profiles,
+and separate counters in place of ordinary Sentry metrics.
 Errors remain enabled with a `bot.reason` tag, subject to project inbound
 filters. Historical data is unchanged. Keep the exact browser match narrow
 and review it if the crawling pattern changes. These signals are spoofable

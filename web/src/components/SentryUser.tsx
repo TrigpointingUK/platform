@@ -1,12 +1,11 @@
 import { useAuth0 } from "@auth0/auth0-react";
 import * as Sentry from "@sentry/react";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useCurrentUser } from "../hooks/useCurrentUser";
 
 export default function SentryUser() {
   const { isAuthenticated, isLoading, user } = useAuth0();
   const { data, isSuccess } = useCurrentUser();
-  const previousId = useRef<number | undefined>(undefined);
 
   // Never attribute a cached profile to a different Auth0 session.
   const member =
@@ -17,14 +16,6 @@ export default function SentryUser() {
   const name = member?.name;
 
   useEffect(() => {
-    if (previousId.current !== undefined && previousId.current !== id) {
-      // Discard the old account's pending recording before buffering another.
-      const replay = Sentry.getReplay();
-      if (replay) {
-        void replay.stop({ flush: false }).then(() => replay.startBuffering());
-      }
-    }
-    previousId.current = id;
     if (id === undefined) {
       Sentry.setUser(null);
       return;

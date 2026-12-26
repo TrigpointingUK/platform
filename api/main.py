@@ -357,7 +357,12 @@ class AccessLoggingMiddleware(BaseHTTPMiddleware):
             status_code = response.status_code
 
             if settings.SENTRY_DSN:
-                record_request(request, status_code, duration_ms)
+                record_request(
+                    request,
+                    status_code,
+                    duration_ms,
+                    response.headers.get("X-Cache-Status"),
+                )
 
             # Log level based on status code
             if status_code >= 500:

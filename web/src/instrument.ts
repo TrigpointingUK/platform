@@ -47,23 +47,8 @@ if (dsn) {
           matchRoutes,
         }),
       );
-      // Keep trace propagation to the API, without buffering bot recordings.
-      if (botReason) return integrations;
-      return [
-        ...integrations,
-        Sentry.browserProfilingIntegration(),
-        Sentry.replayIntegration({
-          // A full-page Auth0 logout must not carry the replay across accounts.
-          stickySession: false,
-          maskAllText: false,
-          maskAllInputs: true,
-          blockAllMedia: false,
-          // Rich text editors render drafts as DOM text rather than input values.
-          block: ['[contenteditable="true"]'],
-          networkCaptureBodies: false,
-        }),
-        Sentry.replayCanvasIntegration(),
-      ];
+      if (!botReason) integrations.push(Sentry.browserProfilingIntegration());
+      return integrations;
     },
     dataCollection: {
       userInfo: false,
@@ -81,8 +66,9 @@ if (dsn) {
     tracePropagationTargets: apiBase
       ? [new URL(apiBase, location.origin).origin + "/"]
       : [],
+    // Keep Replay and ReplayCanvas unregistered so errors never buffer recordings.
     replaysSessionSampleRate: 0,
-    replaysOnErrorSampleRate: botReason ? 0 : 1,
+    replaysOnErrorSampleRate: 0,
   });
   if (botReason === "webdriver") {
     // The API can see the other signatures directly. Carry this browser-only

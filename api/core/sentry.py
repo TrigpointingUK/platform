@@ -23,6 +23,16 @@ _RULES = json.loads(
 )
 _CRAWLER_TOKENS = tuple(token.lower() for token in _RULES["crawlerTokens"])
 _BOT_REQUESTS = "trigpointing.bot_requests"
+_CACHE_STATUSES = {
+    "HIT",
+    "MISS",
+    "BYPASS",
+    "MISS-NO-CACHE",
+    "NOT-MODIFIED",
+    "REVALIDATED",
+    "REFRESHED",
+    "STALE",
+}
 
 
 def _bot_reason(headers: Headers) -> str | None:
@@ -116,7 +126,9 @@ def identify_member(member_id: str, username: str) -> None:
             span.set_attribute("user.name", identity["username"])
 
 
-def record_request(request: Request, status: int, duration_ms: float) -> None:
+def record_request(
+    request: Request, status: int, duration_ms: float, cache_status: str | None = None
+) -> None:
     """Use the matched route name, never the actual URL or search parameters."""
     route = getattr(request.scope.get("route"), "name", None) or "unmatched"
     if reason := getattr(request.state, "sentry_bot_reason", None):
@@ -124,11 +136,14 @@ def record_request(request: Request, status: int, duration_ms: float) -> None:
             _BOT_REQUESTS, 1, attributes={"route": route, "bot.reason": reason}
         )
         return
+    attributes: dict[str, str | int] = {"route": route, "status": status}
+    if cache_status is not None and cache_status in _CACHE_STATUSES:
+        attributes["cache.status"] = cache_status
     sentry_sdk.metrics.distribution(
         "http.server.request.duration",
         duration_ms,
         unit="millisecond",
-        attributes={"route": route, "status": status},
+        attributes=attributes,
     )
     if status < 300 and route in {
         "list_trigs",
@@ -138,6 +153,27 @@ def record_request(request: Request, status: int, duration_ms: float) -> None:
     }:
         sentry_sdk.metrics.count(
             "trigpointing.trigs.searched", 1, attributes={"route": route}
+        )
+
+
+def record_cache_operation(
+    family: str, operation: str, outcome: str, duration_ms: float, size: int | None
+) -> None:
+    """Count duration samples by outcome to measure hit rate without a second counter."""
+    attributes = {
+        "cache.family": family,
+        "cache.operation": operation,
+        "cache.outcome": outcome,
+    }
+    sentry_sdk.metrics.distribution(
+        "trigpointing.cache.duration",
+        duration_ms,
+        unit="millisecond",
+        attributes=attributes,
+    )
+    if size is not None:
+        sentry_sdk.metrics.distribution(
+            "trigpointing.cache.item_size", size, unit="byte", attributes=attributes
         )
 
 

@@ -159,3 +159,48 @@ def test_member_identity_excludes_email_and_auth0_names(username):
     ):
         identify_member("42", username)
     set_user.assert_called_once_with({"id": "42"})
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        "HIT",
+        "MISS",
+        "BYPASS",
+        "REVALIDATED",
+        "REFRESHED",
+        "STALE",
+        "NOT-MODIFIED",
+        "MISS-NO-CACHE",
+        "private:42",
+    ],
+)
+async def test_cache_status_reaches_request_metric_without_cache_key(status):
+    from starlette.responses import Response
+
+    from api.main import AccessLoggingMiddleware
+
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/trigs/42",
+            "headers": [],
+            "route": Route(
+                "/trigs/{id}", endpoint=lambda request: None, name="get_trig"
+            ),
+        }
+    )
+
+    async def respond(request):
+        return Response(headers={"X-Cache-Status": status, "X-Cache-Key": "private:42"})
+
+    with (
+        patch.object(settings, "SENTRY_DSN", "https://test@example.invalid/1"),
+        patch("api.core.sentry.sentry_sdk.metrics") as metrics,
+    ):
+        await AccessLoggingMiddleware(respond).dispatch(request, respond)
+    attributes = {"route": "get_trig", "status": 200}
+    if status != "private:42":
+        attributes["cache.status"] = status
+    assert metrics.distribution.call_args.kwargs["attributes"] == attributes

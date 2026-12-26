@@ -4,7 +4,7 @@ import { suspectedUserAgent } from "../../res/sentry_bots.json";
 const { init, replayIntegration, browserProfilingIntegration, count } = vi.hoisted(() => ({
   init: vi.fn(),
   replayIntegration: vi.fn(() => ({ name: "Replay" })),
-  browserProfilingIntegration: vi.fn(),
+  browserProfilingIntegration: vi.fn(() => ({ name: "BrowserProfiling" })),
   count: vi.fn(),
 }));
 vi.mock("@sentry/react", () => ({
@@ -13,7 +13,7 @@ vi.mock("@sentry/react", () => ({
   replayCanvasIntegration: () => ({ name: "ReplayCanvas" }),
   browserProfilingIntegration,
   metrics: { count },
-  reactRouterBrowserTracingIntegration: vi.fn(),
+  reactRouterBrowserTracingIntegration: () => ({ name: "BrowserTracing" }),
   wrapCreateBrowserRouter: (create: unknown) => create,
   reactErrorHandler: vi.fn(),
   logger: { info: vi.fn() },
@@ -58,23 +58,17 @@ describe("Sentry browser setup", () => {
     expect(init).not.toHaveBeenCalled();
   });
 
-  it("records canvases alongside Replay while protecting form values and drafts", async () => {
+  it("keeps tracing and profiling without recording sessions or canvases on errors", async () => {
     vi.stubEnv("VITE_SENTRY_DSN", "https://test@example.invalid/1");
     await import("./instrument");
-    const integrations = init.mock.calls[0][0].integrations([]);
-    expect(integrations).toEqual(expect.arrayContaining([
-      { name: "Replay" },
-      { name: "ReplayCanvas" },
-    ]));
-    expect(browserProfilingIntegration).toHaveBeenCalledOnce();
-    expect(replayIntegration).toHaveBeenCalledWith(expect.objectContaining({
-      stickySession: false,
-      maskAllText: false,
-      blockAllMedia: false,
-      maskAllInputs: true,
-      networkCaptureBodies: false,
-      block: expect.arrayContaining(['[contenteditable="true"]']),
-    }));
+    const options = init.mock.calls[0][0];
+    expect(options.integrations([])).toEqual([
+      { name: "BrowserTracing" },
+      { name: "BrowserProfiling" },
+    ]);
+    expect(options.replaysSessionSampleRate).toBe(0);
+    expect(options.replaysOnErrorSampleRate).toBe(0);
+    expect(replayIntegration).not.toHaveBeenCalled();
   });
 
   it("counts each page once by route template, without IDs or search strings", async () => {
@@ -164,7 +158,7 @@ describe("Sentry browser setup", () => {
       profileLifecycle: "trace",
       tracePropagationTargets: [apiBase + "/"],
       replaysSessionSampleRate: 0,
-      replaysOnErrorSampleRate: 1,
+      replaysOnErrorSampleRate: 0,
       dataCollection: expect.objectContaining({ urlQueryParams: false }),
     }));
   });
