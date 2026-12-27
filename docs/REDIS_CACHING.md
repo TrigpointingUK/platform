@@ -142,7 +142,7 @@ Cache invalidation hooks added to:
 | Endpoint | TTL | Cache Key Pattern | Invalidated On |
 |----------|-----|-------------------|----------------|
 | `/v1/trigs/{trig_id}/map` | 4 hours | `trig:{id}:map:params_{hash}:v1` | Logs for this trig (shows logged status) |
-| `/v1/users/{user_id}/map` | 4 hours | `user:{id}:map:params_{hash}:v2` | User's logs change |
+| `/v1/users/{user_id}/map` | 4 hours configured | `user:{id}:map:params_{hash}:v1` | The decorator skips storing streaming PNG responses |
 
 ## Cache Management
 
