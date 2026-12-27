@@ -7,7 +7,7 @@ from datetime import date as DateType
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from sqlalchemy import Float, asc, cast, desc, func, text
+from sqlalchemy import Float, asc, cast, desc, func, select, text
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
@@ -223,23 +223,19 @@ def list_logs_filtered(
 
     # Exclude logs for trigpoints already found by user (show only unlogged trigs)
     if exclude_found_by_user_id is not None:
-        found_trigs_subquery = (
-            db.query(TLog.trig_id)
-            .filter(TLog.user_id == exclude_found_by_user_id)
+        found_trigs = (
+            select(TLog.trig_id)
+            .where(TLog.user_id == exclude_found_by_user_id)
             .distinct()
-            .subquery()
         )
-        q = q.filter(~TLog.trig_id.in_(found_trigs_subquery))  # type: ignore[arg-type]
+        q = q.filter(~TLog.trig_id.in_(found_trigs))
 
     # Include ONLY logs for trigpoints found by user (show only logged trigs)
     if only_found_by_user_id is not None:
-        found_trigs_subquery = (
-            db.query(TLog.trig_id)
-            .filter(TLog.user_id == only_found_by_user_id)
-            .distinct()
-            .subquery()
+        found_trigs = (
+            select(TLog.trig_id).where(TLog.user_id == only_found_by_user_id).distinct()
         )
-        q = q.filter(TLog.trig_id.in_(found_trigs_subquery))  # type: ignore[arg-type]
+        q = q.filter(TLog.trig_id.in_(found_trigs))
 
     # Filter by distance from center point
     if center_lat is not None and center_lon is not None and max_km is not None:
@@ -373,23 +369,19 @@ def count_logs_filtered(
 
     # Exclude logs for trigpoints already found by user (show only unlogged trigs)
     if exclude_found_by_user_id is not None:
-        found_trigs_subquery = (
-            db.query(TLog.trig_id)
-            .filter(TLog.user_id == exclude_found_by_user_id)
+        found_trigs = (
+            select(TLog.trig_id)
+            .where(TLog.user_id == exclude_found_by_user_id)
             .distinct()
-            .subquery()
         )
-        q = q.filter(~TLog.trig_id.in_(found_trigs_subquery))  # type: ignore[arg-type]
+        q = q.filter(~TLog.trig_id.in_(found_trigs))
 
     # Include ONLY logs for trigpoints found by user (show only logged trigs)
     if only_found_by_user_id is not None:
-        found_trigs_subquery = (
-            db.query(TLog.trig_id)
-            .filter(TLog.user_id == only_found_by_user_id)
-            .distinct()
-            .subquery()
+        found_trigs = (
+            select(TLog.trig_id).where(TLog.user_id == only_found_by_user_id).distinct()
         )
-        q = q.filter(TLog.trig_id.in_(found_trigs_subquery))  # type: ignore[arg-type]
+        q = q.filter(TLog.trig_id.in_(found_trigs))
 
     # Filter by distance from center point
     if center_lat is not None and center_lon is not None and max_km is not None:
