@@ -117,12 +117,11 @@ export default function FindTrigs() {
     () => searchParams.get("areaName") || null
   );
   
-  // Distance filter state (null means no limit)
-  // Default to 200km for performance - prevents slow full-table scans
-  const DEFAULT_MAX_KM = 200;
+  // Distance filter state (null means no limit, which is the default and is
+  // left out of the URL)
   const [maxKm, setMaxKm] = useState<number | null>(() => {
-    const km = searchParams.get("maxKm");
-    return km ? parseInt(km, 10) : DEFAULT_MAX_KM;
+    const km = parseInt(searchParams.get("maxKm") || "", 10);
+    return km > 0 ? km : null;
   });
   
   // Fetch areas containing the current location
