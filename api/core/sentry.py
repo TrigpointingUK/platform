@@ -1,6 +1,7 @@
 """Optional Sentry monitoring for the API."""
 
 import json
+from contextvars import ContextVar
 from pathlib import Path
 from random import random
 from time import perf_counter
@@ -12,11 +13,14 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from starlette.datastructures import Headers
 from starlette.requests import Request
+from starlette.routing import Match, Router
+from starlette.types import Scope
 
 from api.core.config import Settings, settings
 
 if TYPE_CHECKING:
     from sentry_sdk._types import Hint, Metric, SamplingContext
+    from sentry_sdk.traces import Span
 
 
 _RULES = json.loads(
@@ -26,6 +30,7 @@ _CRAWLER_TOKENS = tuple(token.lower() for token in _RULES["crawlerTokens"])
 _OBSERVED_AGENTS = {ua: reason for reason, ua in _RULES["observedUserAgents"].items()}
 _BOT_REQUESTS = "trigpointing.bot_requests"
 _DISTRIBUTION_SAMPLE_RATE = 0.1
+_MAX_PENDING_SPANS = 1000
 _CACHE_STATUSES = {
     "HIT",
     "MISS",
@@ -89,21 +94,75 @@ def _filter_metric(metric: "Metric", hint: "Hint") -> "Metric | None":
     return metric
 
 
-def initialize_sentry(settings: Settings) -> None:
+def _unmatched(router: Router, scope: Scope) -> bool:
+    # Preflights can be answered by CORS without reaching the router.
+    if scope["method"] == "OPTIONS":
+        return False
+    path = scope["path"]
+    paths = [path]
+    if router.redirect_slashes and path != "/":
+        paths.append(path.rstrip("/") if path.endswith("/") else path + "/")
+    for candidate in paths:
+        probe = dict(scope, path=candidate)
+        # Partial matches are method errors (405), not missing routes.
+        if any(route.matches(probe)[0] != Match.NONE for route in router.routes):
+            return False
+    return True
+
+
+_pending_spans: ContextVar[list[tuple["Span", sentry_sdk.Scope]] | None] = ContextVar(
+    "pending_http_spans", default=None
+)
+
+
+class _APIClient(sentry_sdk.Client):
+    """Filter before Sentry 3.1 queues spans. before_send_span cannot drop them."""
+
+    def _capture_span(self, span: "Span | None", scope: sentry_sdk.Scope) -> None:
+        if span is None:
+            return
+        segment = span._segment
+        attributes = segment.get_attributes()
+        if attributes.get("sentry.op") != "http.server":
+            return super()._capture_span(span, scope)
+
+        status = attributes.get("http.response.status_code")
+        pending = _pending_spans.get()
+        if pending is not None and span is segment:
+            # Only the request span drains the buffer shared by child tasks.
+            _pending_spans.set(None)
+            if status != 404:
+                for child, child_scope in pending:
+                    super()._capture_span(child, child_scope)
+            pending.clear()
+        elif pending is not None and status is None and segment.end_timestamp is None:
+            # Keep the original scope for spans that finish before response headers.
+            if len(pending) < _MAX_PENDING_SPANS:
+                pending.append((span, scope))
+            return
+        if status != 404:
+            super()._capture_span(span, scope)
+
+
+def initialize_sentry(settings: Settings, router: Router | None = None) -> None:
     if not settings.SENTRY_DSN:
         return
 
     def sample_trace(context: "SamplingContext") -> float:
         # Sampling happens before application middleware, even for direct API calls.
+        parent = context.get("parent_sampled")
+        if parent is False:
+            return 0.0
         scope = context.get("asgi_scope")
         if scope and _bot_reason(Headers(raw=scope.get("headers", []))):
             return 0.0
-        parent = context.get("parent_sampled")
-        if parent is not None:
-            return float(parent)
-        return 1.0 if settings.ENVIRONMENT == "development" else 0.1
+        if scope and scope.get("type") == "http":
+            if router is not None and _unmatched(router, scope):
+                return 0.0
+            _pending_spans.set([])
+        return 1.0 if parent or settings.ENVIRONMENT == "development" else 0.1
 
-    sentry_sdk.init(
+    client = _APIClient(
         dsn=settings.SENTRY_DSN,
         environment=settings.ENVIRONMENT,
         release=settings.SENTRY_RELEASE or None,
@@ -127,6 +186,7 @@ def initialize_sentry(settings: Settings) -> None:
             "gen_ai": {"inputs": False, "outputs": False},
         },
     )
+    sentry_sdk.get_global_scope().set_client(client)
     sentry_sdk.logger.info("API monitoring initialized")
 
 
