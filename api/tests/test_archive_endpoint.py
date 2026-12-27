@@ -317,7 +317,7 @@ class TestArchiveUnsubscribe:
         qs = urlencode({"uid": user.id, "token": token})
         response = client.post(
             f"/v1/users/archive-unsubscribe?{qs}",
-            data="List-Unsubscribe=One-Click",
+            content="List-Unsubscribe=One-Click",
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
         assert response.status_code == 200
@@ -331,7 +331,7 @@ class TestArchiveUnsubscribe:
         qs = urlencode({"uid": user.id, "token": token})
         response = client.post(
             f"/v1/users/archive-unsubscribe?{qs}",
-            data="",
+            content="",
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
         assert response.status_code == 400
