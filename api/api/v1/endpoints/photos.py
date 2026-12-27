@@ -88,6 +88,11 @@ def resolve_photo_licence(licence: Optional[str], user: User) -> str:
     return preference if preference in VALID_PHOTO_LICENCES else "N"
 
 
+def photo_type_or_other(photo_type: object) -> str:
+    """Return the photo's type, or 'O' (other) for older photos without one."""
+    return str(photo_type or "").strip() or "O"
+
+
 @router.get("", openapi_extra=openapi_lifecycle("beta"))
 @cached(resource_type="photos", ttl=3600, subresource="list")  # 1 hour
 def list_photos(
@@ -123,15 +128,15 @@ def list_photos(
                 "user_id": (
                     int(tlog.user_id) if tlog and tlog.user_id is not None else 0
                 ),
-                "type": str(p.type),
+                "type": photo_type_or_other(p.type),
                 "filesize": int(p.filesize),
                 "height": int(p.height),
                 "width": int(p.width),
                 "icon_filesize": int(p.icon_filesize),
                 "icon_height": int(p.icon_height),
                 "icon_width": int(p.icon_width),
-                "caption": str(p.name),
-                "text_desc": str(p.text_desc),
+                "caption": str(p.name or ""),
+                "text_desc": str(p.text_desc or ""),
                 "license": str(p.public_ind),
                 "photo_url": join_url(base_url, str(p.filename)),
                 "icon_url": join_url(base_url, str(p.icon_filename)),
@@ -532,15 +537,15 @@ def get_photo(photo_id: int, db: Session = Depends(get_db)):
         "id": photo.id,
         "log_id": photo.tlog_id,
         "user_id": int(tlog.user_id) if tlog and tlog.user_id is not None else 0,
-        "type": str(photo.type),
+        "type": photo_type_or_other(photo.type),
         "filesize": int(photo.filesize),
         "height": int(photo.height),
         "width": int(photo.width),
         "icon_filesize": int(photo.icon_filesize),
         "icon_height": int(photo.icon_height),
         "icon_width": int(photo.icon_width),
-        "caption": str(photo.name),
-        "text_desc": str(photo.text_desc),
+        "caption": str(photo.name or ""),
+        "text_desc": str(photo.text_desc or ""),
         "license": str(photo.public_ind),
         "photo_url": join_url(base_url, str(photo.filename)),
         "icon_url": join_url(base_url, str(photo.icon_filename)),
@@ -618,15 +623,15 @@ def update_photo(
         "id": updated.id,
         "log_id": updated.tlog_id,
         "user_id": int(tlog.user_id) if tlog.user_id is not None else 0,
-        "type": str(updated.type),
+        "type": photo_type_or_other(updated.type),
         "filesize": int(updated.filesize),
         "height": int(updated.height),
         "width": int(updated.width),
         "icon_filesize": int(updated.icon_filesize),
         "icon_height": int(updated.icon_height),
         "icon_width": int(updated.icon_width),
-        "caption": str(updated.name),
-        "text_desc": str(updated.text_desc),
+        "caption": str(updated.name or ""),
+        "text_desc": str(updated.text_desc or ""),
         "license": str(updated.public_ind),
         "photo_url": join_url(base_url, str(updated.filename)),
         "icon_url": join_url(base_url, str(updated.icon_filename)),
@@ -1069,15 +1074,15 @@ def rotate_photo(
         "id": updated_photo.id,
         "log_id": updated_photo.tlog_id,
         "user_id": int(tlog.user_id) if tlog.user_id is not None else 0,
-        "type": str(updated_photo.type),
+        "type": photo_type_or_other(updated_photo.type),
         "filesize": int(updated_photo.filesize),
         "height": int(updated_photo.height),
         "width": int(updated_photo.width),
         "icon_filesize": int(updated_photo.icon_filesize),
         "icon_height": int(updated_photo.icon_height),
         "icon_width": int(updated_photo.icon_width),
-        "caption": str(updated_photo.name),
-        "text_desc": str(updated_photo.text_desc),
+        "caption": str(updated_photo.name or ""),
+        "text_desc": str(updated_photo.text_desc or ""),
         "license": str(updated_photo.public_ind),
         "photo_url": join_url(base_url, str(updated_photo.filename)),
         "icon_url": join_url(base_url, str(updated_photo.icon_filename)),

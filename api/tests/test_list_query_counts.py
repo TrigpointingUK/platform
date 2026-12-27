@@ -100,22 +100,27 @@ def _trig(make_trig):
     return make_trig(name=f"Trig {key}")
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        "/v1/trigs/{trig}/photos?limit=50",
-        "/v1/users/{user}/photos?limit=50",
-        "/v1/photos?limit=50&trig_id={trig}",
-        "/v1/photos?limit=50&user_id={user}",
-        "/v1/logs/{log}/photos?limit=50",
-        "/v1/logs/{log}?include=photos",
-        "/v1/trigs/{trig}/logs?include=photos&limit=50",
-        "/v1/users/{user}/logs?include=photos&limit=50",
-        "/v1/logs?include=photos&limit=50&trig_id={trig}",
-        "/v1/logs?include=photos&limit=50&user_id={user}",
-        "/v1/logs?include=photos&mode=recent&limit=50",
-    ],
-)
+PHOTO_PATHS = [
+    "/v1/trigs/{trig}/photos?limit=50",
+    "/v1/users/{user}/photos?limit=50",
+    "/v1/photos?limit=50&trig_id={trig}",
+    "/v1/photos?limit=50&user_id={user}",
+    "/v1/logs/{log}/photos?limit=50",
+    "/v1/logs/{log}?include=photos",
+    "/v1/trigs/{trig}/logs?include=photos&limit=50",
+    "/v1/users/{user}/logs?include=photos&limit=50",
+    "/v1/logs?include=photos&limit=50&trig_id={trig}",
+    "/v1/logs?include=photos&limit=50&user_id={user}",
+    "/v1/logs?include=photos&mode=recent&limit=50",
+]
+
+
+def _photos(body):
+    rows = body.get("items", [body])
+    return [p for row in rows for p in row.get("photos", [row])]
+
+
+@pytest.mark.parametrize("path", PHOTO_PATHS)
 def test_query_count_is_constant(
     path, get, add_log, add_photo, servers, make_user, make_trig
 ):
@@ -137,12 +142,24 @@ def test_query_count_is_constant(
     assert log.id == log_id
     after, queries_after = get(url)
 
-    def photos(body):
-        rows = body.get("items", [body])
-        return [p for row in rows for p in row.get("photos", [row])]
-
-    assert len(photos(after)) >= len(photos(before)) + 3
+    assert len(_photos(after)) >= len(_photos(before)) + 3
     assert queries_after == queries_before
+
+
+@pytest.mark.parametrize("path", [*PHOTO_PATHS, "/v1/photos/{photo}"])
+def test_missing_photo_details_are_not_returned_as_none(
+    path, get, add_log, add_photo, servers, make_user, make_trig
+):
+    """Older photos can have no type, caption or description."""
+    user, trig = make_user(), _trig(make_trig)
+    log = add_log(trig, user)
+    photo = add_photo(log, server_id=servers[0], type=None, name=None, text_desc=None)
+    url = path.format(user=user.id, trig=trig.id, log=log.id, photo=photo.id)
+    photo_id = photo.id
+
+    found = [p for p in _photos(get(url)[0]) if p["id"] == photo_id]
+
+    assert [(p["type"], p["caption"], p["text_desc"]) for p in found] == [("O", "", "")]
 
 
 def test_photo_lists_match_each_photo_to_its_own_rows(
@@ -172,11 +189,11 @@ def test_photo_lists_match_each_photo_to_its_own_rows(
         }
     trig_id, user_id = trig.id, user.id
 
-    for path, key, value, blank_type in (
-        (f"/v1/trigs/{trig_id}/photos", "trig_id", trig_id, "O"),
-        (f"/v1/users/{user_id}/photos", "user_id", user_id, "O"),
-        (f"/v1/photos?trig_id={trig_id}", "trig_id", trig_id, " "),
-        (f"/v1/photos?user_id={user_id}", "user_id", user_id, " "),
+    for path, key, value in (
+        (f"/v1/trigs/{trig_id}/photos", "trig_id", trig_id),
+        (f"/v1/users/{user_id}/photos", "user_id", user_id),
+        (f"/v1/photos?trig_id={trig_id}", "trig_id", trig_id),
+        (f"/v1/photos?user_id={user_id}", "user_id", user_id),
     ):
         items = get(path)[0]["items"]
         wanted = {i: row for i, row in expected.items() if row[key] == value}
@@ -184,7 +201,7 @@ def test_photo_lists_match_each_photo_to_its_own_rows(
         for photo in items:
             row = wanted[photo["id"]]
             assert {k: photo[k] for k in row} == row
-            assert photo["type"] == blank_type
+            assert photo["type"] == "O"
 
 
 def test_log_lists_group_photos_newest_first(

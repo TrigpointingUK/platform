@@ -10,6 +10,7 @@ import Button from "../components/ui/Button";
 import { useInfiniteLogs } from "../hooks/useInfiniteLogs";
 import { useAreasContaining } from "../hooks/useAreasContaining";
 import { useUserProfile, updateUserProfile } from "../hooks/useUserProfile";
+import { useStatusSelection } from "../hooks/useStatusSelection";
 import { useConditions, buildConditionMap } from "../hooks/useConditions";
 import { conditionsDisagree as checkConditionsDisagree } from "../lib/conditionUtils";
 import { LocationSearch } from "../components/trigs/LocationSearch";
@@ -21,20 +22,10 @@ import { DateRangePicker, type DateRange } from "../components/ui/DateRangePicke
 import AddToListButton from "../components/lists/AddToListButton";
 import type { Log } from "../hooks/useInfiniteLogs";
 
-// All status levels (default: all enabled)
+// All status levels
 const ALL_STATUSES = [10, 20, 30, 40, 50, 60];
 
-// Reverse mapping: group code to status ID
-const GROUP_CODE_TO_STATUS_ID: Record<string, number> = {
-  PILLAR: 10,
-  FBM: 20,
-  SURVEY_MARK: 30,
-  INTERSECTED: 40,
-  ACTIVE: 50,
-  OTHER: 60,
-};
-
-// Forward mapping: status ID to group code
+// Status ID to group code
 const STATUS_ID_TO_GROUP_CODE: Record<number, string> = {
   10: "PILLAR",
   20: "FBM",
@@ -116,7 +107,7 @@ export default function Logs() {
   const queryClient = useQueryClient();
   const [isFilterCollapsed, setIsFilterCollapsed] = useState(true);
 
-  // Fetch user profile to get default_groups preference
+  // Fetch user profile to get display preferences
   const { data: userProfile } = useUserProfile("me");
 
   // Fetch conditions for disagreement checking
@@ -133,25 +124,8 @@ export default function Logs() {
   // Fetch filtered user profile if filtering by user (for the header name)
   const { data: filteredUserProfile } = useUserProfile(userId ? userId.toString() : "");
 
-  // Track if statuses have been initialized from user profile
-  const statusesInitializedRef = useRef(false);
-
   // Track if showTrigCondition has been initialized from user profile
   const showTrigConditionInitializedRef = useRef(false);
-
-  // Compute preferred statuses from user profile
-  // Uses default_categories (list of category codes) from ui_prefs
-  const preferredStatuses = useMemo(() => {
-    const defaultCategories = userProfile?.prefs?.ui_prefs?.default_categories;
-    if (defaultCategories && defaultCategories.length > 0) {
-      return defaultCategories
-        .map((code: string) => GROUP_CODE_TO_STATUS_ID[code])
-        .filter((id: number | undefined): id is number => id !== undefined);
-    }
-    
-    // Default is PILLAR + FBM only for guests and users without preferences
-    return [10, 20]; // PILLAR, FBM
-  }, [userProfile?.prefs?.ui_prefs?.default_categories]);
 
   // Filter state - parse from URL or use defaults
   const [centerLat, setCenterLat] = useState<number | null>(() => {
@@ -165,26 +139,7 @@ export default function Logs() {
   const [locationName, setLocationName] = useState<string>(
     () => searchParams.get("location") || ""
   );
-  const [selectedStatuses, setSelectedStatuses] = useState<number[]>(() => {
-    const statuses = searchParams.get("statuses");
-    if (statuses) return statuses.split(",").map(Number);
-    // Default to PILLAR + FBM only (user profile may not be loaded yet)
-    return ALL_STATUSES.filter((s) => s <= 20);
-  });
-
-  // Initialize selected statuses from user preference when profile loads (once)
-  useEffect(() => {
-    // Only apply user preference if no URL params are set and not already initialized
-    if (
-      !searchParams.get("statuses") &&
-      preferredStatuses.length > 0 &&
-      !statusesInitializedRef.current
-    ) {
-      statusesInitializedRef.current = true;
-       
-      setSelectedStatuses(preferredStatuses);
-    }
-  }, [preferredStatuses, searchParams]);
+  const { selectedStatuses, statusesParam, toggleStatus, setStatuses } = useStatusSelection();
   const [selectedAreaId, setSelectedAreaId] = useState<number | null>(() => {
     const areaId = searchParams.get("areaId");
     return areaId ? parseInt(areaId, 10) : null;
@@ -286,8 +241,8 @@ export default function Logs() {
       }
     }
 
-    if (selectedStatuses.length !== ALL_STATUSES.length) {
-      params.set("statuses", selectedStatuses.join(","));
+    if (statusesParam !== null) {
+      params.set("statuses", statusesParam);
     }
 
     if (selectedAreaId !== null) {
@@ -330,7 +285,7 @@ export default function Logs() {
     centerLat,
     centerLon,
     locationName,
-    selectedStatuses,
+    statusesParam,
     selectedAreaId,
     selectedAreaName,
     maxKm,
@@ -400,21 +355,11 @@ export default function Logs() {
     []
   );
 
-  const handleToggleStatus = useCallback((statusId: number) => {
-    setSelectedStatuses((prev) => {
-      if (prev.includes(statusId)) {
-        return prev.filter((s) => s !== statusId);
-      } else {
-        return [...prev, statusId];
-      }
-    });
-  }, []);
-
   const handleClearFilters = useCallback(() => {
     setCenterLat(null);
     setCenterLon(null);
     setLocationName("");
-    setSelectedStatuses(ALL_STATUSES);
+    setStatuses(ALL_STATUSES);
     setSelectedAreaId(null);
     setSelectedAreaName(null);
     setMaxKm(null);
@@ -424,7 +369,7 @@ export default function Logs() {
     setShowOnlyDisagreements(false);
     // Note: showTrigCondition is a user pref, not a filter - don't reset it
     // Note: We intentionally do NOT clear userId, as that's a context rather than a filter
-  }, []);
+  }, [setStatuses]);
 
   // Handle toggling showTrigCondition - updates local state and saves to user prefs
   const handleToggleShowTrigCondition = useCallback(
@@ -749,7 +694,7 @@ export default function Logs() {
                 </label>
                 <StatusFilter
                   selectedStatuses={selectedStatuses}
-                  onToggleStatus={handleToggleStatus}
+                  onToggleStatus={toggleStatus}
                 />
               </div>
 

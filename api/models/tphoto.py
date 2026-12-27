@@ -38,7 +38,8 @@ class TPhoto(Base):
     )
 
     # Photo type: e.g., 'T' (trig), 'F' (FB), 'L' (landscape), etc.
-    type = Column(CHAR(1), nullable=False)
+    # NULL on about 10,000 older photos, mostly uploaded by the old Android app.
+    type = Column(CHAR(1), nullable=True)
 
     # Filenames are relative to the server base URL and path
     filename = Column(String(255), nullable=False)
@@ -53,8 +54,9 @@ class TPhoto(Base):
     icon_width = Column(Integer, nullable=False)
 
     # Metadata
-    name = Column(String(80), nullable=False)
-    text_desc = Column(Text, nullable=False)
+    # Both NULL on many older photos.
+    name = Column(String(80), nullable=True)
+    text_desc = Column(Text, nullable=True)
     ip_addr = Column(String(15), nullable=False)
     public_ind = Column(CHAR(1), nullable=False)  # 'Y' or 'N'
     deleted_ind = Column(CHAR(1), nullable=False)  # 'Y' or 'N' (soft delete)
