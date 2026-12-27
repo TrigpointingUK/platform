@@ -12,6 +12,7 @@ import uuid
 from unittest.mock import patch
 
 import pytest
+import sentry_sdk
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
@@ -138,7 +139,9 @@ def test_get_user_auth0_id_helper(bound_victim: User, db: Session):
 def test_sentry_receives_only_verified_member_identity(db, bound_victim, mode):
     from api.api.deps import get_token_context, require_scopes
 
+    # Direct dependency calls bypass the SDK's per-request ASGI scope.
     with (
+        sentry_sdk.isolation_scope() as scope,
         _token_for(bound_victim.auth0_user_id),
         patch("api.core.sentry.sentry_sdk.is_initialized", return_value=True),
         patch("api.core.sentry.sentry_sdk.set_user") as set_user,
@@ -150,6 +153,7 @@ def test_sentry_receives_only_verified_member_identity(db, bound_victim, mode):
             get_current_user(db=db, credentials=_bearer())
         else:
             get_current_user_optional(db=db, credentials=_bearer())
+        assert scope.apply_to_event({}, {}).get("tags", {})["visitor.type"] == "member"
 
     set_user.assert_called_once_with(
         {"id": str(bound_victim.id), "username": bound_victim.name}
