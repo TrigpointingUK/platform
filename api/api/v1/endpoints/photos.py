@@ -88,6 +88,11 @@ def resolve_photo_licence(licence: Optional[str], user: User) -> str:
     return preference if preference in VALID_PHOTO_LICENCES else "N"
 
 
+def photo_type_or_other(photo_type: object) -> str:
+    """Return the photo's type, or 'O' (other) for older photos without one."""
+    return str(photo_type or "").strip() or "O"
+
+
 @router.get("", openapi_extra=openapi_lifecycle("beta"))
 @cached(resource_type="photos", ttl=3600, subresource="list")  # 1 hour
 def list_photos(
@@ -123,7 +128,7 @@ def list_photos(
                 "user_id": (
                     int(tlog.user_id) if tlog and tlog.user_id is not None else 0
                 ),
-                "type": str(p.type),
+                "type": photo_type_or_other(p.type),
                 "filesize": int(p.filesize),
                 "height": int(p.height),
                 "width": int(p.width),
@@ -532,7 +537,7 @@ def get_photo(photo_id: int, db: Session = Depends(get_db)):
         "id": photo.id,
         "log_id": photo.tlog_id,
         "user_id": int(tlog.user_id) if tlog and tlog.user_id is not None else 0,
-        "type": str(photo.type),
+        "type": photo_type_or_other(photo.type),
         "filesize": int(photo.filesize),
         "height": int(photo.height),
         "width": int(photo.width),
@@ -618,7 +623,7 @@ def update_photo(
         "id": updated.id,
         "log_id": updated.tlog_id,
         "user_id": int(tlog.user_id) if tlog.user_id is not None else 0,
-        "type": str(updated.type),
+        "type": photo_type_or_other(updated.type),
         "filesize": int(updated.filesize),
         "height": int(updated.height),
         "width": int(updated.width),
@@ -1069,7 +1074,7 @@ def rotate_photo(
         "id": updated_photo.id,
         "log_id": updated_photo.tlog_id,
         "user_id": int(tlog.user_id) if tlog.user_id is not None else 0,
-        "type": str(updated_photo.type),
+        "type": photo_type_or_other(updated_photo.type),
         "filesize": int(updated_photo.filesize),
         "height": int(updated_photo.height),
         "width": int(updated_photo.width),

@@ -38,7 +38,8 @@ class TPhoto(Base):
     )
 
     # Photo type: e.g., 'T' (trig), 'F' (FB), 'L' (landscape), etc.
-    type = Column(CHAR(1), nullable=False)
+    # NULL on about 10,000 older photos, mostly uploaded by the old Android app.
+    type = Column(CHAR(1), nullable=True)
 
     # Filenames are relative to the server base URL and path
     filename = Column(String(255), nullable=False)

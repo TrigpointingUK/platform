@@ -220,6 +220,21 @@ class TestListPhotos:
         photo_ids = [p["id"] for p in data["items"]]
         assert photo.id in photo_ids
 
+    @pytest.mark.parametrize("missing_type", [None, " "])
+    def test_photo_without_a_type_reads_as_other(
+        self, client: TestClient, photo_test_data, db, missing_type
+    ):
+        """Photos with no type are returned as 'O' (other), singly and in lists."""
+        photo = photo_test_data["photo"]
+        photo.type = missing_type
+        db.commit()
+
+        single = client.get(f"/v1/photos/{photo.id}")
+        listed = client.get(f"/v1/photos?log_id={photo.tlog_id}")
+
+        assert single.json()["type"] == "O"
+        assert [item["type"] for item in listed.json()["items"]] == ["O"]
+
     def test_list_photos_pagination(self, client: TestClient, db):
         """Test photo list pagination."""
         response = client.get("/v1/photos?skip=0&limit=5")
@@ -248,6 +263,23 @@ class TestUpdatePhoto:
         assert response.status_code == 200
         data = response.json()
         assert data["caption"] == "Updated Caption"
+
+    def test_update_photo_without_a_type(self, client: TestClient, photo_test_data, db):
+        """Older photos have no type; editing only the caption still succeeds."""
+        photo = photo_test_data["photo"]
+        owner = photo_test_data["owner"]
+        photo.type = None
+        db.commit()
+
+        response = client.patch(
+            f"/v1/photos/{photo.id}",
+            json={"caption": "New caption"},
+            headers={"Authorization": f"Bearer auth0_user_{owner.id}"},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["type"] == "O"
+        assert response.json()["caption"] == "New caption"
 
     def test_update_photo_not_owner_denied(
         self, client: TestClient, photo_test_data, db

@@ -172,11 +172,11 @@ def test_photo_lists_match_each_photo_to_its_own_rows(
         }
     trig_id, user_id = trig.id, user.id
 
-    for path, key, value, blank_type in (
-        (f"/v1/trigs/{trig_id}/photos", "trig_id", trig_id, "O"),
-        (f"/v1/users/{user_id}/photos", "user_id", user_id, "O"),
-        (f"/v1/photos?trig_id={trig_id}", "trig_id", trig_id, " "),
-        (f"/v1/photos?user_id={user_id}", "user_id", user_id, " "),
+    for path, key, value in (
+        (f"/v1/trigs/{trig_id}/photos", "trig_id", trig_id),
+        (f"/v1/users/{user_id}/photos", "user_id", user_id),
+        (f"/v1/photos?trig_id={trig_id}", "trig_id", trig_id),
+        (f"/v1/photos?user_id={user_id}", "user_id", user_id),
     ):
         items = get(path)[0]["items"]
         wanted = {i: row for i, row in expected.items() if row[key] == value}
@@ -184,7 +184,7 @@ def test_photo_lists_match_each_photo_to_its_own_rows(
         for photo in items:
             row = wanted[photo["id"]]
             assert {k: photo[k] for k in row} == row
-            assert photo["type"] == blank_type
+            assert photo["type"] == "O"
 
 
 def test_log_lists_group_photos_newest_first(

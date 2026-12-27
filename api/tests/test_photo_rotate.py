@@ -98,12 +98,14 @@ def seed_user_and_tlog(db: Session) -> tuple[User, TLog]:
     return user, tlog
 
 
-def create_sample_photo(db: Session, tlog_id: int) -> TPhoto:
+def create_sample_photo(
+    db: Session, tlog_id: int, photo_type: str | None = "T"
+) -> TPhoto:
     """Create a test photo with auto-generated ID."""
     photo = TPhoto(
         tlog_id=tlog_id,
         server_id=1,
-        type="T",
+        type=photo_type,
         filename="000/P00001.jpg",
         filesize=100,
         height=100,
@@ -194,6 +196,29 @@ class TestPhotoRotate:
 
             # Verify S3 operations
             mock_s3_upload.assert_called_once()
+
+    def test_rotate_photo_without_a_type(self, client: TestClient, db: Session):
+        """Older photos have no type. Rotating one must not fail after saving,
+        because each retry would turn the photo again (PLATFORM-API-E)."""
+        user, tlog = seed_user_and_tlog(db)
+        photo = create_sample_photo(db, tlog_id=int(tlog.id), photo_type=None)
+
+        with patch("requests.get") as mock_get, patch(
+            "api.services.s3_service.S3Service.upload_photo_and_thumbnail_with_keys",
+            return_value=("000/P00001_r1.jpg", "000/I00001_r1.jpg"),
+        ):
+            mock_get.return_value = Mock(content=create_test_image())
+            resp = client.post(
+                f"{settings.API_V1_STR}/photos/{photo.id}/rotate",
+                json={"angle": 90},
+                headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+            )
+
+        assert resp.status_code == 200
+        assert resp.json()["type"] == "O"
+        db.refresh(photo)
+        assert photo.filename == "000/P00001_r1.jpg"
+        assert photo.type is None
 
     def test_rotate_photo_success_180_degrees(self, client: TestClient, db: Session):
         """Test successful photo rotation by 180 degrees."""
