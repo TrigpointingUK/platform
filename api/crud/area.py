@@ -3,12 +3,12 @@ CRUD operations for area and area_type tables.
 Uses PostGIS spatial functions for containment queries.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from geoalchemy2 import Geometry
 from geoalchemy2.functions import ST_AsGeoJSON, ST_Covers, ST_MakePoint, ST_SetSRID
-from sqlalchemy import cast, func
-from sqlalchemy.orm import Session
+from sqlalchemy import Float, Integer, cast, column, func, select, values
+from sqlalchemy.orm import Session, contains_eager
 
 from api.models.area import (
     COUNTRY_AREA_TYPE_ID,
@@ -18,6 +18,11 @@ from api.models.area import (
     AreaType,
 )
 from api.models.user import TLOG_NOT_DRAFT, TLog
+
+# Renders as plain "geometry". The default Geometry renders "geometry(GEOMETRY,-1)",
+# which Postgres treats as a different expression from the one indexed by
+# ix_area_boundary_geom_gist, so queries using it scan every boundary.
+_GEOMETRY = Geometry(geometry_type=None)
 
 
 def _is_sqlite(db: Session) -> bool:
@@ -61,10 +66,11 @@ def get_areas_containing_point(
     query = (
         db.query(Area)
         .join(AreaType, Area.area_type_id == AreaType.id)
+        .options(contains_eager(Area.area_type))
         .filter(
             ST_Covers(
-                cast(Area.boundary, Geometry),
-                cast(point, Geometry),
+                cast(Area.boundary, _GEOMETRY),
+                cast(point, _GEOMETRY),
             )
         )
         .order_by(AreaType.name, Area.name)
@@ -366,31 +372,44 @@ def get_county_names_for_trigs(db: Session, trig_ids: List[int]) -> Dict[int, st
     return {int(row[0]): str(row[1]) for row in results}
 
 
-def get_county_name_for_point(db: Session, lat: float, lon: float) -> Optional[str]:
+def get_county_names_for_points(
+    db: Session, points: Sequence[tuple[float, float]]
+) -> List[Optional[str]]:
     """
-    Get the county_1991 name for a WGS84 lat/lon point via spatial lookup.
+    Get the county_1991 name for each WGS84 point with a single spatial query.
 
     Args:
         db: Database session
-        lat: WGS84 latitude
-        lon: WGS84 longitude
+        points: (latitude, longitude) pairs
 
     Returns:
-        County name, or None if not found / not supported
+        One entry per point, in the same order. None if the point is outside
+        every county, or if the lookup is not supported or fails.
     """
-    if _is_sqlite(db):
-        return None
+    names: List[Optional[str]] = [None] * len(points)
+    if not points or _is_sqlite(db):
+        return names
 
     try:
-        point = ST_SetSRID(ST_MakePoint(lon, lat), 4326)
-        result = (
-            db.query(Area.name)
-            .filter(
+        point = values(
+            column("idx", Integer),
+            column("lat", Float),
+            column("lon", Float),
+            name="point",
+        ).data([(i, lat, lon) for i, (lat, lon) in enumerate(points)])
+        location = ST_SetSRID(ST_MakePoint(point.c.lon, point.c.lat), 4326)
+        county = (
+            select(Area.name)
+            .where(
                 Area.area_type_id == COUNTY_1991_AREA_TYPE_ID,
-                ST_Covers(cast(Area.boundary, Geometry), cast(point, Geometry)),
+                ST_Covers(cast(Area.boundary, _GEOMETRY), cast(location, _GEOMETRY)),
             )
-            .first()
+            .limit(1)
+            .correlate(point)
+            .scalar_subquery()
         )
-        return str(result[0]) if result else None
+        for idx, name in db.execute(select(point.c.idx, county)):
+            names[idx] = str(name) if name else None
+        return names
     except Exception:
-        return None
+        return [None] * len(points)

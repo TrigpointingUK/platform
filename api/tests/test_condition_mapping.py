@@ -148,12 +148,25 @@ class TestGetConditionCountsByDescription:
         mock_db = MagicMock()
         counts = {"G": 10, "D": 5}
 
-        with patch("api.crud.condition.get_condition_name_by_code") as mock_get:
-            mock_get.side_effect = lambda db, code: f"DB-{code}"
-
+        with patch(
+            "api.utils.condition_mapping.build_condition_map_from_db",
+            return_value={"G": "DB-G", "D": "DB-D"},
+        ) as build:
             result = get_condition_counts_by_description(counts, mock_db)
 
             assert result == {"DB-G": 10, "DB-D": 5}
+            build.assert_called_once_with(mock_db)
+
+    def test_db_names_keep_case_folding_and_fallback(self):
+        """Lower-case codes match, and codes missing from the table fall back."""
+        with patch(
+            "api.utils.condition_mapping.build_condition_map_from_db",
+            return_value={"G": "DB-G"},
+        ):
+            result = get_condition_counts_by_description(
+                {"G": 1, "g": 2, "X": 4, "?": 8}, MagicMock()
+            )
+        assert result == {"DB-G": 3, "Destroyed": 4, "Unknown": 8}
 
     def test_preserves_count_values(self):
         """Should preserve exact count values."""

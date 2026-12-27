@@ -180,11 +180,11 @@ def _towns_to_search_results(
     valid_towns: list[Town] = [
         t for t in towns if t.name and t.wgs_lat is not None and t.wgs_long is not None
     ]
+    county_names = area_crud.get_county_names_for_points(
+        db, [(float(t.wgs_lat), float(t.wgs_long)) for t in valid_towns]
+    )
     items: List[LocationSearchResult] = []
-    for town in valid_towns:
-        county_name = area_crud.get_county_name_for_point(
-            db, float(town.wgs_lat), float(town.wgs_long)
-        )
+    for town, county_name in zip(valid_towns, county_names):
         desc = f"UK Town - {county_name}" if county_name else "UK Town"
         items.append(
             LocationSearchResult(
