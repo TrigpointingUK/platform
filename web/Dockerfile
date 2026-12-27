@@ -48,6 +48,10 @@ RUN --mount=type=secret,id=SENTRY_AUTH_TOKEN \
       fi; \
     fi
 
+# Built files on their own, so CI can archive them before the image is published
+FROM scratch AS dist
+COPY --from=builder /app/dist /
+
 # Production stage - nginx
 FROM nginx:alpine
 

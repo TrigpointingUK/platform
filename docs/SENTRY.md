@@ -173,7 +173,8 @@ reason wins.
 The signals above get zero trace sampling, no trace-linked profiles,
 and separate counters in place of ordinary Sentry metrics.
 Errors remain enabled with a `bot.reason` tag, subject to project inbound
-filters. Historical data is unchanged. Keep the exact browser match narrow
+filters. The one exception is failed chunk loads, which the web app drops for
+these signals: crawlers often abandon files that exist. Historical data is unchanged. Keep the exact browser match narrow
 and review it if the crawling pattern changes. These signals are spoofable
 and apply only to monitoring. They don't affect access or rate limits.
 

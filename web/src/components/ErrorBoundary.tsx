@@ -1,5 +1,6 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
 import Button from './ui/Button';
+import { isChunkLoadError } from '../lib/lazyWithReload';
 
 interface Props {
   children?: ReactNode;
@@ -23,11 +24,6 @@ class ErrorBoundary extends Component<Props, State> {
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     // Log the error to console for debugging
     console.error('Uncaught error:', error, errorInfo);
-    
-    // Check if it's a chunk loading error (common in production after deployments)
-    if (error.message.includes('Failed to fetch dynamically imported module')) {
-      console.error('Chunk loading error detected. This usually means the app was updated. Reloading...');
-    }
   }
 
   private handleReload = () => {
@@ -40,18 +36,18 @@ class ErrorBoundary extends Component<Props, State> {
 
   public render() {
     if (this.state.hasError) {
-      const isChunkError = this.state.error?.message.includes('Failed to fetch dynamically imported module');
+      const isChunkError = isChunkLoadError(this.state.error?.message);
       
       return (
         <div className="min-h-dvh flex items-center justify-center bg-gray-50 dark:bg-gray-900 px-4">
           <div className="max-w-md w-full text-center">
             <div className="text-6xl mb-4">⚠️</div>
             <h1 className="text-3xl font-bold text-gray-800 dark:text-gray-100 mb-4">
-              {isChunkError ? 'App Update Available' : 'Something went wrong'}
+              {isChunkError ? "This page couldn't be loaded" : 'Something went wrong'}
             </h1>
             <p className="text-gray-600 dark:text-gray-400 mb-6">
               {isChunkError 
-                ? 'The application has been updated. Please reload the page to get the latest version.'
+                ? 'Part of the site could not be downloaded. Please check your connection and reload the page.'
                 : 'An unexpected error occurred. Please try reloading the page.'}
             </p>
             {import.meta.env.DEV && this.state.error && (

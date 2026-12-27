@@ -8,6 +8,7 @@ import {
   useNavigationType,
 } from "react-router-dom";
 import botRules from "../../res/sentry_bots.json";
+import { isChunkLoadError } from "./lib/lazyWithReload";
 import { countVisitorPageView, setVisitorType } from "./lib/sentryVisitor";
 
 // Telemetry only. Match the observed Linux browser exactly, never Chrome generally.
@@ -63,6 +64,11 @@ if (dsn) {
       httpBodies: [],
       urlQueryParams: false,
     },
+    // Crawlers often give up on chunks that are there. Nobody can act on that.
+    beforeSend: (event) =>
+      botReason && event.exception?.values?.some(({ value }) => isChunkLoadError(value))
+        ? null
+        : event,
     // Override even an incoming sampled parent for automated traffic.
     ...(botReason
       ? { tracesSampler: () => 0 }

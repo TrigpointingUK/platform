@@ -23,3 +23,8 @@ output "cloudwatch_log_group_name" {
   value       = aws_cloudwatch_log_group.spa.name
 }
 
+
+output "assets_bucket_name" {
+  description = "Name of the S3 bucket that archives hashed SPA assets"
+  value       = aws_s3_bucket.assets.bucket
+}
