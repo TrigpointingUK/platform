@@ -112,23 +112,10 @@ def list_photos(
 
     # Serialise with URLs populated
     result_items = []
+    context = tphoto_crud.load_photo_context(db, items)
     for p in items:
-        # Resolve user via TLog
-        tlog = db.query(TLog).filter(TLog.id == p.tlog_id).first()
-        user = (
-            db.query(User).filter(User.id == tlog.user_id).first()
-            if tlog and tlog.user_id is not None
-            else None
-        )
-        trig = (
-            db.query(Trig).filter(Trig.id == tlog.trig_id).first()
-            if tlog and tlog.trig_id is not None
-            else None
-        )
-        server: Server | None = (
-            db.query(Server).filter(Server.id == p.server_id).first()
-        )
-        base_url = str(server.url) if server and server.url else ""
+        tlog = context.logs.get(int(p.tlog_id)) if p.tlog_id is not None else None
+        base_url = context.base_urls[int(p.id)]
         result_items.append(
             {
                 "id": int(p.id),
@@ -148,9 +135,17 @@ def list_photos(
                 "license": str(p.public_ind),
                 "photo_url": join_url(base_url, str(p.filename)),
                 "icon_url": join_url(base_url, str(p.icon_filename)),
-                "user_name": str(user.name) if user else None,
+                "user_name": (
+                    context.user_names.get(tlog.user_id)
+                    if tlog and tlog.user_id is not None
+                    else None
+                ),
                 "trig_id": int(tlog.trig_id) if tlog and tlog.trig_id else None,
-                "trig_name": str(trig.name) if trig else None,
+                "trig_name": (
+                    context.trig_names.get(tlog.trig_id)
+                    if tlog and tlog.trig_id is not None
+                    else None
+                ),
                 "log_date": tlog.date if tlog else None,
             }
         )

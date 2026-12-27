@@ -12,6 +12,7 @@ from collections.abc import Callable
 from datetime import UTC
 from datetime import date as date_type
 from datetime import datetime
+from itertools import chain
 from typing import Any, Optional
 
 import numpy as np
@@ -36,10 +37,8 @@ from api.crud import tlog as tlog_crud
 from api.crud import tphoto as tphoto_crud
 from api.crud import trig as trig_crud
 from api.crud import trigstats as trigstats_crud
-from api.models.server import Server
 from api.models.trig import Trig
 from api.models.trig_type import TrigCategory, TrigType
-from api.models.user import TLog, User
 from api.schemas.tphoto import TPhotoResponse
 from api.schemas.trig import (
     TrigAttrsData,
@@ -1346,14 +1345,16 @@ def list_logs_for_trig(
                 detail=f"Invalid include parameter(s): {', '.join(sorted(invalid_tokens))}. Valid options: {', '.join(sorted(valid_includes))}",
             )
         if "photos" in tokens:
+            photos_by_log = tphoto_crud.list_photos_for_logs(
+                db, [int(log.id) for log in items]
+            )
+            base_urls = tphoto_crud.get_photo_base_urls(
+                db, list(chain.from_iterable(photos_by_log.values()))
+            )
             for out, orig in zip(items_serialized, items):
-                photos = tphoto_crud.list_all_photos_for_log(db, log_id=int(orig.id))
                 out["photos"] = []
-                for p in photos:
-                    server: Server | None = (
-                        db.query(Server).filter(Server.id == p.server_id).first()
-                    )
-                    base_url = str(server.url) if server and server.url else ""
+                for p in photos_by_log.get(int(orig.id), []):
+                    base_url = base_urls[int(p.id)]
                     # Handle empty type field by defaulting to 'O' (other)
                     photo_type = str(p.type) if p.type and p.type.strip() else "O"
                     out["photos"].append(
@@ -1416,26 +1417,18 @@ def list_photos_for_trig(
     )
     total = tphoto_crud.count_photos_filtered(db, trig_id=trig_id)
     result_items = []
-    # Get trig info once (for all photos)
-    trig = db.query(Trig).filter(Trig.id == trig_id).first()
+    context = tphoto_crud.load_photo_context(db, items)
 
     for p in items:
-        # Defer URLs; provide minimal fields consistent with collection shape
-        # Resolve user via TLog join
-        tlog = db.query(TLog).filter(TLog.id == p.tlog_id).first()
-        user = db.query(User).filter(User.id == tlog.user_id).first() if tlog else None
-
-        server: Server | None = (
-            db.query(Server).filter(Server.id == p.server_id).first()
-        )
-        base_url = str(server.url) if server and server.url else ""
+        tlog = context.logs.get(int(p.tlog_id))
+        base_url = context.base_urls[int(p.id)]
         # Handle empty type field by defaulting to 'O' (other)
         photo_type = str(p.type) if p.type and p.type.strip() else "O"
         result_items.append(
             TPhotoResponse(
                 id=int(p.id),
                 log_id=int(p.tlog_id),
-                user_id=int(tlog.user_id) if tlog else 0,
+                user_id=int(tlog.user_id) if tlog and tlog.user_id is not None else 0,
                 type=photo_type,
                 filesize=int(p.filesize),
                 height=int(p.height),
@@ -1448,9 +1441,13 @@ def list_photos_for_trig(
                 public_ind=str(p.public_ind),
                 photo_url=join_url(base_url, str(p.filename)),
                 icon_url=join_url(base_url, str(p.icon_filename)),
-                user_name=str(user.name) if user else None,
+                user_name=(
+                    context.user_names.get(tlog.user_id)
+                    if tlog and tlog.user_id is not None
+                    else None
+                ),
                 trig_id=trig_id,
-                trig_name=str(trig.name) if trig else None,
+                trig_name=context.trig_names.get(trig_id),
                 log_date=(
                     date_type(tlog.date.year, tlog.date.month, tlog.date.day)
                     if tlog and tlog.date

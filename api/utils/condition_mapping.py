@@ -61,8 +61,8 @@ def get_condition_counts_by_description(
     """
     Convert condition code counts to human-readable description counts.
 
-    If a database session is provided, uses database lookups for condition names.
-    Otherwise, uses hardcoded fallback values.
+    If a database session is provided, loads all condition names in one query.
+    Codes it doesn't have, and calls without a session, use the hardcoded values.
 
     Args:
         condition_counts: Dictionary mapping condition codes to counts
@@ -71,9 +71,10 @@ def get_condition_counts_by_description(
     Returns:
         Dictionary mapping human-readable descriptions to counts
     """
+    names = build_condition_map_from_db(db) if db and condition_counts else {}
     result: Dict[str, int] = {}
     for code, count in condition_counts.items():
-        description = get_condition_description(code, db)
+        description = names.get(str(code).upper()) or get_condition_description(code)
         if description in result:
             result[description] += count
         else:

@@ -113,51 +113,58 @@ def test_shared_boundary_uses_lowest_area_id(db, test_trig, add_membership):
     )
 
 
-class TestGetCountyNameForPoint:
-    """Tests for get_county_name_for_point spatial lookup."""
+class TestGetCountyNamesForPoints:
+    """Tests for the get_county_names_for_points batch spatial lookup."""
+
+    @pytest.fixture
+    def counties(self, db):
+        """Two square counties, and a country that covers both."""
+        for type_id, name, west, east in (
+            (7, "Westshire", -2, -1),
+            (7, "Eastshire", -1, 0),
+            (3, "Bigland", -2, 0),
+        ):
+            if db.get(AreaType, type_id) is None:
+                db.add(AreaType(id=type_id, code=f"type_{type_id}", name=name))
+                db.flush()
+            ring = f"{west} 51,{east} 51,{east} 52,{west} 52,{west} 51"
+            db.add(
+                Area(
+                    area_type_id=type_id,
+                    name=name,
+                    boundary=f"SRID=4326;MULTIPOLYGON((({ring})))",
+                )
+            )
+        db.flush()
+
+    def test_names_follow_input_order(self, db, counties, count_queries):
+        points = [(51.5, -0.5), (10.0, 10.0), (51.5, -1.5), (51.6, -0.4)]
+        with count_queries() as statements:
+            names = area_crud.get_county_names_for_points(db, points)
+        assert names == ["Eastshire", None, "Westshire", "Eastshire"]
+        assert len(statements) == 1
+        # Any other cast can't use ix_area_boundary_geom_gist
+        assert "CAST(area.boundary AS geometry)" in statements[0]
+
+    def test_no_points_runs_no_query(self, db, count_queries):
+        with count_queries() as statements:
+            assert area_crud.get_county_names_for_points(db, []) == []
+        assert statements == []
 
     def test_sqlite_returns_none(self):
-        """Test that SQLite database returns None."""
         mock_db = MagicMock()
         mock_db.bind.dialect.name = "sqlite"
-
-        result = area_crud.get_county_name_for_point(mock_db, 51.5, -0.1)
-        assert result is None
-
-    def test_with_mock_postgres_found(self):
-        """Test successful spatial county lookup."""
-        mock_db = MagicMock()
-        mock_db.bind.dialect.name = "postgresql"
-
-        mock_query = MagicMock()
-        mock_query.filter.return_value = mock_query
-        mock_query.first.return_value = ("Hertfordshire",)
-        mock_db.query.return_value = mock_query
-
-        result = area_crud.get_county_name_for_point(mock_db, 51.75, -0.34)
-        assert result == "Hertfordshire"
-
-    def test_with_mock_postgres_not_found(self):
-        """Test spatial lookup when point is not in any county."""
-        mock_db = MagicMock()
-        mock_db.bind.dialect.name = "postgresql"
-
-        mock_query = MagicMock()
-        mock_query.filter.return_value = mock_query
-        mock_query.first.return_value = None
-        mock_db.query.return_value = mock_query
-
-        result = area_crud.get_county_name_for_point(mock_db, 0.0, 0.0)
-        assert result is None
+        assert area_crud.get_county_names_for_points(mock_db, [(51.5, -0.1)]) == [None]
+        mock_db.execute.assert_not_called()
 
     def test_with_exception_returns_none(self):
         """Test that database exceptions return None gracefully."""
         mock_db = MagicMock()
         mock_db.bind.dialect.name = "postgresql"
-        mock_db.query.side_effect = Exception("PostGIS error")
-
-        result = area_crud.get_county_name_for_point(mock_db, 51.5, -0.1)
-        assert result is None
+        mock_db.execute.side_effect = Exception("PostGIS error")
+        assert area_crud.get_county_names_for_points(
+            mock_db, [(51.5, -0.1), (51.6, -0.2)]
+        ) == [None, None]
 
 
 class TestSearchLocationHelpers:
@@ -370,7 +377,7 @@ class TestSearchLocationHelpers:
         mock_db.bind.dialect.name = "postgresql"
 
         with patch.object(
-            area_crud, "get_county_name_for_point", return_value="Hertfordshire"
+            area_crud, "get_county_names_for_points", return_value=["Hertfordshire"]
         ):
             items = _towns_to_search_results([mock_town], mock_db)
 
