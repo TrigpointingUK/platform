@@ -15,6 +15,7 @@ import TrigMarker from "../map/TrigMarker";
 import ViewCycleControl, { type MapFocus } from "../map/ViewCycleControl";
 import CompassWedge from "../map/CompassWedge";
 import HeatmapLayer from "../map/HeatmapLayer";
+import PopupOverlapWatcher from "../map/PopupOverlapWatcher";
 import TilesetSelector from "../map/TilesetSelector";
 import AddToListButton from "../lists/AddToListButton";
 import type { MapBounds, TrigData } from "../map/types";
@@ -96,63 +97,6 @@ const FIT_REGION = { south: 49, north: 61.5, west: -11, east: 2.5 };
 const UK_TRIG_EXTENT = latLngBounds([49.867, -10.56], [60.856, 1.754]);
 
 const FIT_OPTIONS = { padding: [24, 24] as [number, number], maxZoom: 13 };
-
-// Added to a control while an open popup overlaps it
-const OVERLAPPED_CLASSES = ["opacity-0", "pointer-events-none"];
-
-/**
- * Hide map controls while an open popup overlaps them. The controls sit above
- * all of Leaflet's panes (popups can't be raised over them without lifting
- * the whole map), so they get out of the way instead.
- */
-function PopupOverlapWatcher({
-  getTargets,
-}: {
-  getTargets: (map: LeafletMap) => (HTMLElement | null | undefined)[];
-}) {
-  const map = useMap();
-
-  useEffect(() => {
-    let frame = 0;
-    let open = false;
-    const check = () => {
-      cancelAnimationFrame(frame);
-      // After Leaflet has positioned (and auto-panned) the popup
-      frame = requestAnimationFrame(() => {
-        const popup = open ? map.getContainer().querySelector(".leaflet-popup:last-of-type") : null;
-        const a = popup?.getBoundingClientRect();
-        for (const target of getTargets(map)) {
-          if (!target) continue;
-          const b = target.getBoundingClientRect();
-          const overlapping =
-            !!a && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-          for (const cls of OVERLAPPED_CLASSES) target.classList.toggle(cls, overlapping);
-        }
-      });
-    };
-    // A closing popup lingers in the DOM while it fades out, so track
-    // whether one is open rather than trusting the DOM alone
-    const opened = () => {
-      open = true;
-      check();
-    };
-    const closed = () => {
-      open = false;
-      check();
-    };
-    map.on("popupopen", opened);
-    map.on("popupclose", closed);
-    map.on("move zoomend", check);
-    return () => {
-      cancelAnimationFrame(frame);
-      map.off("popupopen", opened);
-      map.off("popupclose", closed);
-      map.off("move zoomend", check);
-    };
-  }, [map, getTargets]);
-
-  return null;
-}
 
 /** Bounds of the trigs inside FIT_REGION, or null if there are none */
 function trigBounds(trigs: TrigData[]): LatLngBounds | null {

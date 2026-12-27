@@ -18,7 +18,7 @@ from api.api.v1.api import api_router
 from api.core.config import settings
 from api.core.logging import setup_logging
 from api.core.profiling import ProfilingMiddleware, should_enable_profiling
-from api.core.sentry import initialize_sentry, mark_bot_request, record_request
+from api.core.sentry import initialize_sentry, mark_request, record_request
 from api.core.telemetry import initialize_telemetry
 from api.core.timing import TimingMiddleware
 from api.core.vary import VaryDedupeMiddleware
@@ -349,7 +349,7 @@ class AccessLoggingMiddleware(BaseHTTPMiddleware):
         query = str(request.url.query) if request.url.query else None
         client_ip = get_client_ip(request)
         if settings.SENTRY_DSN:
-            mark_bot_request(request)
+            mark_request(request)
 
         try:
             response = await call_next(request)

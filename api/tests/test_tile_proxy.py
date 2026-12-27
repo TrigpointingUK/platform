@@ -138,7 +138,7 @@ class TestTileProxyEndpoint:
 
         # A key must be set: without one the endpoint answers 500 before counting
         with patch("api.api.v1.endpoints.tiles.settings.OS_API_KEY", "k"):
-            response = client.get("/v1/tiles/os/Outdoor_3857/17/1000/2000.png")
+            response = client.get("/v1/tiles/os/Outdoor_3857/17/64000/40000.png")
         assert response.status_code == 429
         assert "limit exceeded" in response.json()["detail"]
 
@@ -153,7 +153,7 @@ class TestTileProxyEndpoint:
                 b"fake_png_data"
             )
 
-            response = client.get("/v1/tiles/os/Outdoor_3857/10/100/200.png")
+            response = client.get("/v1/tiles/os/Outdoor_3857/10/500/320.png")
 
             assert response.status_code == 200
             assert response.headers["content-type"] == "image/png"
@@ -247,11 +247,11 @@ class TestOsApiKeyHandling:
     def test_key_sent_as_header_not_in_url(self, upstream):
         client = upstream(200)
 
-        response = TestClient(app).get("/v1/tiles/os/Outdoor_3857/10/100/200.png")
+        response = TestClient(app).get("/v1/tiles/os/Outdoor_3857/10/500/320.png")
 
         assert response.status_code == 200
         url = client.get.call_args.args[0]
-        assert url == "https://api.os.uk/maps/raster/v1/zxy/Outdoor_3857/10/100/200.png"
+        assert url == "https://api.os.uk/maps/raster/v1/zxy/Outdoor_3857/10/500/320.png"
         assert self.KEY not in url
         assert client.get.call_args.kwargs["headers"] == {"key": self.KEY}
 
@@ -259,7 +259,7 @@ class TestOsApiKeyHandling:
         upstream(400)
 
         with caplog.at_level("DEBUG"):
-            response = TestClient(app).get("/v1/tiles/os/Outdoor_3857/99/1/2.png")
+            response = TestClient(app).get("/v1/tiles/os/Outdoor_3857/7/64/40.png")
 
         assert response.status_code == 502
         assert "OS API returned error 400" in caplog.text
@@ -331,6 +331,47 @@ class TestTileLimitsAtTheEndpoint:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"cached")
         return path
+
+    @pytest.mark.parametrize(
+        "tile",
+        [
+            "Outdoor_3857/7/65/40",  # PLATFORM-API-5, east edge
+            "Outdoor_3857/7/63/35",  # north edge
+            "Outdoor_3857/7/59/40",
+            "Outdoor_3857/7/63/44",
+            "Outdoor_3857/6/31/20",
+            "Light_3857/21/1000000/640000",
+            "Light_3857/8/130/71",
+            "Leisure_27700/0/-1/0",
+            "Leisure_27700/9/2542/0",
+            "Leisure_27700/10/1/2",
+        ],
+    )
+    def test_outside_coverage_skips_cache_quota_and_os(self, env, tile):
+        with patch("api.api.v1.endpoints.tiles._read_and_check_limit") as lookup:
+            response = env.http.get(f"/v1/tiles/os/{tile}.png")
+
+        assert response.status_code == 404
+        lookup.assert_not_called()
+        assert not env.redis.data
+        env.client.get.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "tile",
+        [
+            "Outdoor_3857/7/60/36",
+            "Outdoor_3857/7/64/43",
+            "Light_3857/8/129/71",
+            "Outdoor_3857/20/530532/357745",
+            "Leisure_27700/0/0/0",
+            "Leisure_27700/9/2541/3072",
+        ],
+    )
+    def test_coverage_includes_edge_tiles(self, env, tile):
+        response = env.http.get(f"/v1/tiles/os/{tile}.png")
+
+        assert response.status_code == 200
+        env.client.get.assert_called_once()
 
     def test_cached_tile_over_free_limit_is_refused_not_fetched(self, env):
         """#27/#28: the 429 on a cached tile is not turned into a paid fetch."""

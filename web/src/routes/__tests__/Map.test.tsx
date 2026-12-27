@@ -119,6 +119,25 @@ describe("Map viewport updates", () => {
     expect(moveMarker).not.toHaveBeenCalled();
   });
 
+  // Panning to fit a popup into a short map can push its marker well outside
+  // the viewport.
+  it("removes a marker panned out of view, unless its popup was opened", () => {
+    renderAtWidth(390);
+    const pan = (y: number) =>
+      act(() => {
+        mapRef.current!.panBy([0, y], { animate: false });
+      });
+
+    pan(2000);
+    expect(screen.queryByAltText("Marker")).not.toBeInTheDocument();
+
+    pan(-2000);
+    fireEvent.click(screen.getByAltText("Marker"));
+    pan(2000);
+    expect(screen.getByAltText("Marker")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View Details" })).toBeInTheDocument();
+  });
+
   it("replaces the URL once for a pan and ignores repeated viewport events", () => {
     const router = createMemoryRouter([{ path: "/map", element: <Map /> }], {
       initialEntries: ["/map"],

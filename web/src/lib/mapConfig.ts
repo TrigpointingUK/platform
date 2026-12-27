@@ -31,6 +31,8 @@ export interface TileLayer {
   subdomains?: string[];
   tileSize?: number;
   crs?: string; // Coordinate Reference System (e.g., 'EPSG:3857', 'EPSG:27700')
+  bounds?: [[number, number], [number, number]]; // [south, west], [north, east]
+  noWrap?: boolean;
   referrerPolicy?: Exclude<ReferrerPolicy, ''>;
 }
 
@@ -61,6 +63,9 @@ export const TILE_LAYERS: Record<string, TileLayer> = {
     maxZoom: 20,
     maxNativeZoom: 20,
     crs: 'EPSG:3857',
+    // Outdoor_3857 WGS84BoundingBox from OS Maps WMTS GetCapabilities.
+    bounds: [[49.528423, -10.76418], [61.3311510086, 1.9134115552]],
+    noWrap: true,
   },
   
   // osDigitalLight: {

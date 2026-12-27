@@ -104,6 +104,8 @@ export interface TrigMarkerProps {
   highlighted?: boolean;
   /** Click handler for the marker */
   onClick?: (trig: TrigData) => void;
+  /** Called when the marker's popup opens */
+  onPopupOpen?: (trig: TrigData) => void;
   /** Whether to show the popup (default: true) */
   showPopup?: boolean;
   /** Optional action elements rendered in the popup (e.g. add-to-list button) */

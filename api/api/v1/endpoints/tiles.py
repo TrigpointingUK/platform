@@ -26,8 +26,41 @@ logger = get_logger(__name__)
 
 router = APIRouter()
 
-# Allowed OS Maps layers
-ALLOWED_LAYERS = ["Outdoor_3857", "Light_3857", "Leisure_27700"]
+# OS Maps WMTS GetCapabilities, TileMatrixLimits (2026-12-27).
+# Zoom -> (min column, max column, min row, max row), all inclusive.
+# The limits are rounded separately at each zoom, so doubling is inaccurate.
+_WEB_MERCATOR_LIMITS = {
+    7: (60, 64, 36, 43),
+    8: (120, 129, 71, 87),
+    9: (240, 259, 143, 174),
+    10: (481, 518, 286, 349),
+    11: (962, 1036, 573, 698),
+    12: (1925, 2072, 1146, 1397),
+    13: (3851, 4144, 2292, 2794),
+    14: (7702, 8289, 4584, 5589),
+    15: (15404, 16579, 9169, 11179),
+    16: (30808, 33158, 18338, 22359),
+    17: (61616, 66316, 36676, 44718),
+    18: (123233, 132633, 73353, 89436),
+    19: (246467, 265266, 146706, 178872),
+    20: (492935, 530532, 293412, 357745),
+}
+_TILE_LIMITS = {
+    "Outdoor_3857": _WEB_MERCATOR_LIMITS,
+    "Light_3857": _WEB_MERCATOR_LIMITS,
+    "Leisure_27700": {
+        0: (0, 4, 0, 6),
+        1: (0, 9, 0, 12),
+        2: (0, 19, 0, 24),
+        3: (0, 39, 0, 48),
+        4: (0, 79, 0, 96),
+        5: (0, 158, 0, 192),
+        6: (0, 317, 0, 384),
+        7: (0, 635, 0, 768),
+        8: (0, 1270, 0, 1536),
+        9: (0, 2541, 0, 3072),
+    },
+}
 
 # Reuse httpx client with connection pooling for better performance
 _http_client = None
@@ -149,14 +182,20 @@ async def proxy_os_tile(
         PNG tile image
 
     Raises:
-        HTTPException: 400 for invalid layer, 429 for rate limit exceeded, 502 for OS API errors
+        HTTPException: 400 for invalid layer, 404 outside coverage,
+            429 for rate limit exceeded, 502 for OS API errors
     """
-    # Validate layer
-    if layer not in ALLOWED_LAYERS:
+    if layer not in _TILE_LIMITS:
         raise HTTPException(
             status_code=400,
-            detail=f"Invalid layer. Allowed: {', '.join(ALLOWED_LAYERS)}",
+            detail=f"Invalid layer. Allowed: {', '.join(_TILE_LIMITS)}",
         )
+
+    limits = _TILE_LIMITS[layer].get(z)
+    if limits is None or not (
+        limits[0] <= x <= limits[1] and limits[2] <= y <= limits[3]
+    ):
+        raise HTTPException(status_code=404, detail="Tile outside OS map coverage")
 
     # Get client IP (user authentication not used - browser image requests don't send auth headers)
     client_ip = get_client_ip(request)

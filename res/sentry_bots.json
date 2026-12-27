@@ -1,5 +1,9 @@
 {
   "suspectedUserAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.4 Safari/537.36",
+  "observedUserAgents": {
+    "suspected_linux_chrome_150": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36",
+    "suspected_linux_chrome_152": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36"
+  },
   "crawlerTokens": [
     "Googlebot", "Google-InspectionTool", "Storebot-Google", "GoogleOther",
     "bingbot", "Slurp", "DuckDuckBot", "Baiduspider", "YandexBot", "Applebot",

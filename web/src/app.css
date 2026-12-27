@@ -104,6 +104,14 @@ html, body, #root {
   cursor: grabbing;
 }
 
+/* Leave the mini-map out of popups on short screens (a phone held sideways, or
+   zoomed in), where it would push the popup's buttons off the map */
+@media (max-height: 540px) {
+  .leaflet-popup .mini-map-container {
+    display: none;
+  }
+}
+
 /* Hide attribution in mini-maps */
 .mini-map-container .leaflet-control-attribution {
   display: none;
