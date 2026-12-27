@@ -2,15 +2,20 @@
 CRUD operations for tphoto table.
 """
 
-from datetime import UTC, datetime
-from typing import Dict, List, Optional
+from dataclasses import dataclass
+from datetime import UTC
+from datetime import date as date_type
+from datetime import datetime
+from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from sqlalchemy import exists, func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
+from api.models.server import Server
 from api.models.tphoto import TPhoto
-from api.models.user import TLOG_DRAFT_STATUS, TLOG_NOT_DRAFT, TLog, TPhotoVote
+from api.models.trig import Trig
+from api.models.user import TLOG_DRAFT_STATUS, TLOG_NOT_DRAFT, TLog, TPhotoVote, User
 from api.services.cache_invalidator import invalidate_photo_caches
 
 # Import update_trigstats lazily to avoid circular imports
@@ -228,6 +233,95 @@ def list_all_photos_for_log(db: Session, *, log_id: int) -> List[TPhoto]:
         .filter(TPhoto.tlog_id == log_id, TPhoto.deleted_ind == "N")
         .order_by(TPhoto.id.desc())
         .all()
+    )
+
+
+def list_photos_for_logs(
+    db: Session, log_ids: Iterable[int]
+) -> Dict[int, List[TPhoto]]:
+    """Batch form of ``list_all_photos_for_log``, keyed by log id.
+
+    Logs without photos have no entry.
+    """
+    photos_by_log: Dict[int, List[TPhoto]] = {}
+    ids = set(log_ids)
+    if not ids:
+        return photos_by_log
+    photos = (
+        db.query(TPhoto)
+        .filter(TPhoto.tlog_id.in_(ids), TPhoto.deleted_ind == "N")
+        .order_by(TPhoto.id.desc())
+        .all()
+    )
+    for photo in photos:
+        photos_by_log.setdefault(int(photo.tlog_id), []).append(photo)
+    return photos_by_log
+
+
+def get_photo_base_urls(db: Session, photos: Sequence[TPhoto]) -> Dict[int, str]:
+    """Map each photo's id to its server's base URL ("" if there isn't one)."""
+    server_ids = {p.server_id for p in photos if p.server_id is not None}
+    urls: Dict[Any, str] = {}
+    if server_ids:
+        rows = db.query(Server.id, Server.url).filter(Server.id.in_(server_ids)).all()
+        urls = {row.id: str(row.url or "") for row in rows}
+    return {int(p.id): urls.get(p.server_id, "") for p in photos}
+
+
+@dataclass(frozen=True)
+class PhotoLog:
+    """The parts of a log that photo listings show."""
+
+    user_id: Optional[int]
+    trig_id: Optional[int]
+    date: Optional[date_type]
+
+
+@dataclass(frozen=True)
+class PhotoContext:
+    """Rows related to a page of photos, keyed by log, user, trig and photo id."""
+
+    logs: Dict[int, PhotoLog]
+    user_names: Dict[int, str]
+    trig_names: Dict[int, str]
+    base_urls: Dict[int, str]
+
+
+def _names_by_id(db: Session, model: Any, ids: set[int]) -> Dict[int, str]:
+    if not ids:
+        return {}
+    rows = db.query(model.id, model.name).filter(model.id.in_(ids)).all()
+    return {int(row.id): str(row.name) for row in rows}
+
+
+def load_photo_context(db: Session, photos: Sequence[TPhoto]) -> PhotoContext:
+    """Load the logs, users, trigs and servers for a page of photos.
+
+    Runs at most one query per table, however many photos there are.
+    """
+    logs: Dict[int, PhotoLog] = {}
+    log_ids = {int(p.tlog_id) for p in photos if p.tlog_id is not None}
+    if log_ids:
+        rows = (
+            db.query(TLog.id, TLog.user_id, TLog.trig_id, TLog.date)
+            .filter(TLog.id.in_(log_ids))
+            .all()
+        )
+        logs = {
+            int(row.id): PhotoLog(
+                user_id=row.user_id, trig_id=row.trig_id, date=row.date
+            )
+            for row in rows
+        }
+    return PhotoContext(
+        logs=logs,
+        user_names=_names_by_id(
+            db, User, {log.user_id for log in logs.values() if log.user_id is not None}
+        ),
+        trig_names=_names_by_id(
+            db, Trig, {log.trig_id for log in logs.values() if log.trig_id is not None}
+        ),
+        base_urls=get_photo_base_urls(db, photos),
     )
 
 

@@ -6,6 +6,7 @@ Only PATCH (no PUT). DELETE is hard-delete for logs and soft-deletes their photo
 
 import math
 from datetime import date as date_type
+from itertools import chain
 from typing import Dict, List, Optional
 
 import sentry_sdk
@@ -16,7 +17,6 @@ from api.api.deps import get_current_user, get_current_user_optional, get_db
 from api.api.lifecycle import openapi_lifecycle
 from api.crud import tlog as tlog_crud
 from api.crud import tphoto as tphoto_crud
-from api.models.server import Server
 from api.models.trig import Trig
 from api.models.trig_type import TrigCategory, TrigType
 from api.models.trig_variant import TrigVariant
@@ -235,25 +235,16 @@ def list_logs(
                     detail=f"Invalid include parameter(s): {', '.join(sorted(invalid_tokens))}. Valid options: {', '.join(sorted(valid_includes))}",
                 )
             if "photos" in tokens:
+                photos_by_log = tphoto_crud.list_photos_for_logs(
+                    db, [int(log.id) for log in items]
+                )
+                base_urls = tphoto_crud.get_photo_base_urls(
+                    db, list(chain.from_iterable(photos_by_log.values()))
+                )
                 for out, orig in zip(items_serialized, items):
-                    photos = tphoto_crud.list_all_photos_for_log(
-                        db, log_id=int(orig.id)
-                    )
                     out["photos"] = []
-                    trig = (
-                        db.query(Trig).filter(Trig.id == orig.trig_id).first()
-                        if orig.trig_id
-                        else None
-                    )
-                    for p in photos:
-                        photo_server: Server | None = (
-                            db.query(Server).filter(Server.id == p.server_id).first()
-                        )
-                        base_url = (
-                            str(photo_server.url)
-                            if photo_server and photo_server.url
-                            else ""
-                        )
+                    for p in photos_by_log.get(int(orig.id), []):
+                        base_url = base_urls[int(p.id)]
                         photo_type = str(p.type) if p.type and p.type.strip() else "O"
                         out["photos"].append(
                             TPhotoResponse(
@@ -276,7 +267,7 @@ def list_logs(
                                 icon_url=join_url(base_url, str(p.icon_filename)),
                                 user_name=out.get("user_name"),
                                 trig_id=(int(orig.trig_id) if orig.trig_id else None),
-                                trig_name=(str(trig.name) if trig else None),
+                                trig_name=out.get("trig_name"),
                                 log_date=(
                                     date_type(
                                         orig.date.year,
@@ -376,23 +367,16 @@ def list_logs(
             )
         if "photos" in tokens:
             # Attach photos list for each log item
+            photos_by_log = tphoto_crud.list_photos_for_logs(
+                db, [int(log.id) for log in items]
+            )
+            base_urls = tphoto_crud.get_photo_base_urls(
+                db, list(chain.from_iterable(photos_by_log.values()))
+            )
             for out, orig in zip(items_serialized, items):
-                photos = tphoto_crud.list_all_photos_for_log(db, log_id=int(orig.id))
-                # Build base URLs per photo server
                 out["photos"] = []
-
-                # Get trig info for this log once (to populate photo metadata)
-                trig = (
-                    db.query(Trig).filter(Trig.id == orig.trig_id).first()
-                    if orig.trig_id
-                    else None
-                )
-
-                for p in photos:
-                    server: Server | None = (
-                        db.query(Server).filter(Server.id == p.server_id).first()
-                    )
-                    base_url = str(server.url) if server and server.url else ""
+                for p in photos_by_log.get(int(orig.id), []):
+                    base_url = base_urls[int(p.id)]
                     # Handle empty type field by defaulting to 'O' (other)
                     photo_type = str(p.type) if p.type and p.type.strip() else "O"
                     out["photos"].append(
@@ -416,7 +400,7 @@ def list_logs(
                             icon_url=join_url(base_url, str(p.icon_filename)),
                             user_name=out.get("user_name"),
                             trig_id=int(orig.trig_id) if orig.trig_id else None,
-                            trig_name=str(trig.name) if trig else None,
+                            trig_name=out.get("trig_name"),
                             log_date=(
                                 date_type(
                                     orig.date.year, orig.date.month, orig.date.day
@@ -512,19 +496,10 @@ def get_log(
         if "photos" in tokens:
             photos = tphoto_crud.list_all_photos_for_log(db, log_id=int(log.id))
             photos_out = []
-
-            # Get trig info for this log once (to populate photo metadata)
-            trig = (
-                db.query(Trig).filter(Trig.id == log.trig_id).first()
-                if log.trig_id
-                else None
-            )
+            base_urls = tphoto_crud.get_photo_base_urls(db, photos)
 
             for p in photos:
-                server: Server | None = (
-                    db.query(Server).filter(Server.id == p.server_id).first()
-                )
-                base_url = str(server.url) if server and server.url else ""
+                base_url = base_urls[int(p.id)]
                 photos_out.append(
                     TPhotoResponse(
                         id=int(p.id),
@@ -544,7 +519,7 @@ def get_log(
                         icon_url=join_url(base_url, str(p.icon_filename)),
                         user_name=base.get("user_name"),
                         trig_id=int(log.trig_id) if log.trig_id else None,
-                        trig_name=str(trig.name) if trig else None,
+                        trig_name=base.get("trig_name"),
                         log_date=(
                             date_type(log.date.year, log.date.month, log.date.day)
                             if log.date
@@ -850,22 +825,23 @@ def list_photos_for_log(
         db, log_id=log_id, include_drafts=own_draft
     )
     # Build response shape similar to other collections
-    # Need user_id from joining TLog for each photo
     photos = []
+    base_urls = tphoto_crud.get_photo_base_urls(db, items)
+    # Every photo here is on this one log
+    owner_id = (
+        db.query(TLogModel.user_id).filter(TLogModel.id == log_id).scalar()
+        if items
+        else None
+    )
     for p in items:
-        # fetch user_id via TLog
-        tlog = db.query(TLogModel).filter(TLogModel.id == p.tlog_id).first()
-        server: Server | None = (
-            db.query(Server).filter(Server.id == p.server_id).first()
-        )
-        base_url = str(server.url) if server and server.url else ""
+        base_url = base_urls[int(p.id)]
         # Handle empty type field by defaulting to 'O' (other)
         photo_type = str(p.type) if p.type and p.type.strip() else "O"
         photos.append(
             TPhotoResponse(
                 id=int(p.id),
                 log_id=int(p.tlog_id),
-                user_id=int(tlog.user_id) if tlog else 0,
+                user_id=int(owner_id) if owner_id is not None else 0,
                 type=photo_type,
                 filesize=int(p.filesize),
                 height=int(p.height),

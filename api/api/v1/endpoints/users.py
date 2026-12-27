@@ -10,6 +10,7 @@ import time
 from datetime import UTC
 from datetime import date as date_type
 from datetime import datetime, timedelta
+from itertools import chain
 from typing import Any, Dict, Mapping, Optional, Union
 
 import numpy as np
@@ -33,7 +34,6 @@ from api.crud import tlog as tlog_crud
 from api.crud import tphoto as tphoto_crud
 from api.crud import user as user_crud
 from api.models.condition import Condition
-from api.models.server import Server
 from api.models.tphoto import TPhoto
 from api.models.trig import Trig
 from api.models.trig_type import TrigCategory, TrigType
@@ -1962,15 +1962,16 @@ def list_logs_for_user(
             )
         if "photos" in tokens:
             # Attach photos list for each log item
+            photos_by_log = tphoto_crud.list_photos_for_logs(
+                db, [int(log.id) for log in items]
+            )
+            base_urls = tphoto_crud.get_photo_base_urls(
+                db, list(chain.from_iterable(photos_by_log.values()))
+            )
             for out, orig in zip(items_serialized, items):
-                photos = tphoto_crud.list_all_photos_for_log(db, log_id=int(orig.id))
-                # Build base URLs per photo server
                 out["photos"] = []
-                for p in photos:
-                    server: Server | None = (
-                        db.query(Server).filter(Server.id == p.server_id).first()
-                    )
-                    base_url = str(server.url) if server and server.url else ""
+                for p in photos_by_log.get(int(orig.id), []):
+                    base_url = base_urls[int(p.id)]
                     # Handle empty type field by defaulting to 'O' (other)
                     photo_type = str(p.type) if p.type and p.type.strip() else "O"
                     out["photos"].append(
@@ -2045,20 +2046,10 @@ def list_photos_for_user(
     )
     total = tphoto_crud.count_photos_filtered(db, user_id=user_id)
     result_items = []
+    context = tphoto_crud.load_photo_context(db, items)
     for p in items:
-        # Get log and trig info for this photo
-        tlog = db.query(TLog).filter(TLog.id == p.tlog_id).first()
-        trig = (
-            db.query(Trig).filter(Trig.id == tlog.trig_id).first()
-            if tlog and tlog.trig_id
-            else None
-        )
-        user = db.query(User).filter(User.id == user_id).first()
-
-        server: Server | None = (
-            db.query(Server).filter(Server.id == p.server_id).first()
-        )
-        base_url = str(server.url) if server and server.url else ""
+        tlog = context.logs.get(int(p.tlog_id))
+        base_url = context.base_urls[int(p.id)]
         # Handle empty type field by defaulting to 'O' (other)
         photo_type = str(p.type) if p.type and p.type.strip() else "O"
         result_items.append(
@@ -2078,9 +2069,13 @@ def list_photos_for_user(
                 public_ind=str(p.public_ind),
                 photo_url=join_url(base_url, str(p.filename)),
                 icon_url=join_url(base_url, str(p.icon_filename)),
-                user_name=str(user.name) if user else None,
+                user_name=context.user_names.get(user_id),
                 trig_id=int(tlog.trig_id) if tlog and tlog.trig_id else None,
-                trig_name=str(trig.name) if trig else None,
+                trig_name=(
+                    context.trig_names.get(tlog.trig_id)
+                    if tlog and tlog.trig_id
+                    else None
+                ),
                 log_date=(
                     date_type(tlog.date.year, tlog.date.month, tlog.date.day)
                     if tlog and tlog.date

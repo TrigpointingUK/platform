@@ -4,6 +4,7 @@ Test configuration and fixtures.
 
 import os
 import uuid
+from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Generator
 
@@ -713,3 +714,24 @@ def photo_server(db):
         db.add(server)
         db.commit()
     return server
+
+
+@pytest.fixture
+def count_queries(db):
+    """Collect the SQL run on the test's connection inside a ``with`` block."""
+
+    @contextmanager
+    def counter():
+        statements: list[str] = []
+
+        def capture(conn, cursor, statement, params, context, executemany):
+            statements.append(statement)
+
+        connection = db.connection()
+        event.listen(connection, "before_cursor_execute", capture)
+        try:
+            yield statements
+        finally:
+            event.remove(connection, "before_cursor_execute", capture)
+
+    return counter
