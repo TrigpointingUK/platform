@@ -919,7 +919,8 @@ class TestOgHtml:
         assert "&amp;" in html
 
     @patch("api.services.opengraph_service.boto3")
-    def test_generate_og_html_contains_redirect(self, mock_boto3):
+    def test_generate_og_html_has_no_redirect(self, mock_boto3):
+        """nginx serves the page at canonical_url, so a redirect there loops."""
         svc = OpenGraphService()
         html = svc.generate_og_html(
             title="Test",
@@ -927,8 +928,8 @@ class TestOgHtml:
             image_url="https://example.com/img.png",
             canonical_url="https://trigpointing.uk/trigs/1",
         )
-        assert 'http-equiv="refresh"' in html
-        assert "window.location.replace" in html
+        assert 'http-equiv="refresh"' not in html
+        assert "window.location" not in html
 
     @patch("api.services.opengraph_service.boto3")
     def test_generate_og_html_contains_dimensions(self, mock_boto3):

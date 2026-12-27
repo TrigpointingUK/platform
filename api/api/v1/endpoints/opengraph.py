@@ -4,6 +4,11 @@ Open Graph endpoints for social media preview HTML and images.
 Provides OG meta tag HTML pages for social media crawlers and
 on-demand image generation for preview cards. Also serves
 content-rich SEO HTML for search engine crawlers (Googlebot, bingbot).
+
+nginx (web/nginx.conf) sends crawlers' requests for /trigs/{id} and /logs/{id}
+to the HTML routes. Nearly all of those come from search engines, which rarely
+fetch the image. So the HTML only links to the image route, and a card is drawn
+when something asks for it.
 """
 
 import logging
@@ -36,6 +41,18 @@ def _canonical_base() -> str:
     return "https://trigpointing.uk"
 
 
+def _image_url(entity_type: str, entity_id: int) -> str:
+    """Return the public URL of the route that draws a card and redirects to it."""
+    from api.core.config import settings
+
+    host = (
+        "api.trigpointing.me"
+        if settings.ENVIRONMENT == "staging"
+        else "api.trigpointing.uk"
+    )
+    return f"https://{host}/v1/{entity_type}/{entity_id}/opengraph-image"
+
+
 @trigs_router.get(
     "/{trig_id}/opengraph",
     response_class=HTMLResponse,
@@ -43,7 +60,6 @@ def _canonical_base() -> str:
 )
 def get_trig_opengraph_html(
     trig_id: int,
-    request: Request,
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     """Return an HTML page with OG meta tags and structured data for a trig.
@@ -54,15 +70,6 @@ def get_trig_opengraph_html(
     trig = db.query(Trig).filter(Trig.id == trig_id).first()
     if not trig:
         raise HTTPException(status_code=404, detail="Trigpoint not found")
-
-    svc = OpenGraphService()
-    try:
-        image_url = svc.get_or_create_trig_image(
-            trig_id, db, client_ip=get_client_ip(request)
-        )
-    except Exception as e:
-        logger.error("Failed to generate OG image for trig %d: %s", trig_id, e)
-        image_url = ""
 
     parts: list[str] = [str(trig.osgb_gridref)]
     if trig.osgb_height:
@@ -80,11 +87,11 @@ def get_trig_opengraph_html(
         get_condition_description(str(trig.condition)) if trig.condition else ""
     )
 
-    html = svc.generate_trig_seo_html(
+    html = OpenGraphService.generate_trig_seo_html(
         trig=trig,
         title=title,
         description=description,
-        image_url=image_url,
+        image_url=_image_url("trigs", trig_id),
         canonical_url=canonical_url,
         site_base=site_base,
         county=county,
@@ -131,7 +138,6 @@ def get_trig_opengraph_image(
 )
 def get_log_opengraph_html(
     log_id: int,
-    request: Request,
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     """Return an HTML page with OG meta tags for a log (consumed by social media crawlers)."""
@@ -142,15 +148,6 @@ def get_log_opengraph_html(
 
     trig = db.query(Trig).filter(Trig.id == log.trig_id).first()
     user = db.query(User).filter(User.id == log.user_id).first()
-
-    svc = OpenGraphService()
-    try:
-        image_url = svc.get_or_create_log_image(
-            log_id, db, client_ip=get_client_ip(request)
-        )
-    except Exception as e:
-        logger.error("Failed to generate OG image for log %d: %s", log_id, e)
-        image_url = ""
 
     trig_name = str(trig.name) if trig else "Unknown Trig"
     user_name = str(user.name) if user else "Unknown User"
@@ -165,10 +162,10 @@ def get_log_opengraph_html(
     canonical_url = f"{_canonical_base()}/logs/{log_id}"
     title = f"Log #{log_id} \u2013 {trig_name}"
 
-    html = svc.generate_og_html(
+    html = OpenGraphService.generate_og_html(
         title=title,
         description=description,
-        image_url=image_url,
+        image_url=_image_url("logs", log_id),
         canonical_url=canonical_url,
     )
     return HTMLResponse(content=html, headers={"Cache-Control": "public, max-age=3600"})

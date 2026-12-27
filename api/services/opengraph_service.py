@@ -1013,15 +1013,19 @@ class OpenGraphService:
         except Exception as e:
             logger.warning("Could not draw logo: %s", e)
 
+    @staticmethod
     def generate_og_html(
-        self,
         *,
         title: str,
         description: str,
         image_url: str,
         canonical_url: str,
     ) -> str:
-        """Generate a minimal HTML page with OG meta tags and a redirect for humans."""
+        """Generate a minimal HTML page with OG meta tags.
+
+        nginx serves this page at canonical_url itself, so it must not redirect
+        there: a crawler that follows the redirect fetches the same page again.
+        """
         from html import escape
 
         t = escape(title)
@@ -1046,16 +1050,15 @@ class OpenGraphService:
 <meta name="twitter:title" content="{t}"/>
 <meta name="twitter:description" content="{d}"/>
 <meta name="twitter:image" content="{i}"/>
-<meta http-equiv="refresh" content="0;url={u}"/>
 </head>
 <body>
-<p>Redirecting to <a href="{u}">{t}</a>&hellip;</p>
-<script>window.location.replace("{u}");</script>
+<h1><a href="{u}">{t}</a></h1>
+<p>{d}</p>
 </body>
 </html>"""
 
+    @staticmethod
     def generate_trig_seo_html(
-        self,
         *,
         trig: "Trig",
         title: str,
@@ -1070,6 +1073,7 @@ class OpenGraphService:
 
         Includes OG meta tags, JSON-LD structured data, and semantic HTML
         with actual page content so crawlers can index without executing JS.
+        Like generate_og_html, it must not redirect to canonical_url.
         """
         import json
         from html import escape
@@ -1180,7 +1184,6 @@ class OpenGraphService:
 <meta name="ICBM" content="{lat}, {lon}"/>
 <script type="application/ld+json">{place_jsonld}</script>
 <script type="application/ld+json">{breadcrumb_jsonld}</script>
-<meta http-equiv="refresh" content="0;url={u}"/>
 </head>
 <body>
 <header>
@@ -1206,6 +1209,5 @@ class OpenGraphService:
 <footer>
 <p>&copy; <a href="{escape(site_base)}">TrigpointingUK</a> &mdash; The UK's premier resource for trig points, triangulation pillars and survey markers.</p>
 </footer>
-<script>window.location.replace("{u}");</script>
 </body>
 </html>"""
