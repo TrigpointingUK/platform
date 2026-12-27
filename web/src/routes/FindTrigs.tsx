@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from "react";
-import { useSearchParams, Link } from "react-router-dom";
+import { useLocation, useNavigationType, useSearchParams, Link } from "react-router-dom";
 import { useInfiniteTrigs } from "../hooks/useInfiniteTrigs";
 import { useUserLoggedTrigs } from "../hooks/useUserLoggedTrigs";
 import { useAreasContaining } from "../hooks/useAreasContaining";
@@ -35,8 +35,15 @@ const GROUP_CODE_TO_STATUS_ID: Record<string, number> = {
   OTHER: 60,
 };
 
+function parseAreaId(searchParams: URLSearchParams): number | null {
+  const areaId = searchParams.get("areaId");
+  return areaId ? parseInt(areaId, 10) : null;
+}
+
 export default function FindTrigs() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { key: locationKey } = useLocation();
+  const navigationType = useNavigationType();
   const { isAuthenticated } = useAuth0();
   const [isFilterCollapsed, setIsFilterCollapsed] = useState(
     () => localStorage.getItem("trigs-filter-collapsed") === "true",
@@ -60,8 +67,8 @@ export default function FindTrigs() {
   // Track if we've attempted to get user location (use ref to avoid triggering re-renders)
   const locationAttemptedRef = useRef(false);
   
-  // Track if statuses have been initialized from user profile
-  const statusesInitializedRef = useRef(false);
+  // Track if statuses have been initialized, from the URL or the user profile
+  const statusesInitializedRef = useRef(Boolean(searchParams.get("statuses")));
 
   // Parse URL params or use null initially (will attempt geolocation)
   const [centerLat, setCenterLat] = useState<number | null>(() => {
@@ -109,10 +116,9 @@ export default function FindTrigs() {
   );
   
   // Area filter state
-  const [selectedAreaId, setSelectedAreaId] = useState<number | null>(() => {
-    const areaId = searchParams.get("areaId");
-    return areaId ? parseInt(areaId, 10) : null;
-  });
+  const [selectedAreaId, setSelectedAreaId] = useState<number | null>(
+    () => parseAreaId(searchParams)
+  );
   const [selectedAreaName, setSelectedAreaName] = useState<string | null>(
     () => searchParams.get("areaName") || null
   );
@@ -124,6 +130,28 @@ export default function FindTrigs() {
     return km > 0 ? km : null;
   });
   
+  // The state above is only read from the URL on mount. If the user navigates
+  // to /trigs while already here (header search, Back/Forward), take the new
+  // location from the URL, otherwise the URL effect below would overwrite it.
+  // This page's own URL updates are always REPLACE, so they are ignored.
+  // Other filters carry over; the area doesn't, as it is location-specific.
+  const [seenLocationKey, setSeenLocationKey] = useState(locationKey);
+  const [locationSearchKey, setLocationSearchKey] = useState(locationKey);
+  if (locationKey !== seenLocationKey) {
+    setSeenLocationKey(locationKey);
+    const lat = parseFloat(searchParams.get("lat") || "");
+    const lon = parseFloat(searchParams.get("lon") || "");
+    if (navigationType !== "REPLACE" && Number.isFinite(lat) && Number.isFinite(lon)) {
+      setCenterLat(lat);
+      setCenterLon(lon);
+      setLocationName(searchParams.get("location") || "");
+      setSelectedAreaId(parseAreaId(searchParams));
+      setSelectedAreaName(searchParams.get("areaName") || null);
+      // Remount the location box so that it shows the new name
+      setLocationSearchKey(locationKey);
+    }
+  }
+
   // Fetch areas containing the current location
   const { data: areasData, isLoading: isLoadingAreas } = useAreasContaining(
     centerLat ?? undefined,
@@ -148,19 +176,21 @@ export default function FindTrigs() {
       return;
     }
 
+    // The answer can take a while (e.g. a permission prompt), so don't override
+    // a location that the user has chosen in the meantime
     navigator.geolocation.getCurrentPosition(
       (position) => {
         // Success: use user's location
-        setCenterLat(position.coords.latitude);
-        setCenterLon(position.coords.longitude);
-        setLocationName("Current Location");
+        setCenterLat((prev) => prev ?? position.coords.latitude);
+        setCenterLon((prev) => prev ?? position.coords.longitude);
+        setLocationName((prev) => prev || "Current Location");
       },
       (error) => {
         // Permission denied or error: fall back to default
         console.log("Geolocation error:", error.message);
-        setCenterLat(DEFAULT_LAT);
-        setCenterLon(DEFAULT_LON);
-        setLocationName(DEFAULT_LOCATION_NAME);
+        setCenterLat((prev) => prev ?? DEFAULT_LAT);
+        setCenterLon((prev) => prev ?? DEFAULT_LON);
+        setLocationName((prev) => prev || DEFAULT_LOCATION_NAME);
       }
     );
   }, [centerLat]);
@@ -168,13 +198,13 @@ export default function FindTrigs() {
   // Initialize selected statuses from user preference when profile loads (once)
   // This is responding to async user profile data, not derived state
   useEffect(() => {
-    // Only apply user preference if no URL params are set and not already initialized
-    if (!searchParams.get("statuses") && preferredStatuses.length > 0 && !statusesInitializedRef.current) {
+    // Only apply user preference if not already initialized
+    if (preferredStatuses.length > 0 && !statusesInitializedRef.current) {
       statusesInitializedRef.current = true;
        
       setSelectedStatuses(preferredStatuses);
     }
-  }, [preferredStatuses, searchParams]);
+  }, [preferredStatuses]);
 
   // Update URL when filters change (only if location is set)
   useEffect(() => {
@@ -393,6 +423,7 @@ export default function FindTrigs() {
                   Location
                 </label>
                 <LocationSearch
+                  key={locationSearchKey}
                   onSelectLocation={handleSelectLocation}
                   defaultLocation={
                     centerLat !== null && centerLon !== null

@@ -1,6 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { useState } from "react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, render, screen, fireEvent } from "@testing-library/react";
+import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from "react-router-dom";
 import FindTrigs from "../FindTrigs";
 import { useInfiniteTrigs } from "../../hooks/useInfiniteTrigs";
 
@@ -32,7 +33,11 @@ vi.mock("../../hooks/useUserProfile", () => ({
 }));
 
 vi.mock("../../components/trigs/LocationSearch", () => ({
-  LocationSearch: () => null,
+  // Like the real component, only reads defaultLocation when it mounts
+  LocationSearch: ({ defaultLocation }: { defaultLocation?: { name: string } }) => {
+    const [name] = useState(defaultLocation?.name ?? "");
+    return <output data-testid="location-box">{name}</output>;
+  },
 }));
 
 function UrlProbe() {
@@ -86,5 +91,84 @@ describe("FindTrigs distance filter", () => {
 
     expect(slider()).toHaveAttribute("aria-valuetext", "No limit");
     expect(requestedMaxKm()).toBeUndefined();
+  });
+});
+
+describe("FindTrigs navigation while already on the page", () => {
+  const LEEDS = "/trigs?lat=53.7974&lon=-1.5438&location=Leeds";
+  const renderRouterAt = (url: string) => {
+    const router = createMemoryRouter(
+      [{ path: "/trigs", element: <><FindTrigs /><UrlProbe /></> }],
+      { initialEntries: [url] },
+    );
+    render(<RouterProvider router={router} />);
+    return router;
+  };
+  const urlParam = (name: string) => new URLSearchParams(currentUrl().split("?")[1]).get(name);
+  const requested = () => vi.mocked(useInfiniteTrigs).mock.lastCall?.[0];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("recentres on the new location", async () => {
+    const router = renderRouterAt(BUXTON);
+
+    await act(async () => router.navigate(LEEDS));
+
+    expect(requested()).toMatchObject({ lat: 53.7974, lon: -1.5438 });
+    expect(urlParam("location")).toBe("Leeds");
+    expect(urlParam("lat")).toBe("53.7974");
+    expect(screen.getByTestId("location-box")).toHaveTextContent("Leeds");
+  });
+
+  it("keeps the other filters but drops the old location's area", async () => {
+    const router = renderRouterAt(`${BUXTON}&statuses=10,30&maxKm=50&showLogged=false&areaId=7&areaName=County`);
+    expect(requested()?.areaId).toBe(7);
+
+    await act(async () => router.navigate(LEEDS));
+
+    expect(requested()).toMatchObject({ statusIds: [10, 30], maxKm: 50, showLogged: false });
+    expect(requested()?.areaId).toBeUndefined();
+    expect(urlParam("areaId")).toBeNull();
+  });
+
+  it("returns to the previous location on Back", async () => {
+    const router = renderRouterAt(`${BUXTON}&areaId=7&areaName=County`);
+    await act(async () => router.navigate(LEEDS));
+
+    await act(async () => router.navigate(-1));
+
+    expect(requested()).toMatchObject({ lat: 53.2585, lon: -1.9106, areaId: 7 });
+    expect(urlParam("location")).toBe("Buxton");
+    expect(screen.getByTestId("location-box")).toHaveTextContent("Buxton");
+  });
+
+  it("keeps the current location when the new URL has none", async () => {
+    const router = renderRouterAt(BUXTON);
+
+    await act(async () => router.navigate("/trigs"));
+
+    expect(requested()).toMatchObject({ lat: 53.2585, lon: -1.9106 });
+    expect(urlParam("location")).toBe("Buxton");
+  });
+
+  it("is not overridden by a device location that arrives late", async () => {
+    const getCurrentPosition = vi.fn();
+    vi.stubGlobal("navigator", { geolocation: { getCurrentPosition } });
+    const router = renderRouterAt("/trigs");
+    const [onSuccess, onError] = getCurrentPosition.mock.calls[0];
+
+    await act(async () => router.navigate(LEEDS));
+    await act(async () => onSuccess({ coords: { latitude: 51.5, longitude: -0.1 } }));
+    await act(async () => onError({ message: "denied" }));
+
+    expect(requested()).toMatchObject({ lat: 53.7974, lon: -1.5438 });
+    expect(urlParam("location")).toBe("Leeds");
   });
 });
