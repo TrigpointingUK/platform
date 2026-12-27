@@ -140,10 +140,21 @@ function TilePreloader({ tileLayer, bufferTiles = 3 }: { tileLayer: TileLayerTyp
     const se = latLngToTile(bounds.getSouth(), bounds.getEast(), zoom);
     
     // Calculate tile range with buffer
-    const minX = nw.x - bufferTiles;
-    const maxX = se.x + bufferTiles;
-    const minY = nw.y - bufferTiles;
-    const maxY = se.y + bufferTiles;
+    let minX = nw.x - bufferTiles;
+    let maxX = se.x + bufferTiles;
+    let minY = nw.y - bufferTiles;
+    let maxY = se.y + bufferTiles;
+
+    // Preloaded images bypass Leaflet's TileLayer bounds check.
+    if (tileLayer.bounds) {
+      const [[south, west], [north, east]] = tileLayer.bounds;
+      const first = latLngToTile(north, west, zoom);
+      const last = latLngToTile(south, east, zoom);
+      minX = Math.max(minX, first.x);
+      maxX = Math.min(maxX, last.x);
+      minY = Math.max(minY, first.y);
+      maxY = Math.min(maxY, last.y);
+    }
     
     // Pre-fetch tiles
     for (let x = minX; x <= maxX; x++) {
@@ -173,7 +184,7 @@ function TilePreloader({ tileLayer, bufferTiles = 3 }: { tileLayer: TileLayerTyp
       const entries = Array.from(preloadedTilesRef.current);
       preloadedTilesRef.current = new Set(entries.slice(-500));
     }
-  }, [map, tileLayer.crs, tileLayer.referrerPolicy, latLngToTile, bufferTiles, getTileUrl]);
+  }, [map, tileLayer.bounds, tileLayer.crs, tileLayer.referrerPolicy, latLngToTile, bufferTiles, getTileUrl]);
 
   // Debounced preload on map movement
   useEffect(() => {
@@ -284,6 +295,8 @@ export default function BaseMap({
         <TileLayer
           key={tileLayer.id}
           url={tileLayer.urlTemplate}
+          bounds={tileLayer.bounds}
+          noWrap={tileLayer.noWrap}
           attribution={tileLayer.attribution}
           maxZoom={tileLayer.maxZoom || 19}
           maxNativeZoom={tileLayer.maxNativeZoom}

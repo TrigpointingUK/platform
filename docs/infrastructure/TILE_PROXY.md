@@ -110,7 +110,7 @@ Proxy OS Maps tiles with caching and rate limiting.
 
 **Parameters:**
 - `layer`: Outdoor_3857, Light_3857, or Leisure_27700
-- `z`: Zoom level (0-20)
+- `z`: Native zoom level (7–20 for Outdoor and Light, 0–9 for Leisure)
 - `x`: Tile X coordinate
 - `y`: Tile Y coordinate
 
@@ -122,8 +122,21 @@ Proxy OS Maps tiles with caching and rate limiting.
 **Responses:**
 - `200`: PNG tile data
 - `400`: Invalid layer
+- `404`: Zoom or tile coordinates outside the layer's coverage
 - `429`: Rate limit exceeded
 - `502`: OS API error
+
+The proxy checks the inclusive column and row limits for each zoom before
+reading EFS, consuming quota or contacting OS. For example, Outdoor at zoom 7
+covers columns 60–64 and rows 36–43. The map can extend beyond this area.
+Leaflet and the optional preloader restrict OS Digital requests to tiles
+that overlap the layer's geographic bounds.
+
+When OS changes coverage, refresh `_TILE_LIMITS` in `api/api/v1/endpoints/tiles.py`
+from each layer's `TileMatrixLimits` in the [OS Maps WMTS GetCapabilities
+response](https://docs.os.uk/os-apis/accessing-os-apis/os-maps-api/technical-specification/wmts).
+Check `Outdoor_3857`'s `WGS84BoundingBox` against `osDigital.bounds` in
+`web/src/lib/mapConfig.ts`. Leaflet takes latitude before longitude.
 
 ### GET /v1/tiles/os/usage
 
