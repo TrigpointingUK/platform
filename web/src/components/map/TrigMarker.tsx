@@ -33,6 +33,7 @@ export default function TrigMarker({
   logStatus = null,
   highlighted = false,
   onClick,
+  onPopupOpen,
   showPopup = true,
   actions,
   iconColor,
@@ -73,6 +74,7 @@ export default function TrigMarker({
       icon={icon}
       eventHandlers={{
         click: handleClick,
+        popupopen: () => onPopupOpen?.(trig),
       }}
     >
       <Tooltip direction="top" offset={[0, -37]} opacity={0.9} className="minimal-tooltip">

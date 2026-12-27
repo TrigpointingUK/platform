@@ -12,6 +12,7 @@ import TilesetSelector from "../components/map/TilesetSelector";
 import AddToListButton from "../components/lists/AddToListButton";
 import IconColorModeSelector from "../components/map/IconColorModeSelector";
 import LocationButton from "../components/map/LocationButton";
+import PopupOverlapWatcher from "../components/map/PopupOverlapWatcher";
 import { useAreaBoundary } from "../hooks/useAreaBoundary";
 import { StatusFilter } from "../components/trigs/StatusFilter";
 import { ColorFilter } from "../components/trigs/ColorFilter";
@@ -92,11 +93,13 @@ const MapMarker = memo(function MapMarker({
   colorMode,
   getLogStatus,
   showListActions,
+  onPopupOpen,
 }: {
   trig: TrigData;
   colorMode: IconColorMode;
   getLogStatus: (trigId: number) => UserLogStatus | null;
   showListActions: boolean;
+  onPopupOpen: (trig: TrigData) => void;
 }) {
   return (
     <TrigMarker
@@ -104,6 +107,7 @@ const MapMarker = memo(function MapMarker({
       colorMode={colorMode}
       logStatus={getLogStatus(trig.id)}
       actions={showListActions ? <AddToListButton trigId={trig.id} /> : undefined}
+      onPopupOpen={onPopupOpen}
     />
   );
 });
@@ -476,10 +480,20 @@ export default function Map() {
     };
   }, [mapBounds]);
 
+  // The trig whose popup was opened last. Its marker stays on the map even
+  // outside the bounds: on a short screen, panning to fit the popup in can push
+  // the marker that far out, and removing it would close the popup.
+  const [popupTrigId, setPopupTrigId] = useState<number | null>(null);
+  const handlePopupOpen = useCallback(
+    (trig: TrigData) => setPopupTrigId(trig.id),
+    [],
+  );
+
   const visibleTrigpoints = useMemo(() => {
     if (!expandedBounds) return colorFilteredTrigpoints;
 
     return colorFilteredTrigpoints.filter((trig) => {
+      if (trig.id === popupTrigId) return true;
       const lat = parseFloat(trig.wgs_lat);
       const lon = parseFloat(trig.wgs_long);
 
@@ -490,7 +504,7 @@ export default function Map() {
         lon <= expandedBounds.east
       );
     });
-  }, [colorFilteredTrigpoints, expandedBounds]);
+  }, [colorFilteredTrigpoints, expandedBounds, popupTrigId]);
 
   // Determine whether to show markers or heatmap based on visible trigpoint count
   const shouldShowHeatmap = useMemo(() => {
@@ -657,15 +671,28 @@ export default function Map() {
     }
   }, [mapInstance, preferredStatuses, searchParams, setSearchParams]);
 
+  // Controls that get out of the way of popups
+  const mapButtonsRef = useRef<HTMLDivElement>(null);
+  const openFiltersRef = useRef<HTMLButtonElement>(null);
+  const getOverlapTargets = useCallback(
+    (map: LeafletMap) => [
+      mapButtonsRef.current,
+      openFiltersRef.current,
+      // The zoom buttons and the scale
+      ...map.getContainer().querySelectorAll<HTMLElement>(".leaflet-left"),
+    ],
+    [],
+  );
+
   return (
     <>
       <title>Map | TrigpointingUK</title>
       <div className="flex h-[calc(100dvh-4rem-7rem)] relative -mx-4 -mb-6">
-        {/* Sidebar */}
+        {/* Sidebar - above the map, whose buttons overlap it on narrow screens */}
         <div
           className={`${
             isSidebarOpen ? "w-80" : "w-0"
-          } transition-all duration-300 bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700 overflow-hidden flex-shrink-0`}
+          } relative z-10 max-w-full transition-all duration-300 bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700 overflow-hidden flex-shrink-0`}
         >
           <div className="p-4 h-full overflow-y-auto scrollbar-hide">
             <div className="flex items-center justify-between mb-4">
@@ -867,8 +894,8 @@ export default function Map() {
           </div>
         </div>
 
-        {/* Map */}
-        <div className="flex-1 relative">
+        {/* Map - z-0 contains the z-indexes of Leaflet's panes and the buttons */}
+        <div className="flex-1 relative z-0">
           <BaseMap
             center={initialCenter}
             zoom={activeZoom}
@@ -882,6 +909,7 @@ export default function Map() {
               onCenterChange={handleCenterChange}
             />
             <MapSizeInvalidator sidebarOpen={isSidebarOpen} />
+            <PopupOverlapWatcher getTargets={getOverlapTargets} />
 
             {/* Render area boundary if area_id is provided */}
             {areaBoundary && (
@@ -905,6 +933,7 @@ export default function Map() {
                     colorMode={iconColorMode}
                     getLogStatus={getLogStatus}
                     showListActions={showListActions}
+                    onPopupOpen={handlePopupOpen}
                   />
                 ))}
               </>
@@ -912,7 +941,10 @@ export default function Map() {
           </BaseMap>
 
           {/* Map controls overlay */}
-          <div className="absolute top-4 right-4 z-[1000] flex flex-col gap-2">
+          <div
+            ref={mapButtonsRef}
+            className="absolute top-4 right-4 z-[1000] flex flex-col gap-2 transition-opacity"
+          >
             {mapInstance && (
               <>
                 <LocationButton
@@ -935,10 +967,11 @@ export default function Map() {
           {/* Toggle sidebar button (mobile) */}
           {!isSidebarOpen && (
             <button
+              ref={openFiltersRef}
               onClick={() => setIsSidebarOpen(true)}
               aria-label="Show map filters"
               title="Show map filters"
-              className="absolute top-4 left-20 z-[1000] bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 p-3 rounded-lg shadow-md dark:shadow-gray-900/50"
+              className="absolute top-4 left-20 z-[1000] transition-opacity bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 p-3 rounded-lg shadow-md dark:shadow-gray-900/50"
             >
               <Settings size={24} className="text-gray-700 dark:text-gray-300" />
             </button>
