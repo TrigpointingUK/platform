@@ -7,8 +7,9 @@ Supports both OSGB (British National Grid) and Irish Grid reference parsing.
 import re
 from typing import List, Literal, Optional, Tuple
 
-from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy import func, or_
+from sqlalchemy.engine import Row
+from sqlalchemy.orm import Query, Session
 
 from api.models.location import Postcode, Town
 from api.models.trig import Trig
@@ -202,32 +203,48 @@ def search_towns(db: Session, query: str, limit: int = 10) -> List[Town]:
     return db.query(Town).filter(Town.name.ilike(f"%{query}%")).limit(limit).all()
 
 
+def _postcode_query(db: Session, query: str) -> Optional[Query]:
+    """Match literal NSPL prefixes using the same collation as the search index."""
+    prefix = " ".join(query.upper().split())
+    # General searches can contain whitespace or LIKE wildcards. Neither
+    # should accidentally expand to a search of the entire postcode table.
+    if not re.fullmatch(r"[A-Z0-9 ]{1,10}", prefix):
+        return None
+
+    code = Postcode.code.collate("C")
+    return (
+        db.query(Postcode.code, Postcode.lat, Postcode.long)
+        .filter(code.like(f"{prefix}%"))
+        .order_by(code)
+    )
+
+
 def search_postcodes(
     db: Session, query: str, skip: int = 0, limit: int = 10
-) -> List[Postcode]:
-    """
-    Search postcodes in the postcodes table (NSPL dataset).
+) -> List[Row]:
+    """Return postcode coordinates for the location suggestions list."""
+    matches = _postcode_query(db, query)
+    if matches is None:
+        return []
+    return matches.offset(skip).limit(limit).all()
 
-    Args:
-        db: Database session
-        query: Search query (postcode)
-        skip: Number of results to skip
-        limit: Maximum results to return
 
-    Returns:
-        List of Postcode objects matching the query
-    """
-    # Normalize postcode: uppercase, single spaces
-    query_normalized = " ".join(query.upper().strip().split())
+def search_postcodes_with_total(
+    db: Session, query: str, skip: int = 0, limit: int = 10
+) -> Tuple[List[Row], int]:
+    """Return a page and an exact total, counting only when necessary."""
+    matches = _postcode_query(db, query)
+    if matches is None:
+        return [], 0
 
-    # Search postcodes table (codes stored WITH spaces like "PE27 4AB")
-    return (
-        db.query(Postcode)
-        .filter(Postcode.code.like(f"{query_normalized}%"))
-        .offset(skip)
-        .limit(limit)
-        .all()
-    )
+    # One extra row distinguishes a full final page from a page with more
+    # results. An empty page after an offset may be past the end.
+    rows = matches.offset(skip).limit(limit + 1).all()
+    if len(rows) <= limit and (rows or skip == 0):
+        return rows, skip + len(rows)
+
+    total = matches.order_by(None).with_entities(func.count()).scalar()
+    return rows[:limit], total
 
 
 def osgb_to_wgs84(eastings: int, northings: int) -> Tuple[float, float]:

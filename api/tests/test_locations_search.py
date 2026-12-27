@@ -10,7 +10,7 @@ from datetime import date, time
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func
+from sqlalchemy import event, func
 
 from api.models.location import Postcode, Town
 from api.models.trig import Trig
@@ -408,30 +408,68 @@ class TestSearchUsers:
 class TestSearchPostcodes:
     """Tests for GET /v1/locations/search/postcodes."""
 
-    def test_search_postcodes(self, client: TestClient, location_search_data, db):
-        """Test postcode search."""
-        suffix = location_search_data["suffix"]
-        # Construct the postcode pattern we created
-        query = f"XX{suffix[:2]}".upper()
+    def test_postcodes_in_combined_searches(self, client, location_search_data):
+        code = location_search_data["postcode"].code
+        query = code.lower()
+        suggestions = client.get("/v1/locations/search", params={"q": query})
+        assert suggestions.status_code == 200
+        items = [i for i in suggestions.json() if i["type"] == "postcode"]
+        assert [i["name"] for i in items] == [code]
 
-        response = client.get(f"/v1/locations/search/postcodes?q={query}")
+        combined = client.get("/v1/locations/search/all", params={"q": query})
+        assert combined.status_code == 200
+        postcodes = combined.json()["postcodes"]
+        assert postcodes["total"] == 1
+        assert postcodes["items"] == items
 
+    @pytest.mark.parametrize(
+        "query, skip, expected_names, total, has_more, queries",
+        [
+            (" sw1a   1 ", 0, ["SW1A 1AA", "SW1A 1AB"], 4, True, 2),
+            ("SW1A", 2, ["SW1A 1AC", "SW1A 1AD"], 4, False, 1),
+            ("SW1A", 3, ["SW1A 1AD"], 4, False, 1),
+            ("SW1A", 8, [], 4, False, 2),
+            ("SW1A 1AA", 0, ["SW1A 1AA"], 1, False, 1),
+            ("London", 0, [], 0, False, 1),
+            ("  ", 0, [], 0, False, 0),
+            ("%1", 0, [], 0, False, 0),
+            ("S_", 0, [], 0, False, 0),
+        ],
+    )
+    def test_postcode_pages(
+        self, client, db, query, skip, expected_names, total, has_more, queries
+    ):
+        db.add_all(
+            Postcode(code=code, lat=51.5, long=-0.1)
+            for code in ("SW1A 1AD", "SW1A 1AC", "SW1A 1AA", "SW1A 1AB", "SW1B 1AA")
+        )
+        db.flush()
+        statements = []
+
+        @event.listens_for(db.connection(), "before_cursor_execute")
+        def capture_sql(conn, cursor, statement, params, context, executemany):
+            if "from postcodes" in statement.lower():
+                statements.append(statement.lower())
+
+        response = client.get(
+            "/v1/locations/search/postcodes",
+            params={"q": query, "skip": skip, "limit": 2},
+        )
         assert response.status_code == 200
         data = response.json()
-
-        assert "total" in data
-        assert "items" in data
-
-    def test_search_postcodes_type(self, client: TestClient, db):
-        """Test that postcode results have correct type."""
-        # Search for a pattern that might match existing postcodes
-        response = client.get("/v1/locations/search/postcodes?q=SW1")
-
-        assert response.status_code == 200
-        data = response.json()
-
+        assert data["query"] == query
+        assert data["total"] == total
+        assert data["has_more"] is has_more
+        assert [item["name"] for item in data["items"]] == expected_names
         for item in data["items"]:
             assert item["type"] == "postcode"
+            assert (item["lat"], item["lon"]) == (51.5, -0.1)
+
+        assert len(statements) == queries
+        assert all("postcodes.location" not in sql for sql in statements)
+        if queries == 2:
+            assert "count(" in statements[1]
+            assert "order by" not in statements[1]
 
 
 class TestSearchLogsSubstring:
