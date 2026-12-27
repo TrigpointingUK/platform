@@ -23,6 +23,7 @@ _RULES = json.loads(
     (Path(__file__).resolve().parents[2] / "res/sentry_bots.json").read_text()
 )
 _CRAWLER_TOKENS = tuple(token.lower() for token in _RULES["crawlerTokens"])
+_OBSERVED_AGENTS = {ua: reason for reason, ua in _RULES["observedUserAgents"].items()}
 _BOT_REQUESTS = "trigpointing.bot_requests"
 _DISTRIBUTION_SAMPLE_RATE = 0.1
 _CACHE_STATUSES = {
@@ -53,13 +54,23 @@ def _bot_reason(headers: Headers) -> str | None:
     return None
 
 
-def mark_bot_request(request: Request) -> None:
-    """Set error tags and metric attributes on the SDK's ASGI isolation scope."""
+def _set_dimension(key: str, value: str) -> None:
+    """Tag errors and attach the same dimension to spans and metrics."""
+    sentry_sdk.set_tag(key, value)
+    sentry_sdk.set_attribute(key, value)
+
+
+def mark_request(request: Request) -> None:
+    """Start anonymous on the ASGI isolation scope until auth resolves a member."""
+    _set_dimension("visitor.type", "anonymous")
     reason = _bot_reason(request.headers)
     if reason:
         request.state.sentry_bot_reason = reason
-        sentry_sdk.set_tag("bot.reason", reason)
-        sentry_sdk.set_attribute("bot.reason", reason)
+    else:
+        # Observe these exact signatures without suppressing traces or counters.
+        reason = _OBSERVED_AGENTS.get(request.headers.get("user-agent", ""))
+    if reason:
+        _set_dimension("bot.reason", reason)
 
 
 def sample_distributions() -> bool:
@@ -70,7 +81,8 @@ def sample_distributions() -> bool:
 
 
 def _filter_metric(metric: "Metric", hint: "Hint") -> "Metric | None":
-    if "bot.reason" in metric["attributes"]:
+    reason = metric["attributes"].get("bot.reason")
+    if reason and reason not in _RULES["observedUserAgents"]:
         if metric["name"] != _BOT_REQUESTS:
             return None
         metric["attributes"].pop("user_agent.original", None)
@@ -125,6 +137,7 @@ def identify_member(member_id: str, username: str) -> None:
     if username and "@" not in username and "|" not in username:
         identity["username"] = username
     sentry_sdk.set_user(identity)
+    _set_dimension("visitor.type", "member")
 
     # With automatic user collection off, spans need explicit attributes.
     span = sentry_sdk.get_current_span()

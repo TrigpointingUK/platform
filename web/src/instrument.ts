@@ -8,6 +8,7 @@ import {
   useNavigationType,
 } from "react-router-dom";
 import botRules from "../../res/sentry_bots.json";
+import { countVisitorPageView, setVisitorType } from "./lib/sentryVisitor";
 
 // Telemetry only. Match the observed Linux browser exactly, never Chrome generally.
 function detectBot({ userAgent, webdriver }: Navigator) {
@@ -31,11 +32,16 @@ const apiBase = import.meta.env.VITE_API_BASE;
 const botReason = dsn ? detectBot(navigator) : undefined;
 
 if (dsn) {
+  // Keep suspected signatures in the usual sample while we validate them.
+  // A stronger signal (including WebDriver) still takes precedence.
+  const reason = botReason ?? Object.entries(botRules.observedUserAgents)
+    .find(([, agent]) => agent === navigator.userAgent)?.[0];
+  const dimensions = reason ? { "bot.reason": reason } : undefined;
   const client = Sentry.init({
     dsn,
     environment,
     release: import.meta.env.VITE_SENTRY_RELEASE || undefined,
-    initialScope: botReason ? { tags: { "bot.reason": botReason } } : undefined,
+    initialScope: dimensions ? { tags: dimensions, attributes: dimensions } : undefined,
     integrations: (defaults) => {
       const integrations = defaults.filter(({ name }) => name !== "Console");
       integrations.push(
@@ -70,6 +76,7 @@ if (dsn) {
     replaysSessionSampleRate: 0,
     replaysOnErrorSampleRate: 0,
   });
+  setVisitorType("unknown");
   if (botReason === "webdriver") {
     // The API can see the other signatures directly. Carry this browser-only
     // signal in the existing Sentry baggage on traced requests to our API.
@@ -105,7 +112,7 @@ export function createAppRouter(...args: Parameters<typeof createBrowserRouter>)
         attributes: { route, "bot.reason": botReason },
       });
     } else {
-      Sentry.metrics.count("trigpointing.page_views", 1, { attributes: { route } });
+      countVisitorPageView(route);
     }
   }
   recordView(router.state);

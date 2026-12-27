@@ -10,9 +10,10 @@ from starlette.routing import Route
 
 from api.core.config import settings
 from api.core.sentry import (
+    identify_member,
     initialize_sentry,
     instrument_database,
-    mark_bot_request,
+    mark_request,
     record_cache_operation,
     record_request,
     sample_distributions,
@@ -93,8 +94,8 @@ def test_bot_telemetry(header, reason):
         patch("api.core.sentry.sentry_sdk.metrics") as metrics,
         patch("api.core.sentry.sentry_sdk.set_tag") as set_tag,
     ):
-        mark_bot_request(request)
-        set_tag.assert_called_once_with("bot.reason", reason)
+        mark_request(request)
+        set_tag.assert_any_call("bot.reason", reason)
         record_request(request, 200, 15.0)
         metrics.distribution.assert_not_called()
         metrics.count.assert_called_once_with(
@@ -115,6 +116,60 @@ def test_bot_telemetry(header, reason):
     normal = {"name": "db.query.duration", "attributes": {}}
     sentry_sdk.get_isolation_scope().apply_to_telemetry(normal)
     assert before_send(normal, {}) is normal
+
+
+@pytest.mark.parametrize("version", ["150", "152"])
+def test_observed_crawlers_keep_normal_traces_and_metrics(version):
+    ua = CRAWLER.replace(b"143.0.7499.4", f"{version}.0.0.0".encode())
+    request = Request({"type": "http", "headers": [(b"user-agent", ua)]})
+    reason = f"suspected_linux_chrome_{version}"
+    with patch("api.core.sentry.sentry_sdk.init") as init:
+        initialize_sentry(
+            settings.model_copy(
+                update={
+                    "SENTRY_DSN": "https://test@example.invalid/1",
+                    "ENVIRONMENT": "production",
+                }
+            )
+        )
+    options = init.call_args.kwargs
+    context = {"asgi_scope": request.scope}
+    assert options["traces_sampler"](context) == 0.1
+    assert options["traces_sampler"]({**context, "parent_sampled": True}) == 1
+    assert options["traces_sampler"]({**context, "parent_sampled": False}) == 0
+    with sentry_sdk.isolation_scope() as scope:
+        mark_request(request)
+        assert not hasattr(request.state, "sentry_bot_reason")
+        assert scope.apply_to_event({}, {}).get("tags", {})["bot.reason"] == reason
+        metric = {"name": "http.server.request.duration", "attributes": {}}
+        scope.apply_to_telemetry(metric)
+        assert metric["attributes"]["bot.reason"] == reason
+        assert options["before_send_metric"](metric, {}) is metric
+
+    with sentry_sdk.isolation_scope() as scope:
+        neighbour = ua.replace(b".0.0.0", b".0.0.1")
+        mark_request(Request({"type": "http", "headers": [(b"user-agent", neighbour)]}))
+        assert "bot.reason" not in scope.apply_to_event({}, {}).get("tags", {})
+
+
+def test_request_visitor_type_is_scoped_and_follows_verified_identity():
+    request = Request({"type": "http", "headers": []})
+    with sentry_sdk.isolation_scope() as scope:
+        mark_request(request)
+        assert (
+            scope.apply_to_event({}, {}).get("tags", {})["visitor.type"] == "anonymous"
+        )
+        metric = {"attributes": {}}
+        scope.apply_to_telemetry(metric)
+        assert metric["attributes"]["visitor.type"] == "anonymous"
+        identify_member("42", "Hiker")
+        assert scope.apply_to_event({}, {}).get("tags", {})["visitor.type"] == "member"
+        metric = {"attributes": {}}
+        scope.apply_to_telemetry(metric)
+        assert metric["attributes"]["visitor.type"] == "member"
+    assert "visitor.type" not in sentry_sdk.get_isolation_scope().apply_to_event(
+        {}, {}
+    ).get("tags", {})
 
 
 @pytest.mark.parametrize("environment", ["staging", "production"])
@@ -193,9 +248,8 @@ def test_database_metric_only_contains_elapsed_time():
 
 @pytest.mark.parametrize("username", ["user@example.invalid", "auth0|example"])
 def test_member_identity_excludes_email_and_auth0_names(username):
-    from api.core.sentry import identify_member
-
     with (
+        sentry_sdk.isolation_scope(),
         patch("api.core.sentry.sentry_sdk.set_user") as set_user,
         patch("api.core.sentry.sentry_sdk.get_current_span", return_value=None),
     ):

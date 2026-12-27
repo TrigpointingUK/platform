@@ -54,8 +54,28 @@ After sign-in, the browser matches the current Auth0 subject against
 resolved by its authentication dependencies for the current request.
 Both use the numeric TrigpointingUK ID and username. A username containing
 `@` or `|` is omitted to avoid sending email addresses or provider IDs.
-Automatic user collection stays off. Unauthenticated traffic and activity
-before the member lookup completes can appear anonymous.
+Automatic user collection stays off.
+
+### Comparing member and anonymous performance
+
+In Explore → Traces, select `platform-web` and the environment. Filter to
+`span.op:pageload transaction:"/trigs/:trigId"`, chart
+`p75(measurements.ttfb)` and group by `visitor.type`. Add `!has:bot.reason`
+to exclude suspected crawlers. Compare this with the unfiltered chart to
+see their impact. Use `visitor.type:member` or `visitor.type:anonymous`
+to inspect one group. Check sample sizes before comparing percentiles.
+
+Both projects set `visitor.type` on errors, spans and metrics. The browser
+uses `member` for a verified profile and `anonymous` once Auth0 confirms
+the visitor is signed out. Unresolved sessions and mismatched profiles
+remain `unknown`. The page-view counter waits up to five seconds for a
+decision, flushing sooner on navigation or page hide. Spans use the
+classification available when they finish.
+
+API requests start as `anonymous` and become `member` when a dependency
+verifies the member. Public requests without authentication can therefore
+appear anonymous even when a member is browsing. Earlier measurements
+retain the classification they had when recorded.
 
 After Auth0 consumes a successful web callback, the app removes callback
 parameters and reloads once so monitoring starts in a clean document.
@@ -136,12 +156,19 @@ reason wins.
 | `known_crawler` | Recognised crawler token in the user agent |
 | `webdriver` | Browser reports WebDriver control. The web SDK passes this hint in Sentry baggage to the API. |
 
-Detected automation gets zero trace sampling, no trace-linked profiles,
+The signals above get zero trace sampling, no trace-linked profiles,
 and separate counters in place of ordinary Sentry metrics.
 Errors remain enabled with a `bot.reason` tag, subject to project inbound
 filters. Historical data is unchanged. Keep the exact browser match narrow
 and review it if the crawling pattern changes. These signals are spoofable
 and apply only to monitoring. They don't affect access or rate limits.
+
+Two further exact Linux user agents are under observation. Both projects
+set `bot.reason` to `suspected_linux_chrome_150` or
+`suspected_linux_chrome_152` when no stronger rule matches. These signatures
+keep ordinary sampling, profiling and visitor counters. Group spans or
+`trigpointing.page_views` by `bot.reason` to review them separately.
+An exact match is a hint and can include real visitors.
 
 ## CPU profiles
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { suspectedUserAgent } from "../../res/sentry_bots.json";
+import { observedUserAgents, suspectedUserAgent } from "../../res/sentry_bots.json";
 
 const { init, replayIntegration, browserProfilingIntegration, count } = vi.hoisted(() => ({
   init: vi.fn(),
@@ -9,6 +9,8 @@ const { init, replayIntegration, browserProfilingIntegration, count } = vi.hoist
 }));
 vi.mock("@sentry/react", () => ({
   init,
+  setAttribute: vi.fn(),
+  setTag: vi.fn(),
   replayIntegration,
   replayCanvasIntegration: () => ({ name: "ReplayCanvas" }),
   browserProfilingIntegration,
@@ -21,6 +23,7 @@ vi.mock("@sentry/react", () => ({
 
 describe("Sentry browser setup", () => {
   afterEach(() => {
+    vi.useRealTimers();
     history.replaceState(null, "", "/");
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
@@ -77,6 +80,10 @@ describe("Sentry browser setup", () => {
     const { createAppRouter } = await import("./instrument");
     const router = createAppRouter([{ path: "/trigs/:trigId" }]);
     try {
+      expect(count).not.toHaveBeenCalled();
+      const { setVisitorType } = await import("./lib/sentryVisitor");
+      setVisitorType("member");
+      expect(count).toHaveBeenCalledOnce();
       await router.navigate("/trigs/123?q=private");
       await router.navigate("/trigs/456");
       expect(count.mock.calls).toEqual(Array(2).fill([
@@ -87,8 +94,43 @@ describe("Sentry browser setup", () => {
     }
   });
 
+  it.each(["timeout", "pagehide"])("counts unresolved views once on %s", async (trigger) => {
+    vi.useFakeTimers();
+    const { countVisitorPageView, setVisitorType } = await import("./lib/sentryVisitor");
+    countVisitorPageView("/map");
+    if (trigger === "timeout") vi.advanceTimersByTime(5000);
+    else window.dispatchEvent(new Event("pagehide"));
+    expect(count).toHaveBeenCalledOnce();
+    setVisitorType("anonymous");
+    vi.runAllTimers();
+    expect(count).toHaveBeenCalledOnce();
+  });
+
+  it.each(Object.entries(observedUserAgents))(
+    "tags %s on errors and performance without changing sampling",
+    async (reason, userAgent) => {
+      vi.stubEnv("VITE_SENTRY_DSN", "https://test@example.invalid/1");
+      vi.stubEnv("VITE_ENVIRONMENT", "production");
+      vi.stubGlobal("navigator", { userAgent });
+      const { createAppRouter } = await import("./instrument");
+      const options = init.mock.calls[0][0];
+      expect(options.initialScope).toEqual({
+        tags: { "bot.reason": reason }, attributes: { "bot.reason": reason },
+      });
+      expect(options.tracesSampleRate).toBe(0.1);
+      expect(options.tracesSampler).toBeUndefined();
+      expect(options.profileSessionSampleRate).toBe(1);
+      const { setVisitorType } = await import("./lib/sentryVisitor");
+      setVisitorType("anonymous");
+      const router = createAppRouter([{ path: "/" }]);
+      expect(count).toHaveBeenCalledWith("trigpointing.page_views", 1, { attributes: { route: "/" } });
+      router.dispose();
+    },
+  );
+
   it.each([
     [suspectedUserAgent, false, "suspected_crawler"],
+    [observedUserAgents.suspected_linux_chrome_150, true, "webdriver"],
     ["Mozilla/5.0 (compatible; Googlebot/2.1)", false, "known_crawler"],
     ["Mozilla/5.0 (compatible; ShapBot/0.1.0)", false, "known_crawler"],
     ["Mozilla/5.0 HeadlessChrome/143.0.7499.4", true, "headless_chrome"],
@@ -130,10 +172,14 @@ describe("Sentry browser setup", () => {
     }
   });
 
-  it("keeps normal telemetry for a neighbouring Linux Chrome build", async () => {
+  it.each([
+    suspectedUserAgent.replace("7499.4", "7499.5"),
+    observedUserAgents.suspected_linux_chrome_150.replace("150.", "151."),
+    observedUserAgents.suspected_linux_chrome_152.replace("X11; Linux x86_64", "Windows NT 10.0"),
+  ])("keeps normal telemetry for a neighbouring Chrome build %s", async (userAgent) => {
     vi.stubEnv("VITE_SENTRY_DSN", "https://test@example.invalid/1");
     vi.stubEnv("VITE_ENVIRONMENT", "development");
-    vi.stubGlobal("navigator", { userAgent: suspectedUserAgent.replace("7499.4", "7499.5") });
+    vi.stubGlobal("navigator", { userAgent });
     await import("./instrument");
     const options = init.mock.calls[0][0];
     expect(options.initialScope).toBeUndefined();
