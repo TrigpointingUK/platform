@@ -6,6 +6,7 @@ on:
     paths:
       - 'web/**'
       - 'res/sentry_bots.json'
+      - 'scripts/purge_spa_cache.sh'
       - '.github/workflows/web-build.yml'
   pull_request:
     branches: [main, develop]
@@ -14,6 +15,7 @@ on:
       - 'res/sentry_bots.json'
       - 'web/package.json'
       - 'web/package-lock.json'
+      - 'scripts/purge_spa_cache.sh'
       - '.github/workflows/web-build.yml'
 
 env:
@@ -113,6 +115,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      unhashed_files: ${{ steps.files.outputs.unhashed }}
 
     steps:
     - name: Checkout code
@@ -169,6 +173,66 @@ jobs:
           echo "client_id=${{ secrets.AUTH0_WEB_SPA_CLIENT_ID_STAGING }}" >> $GITHUB_OUTPUT
         fi
 
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+      with:
+        aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        aws-region: eu-west-1
+
+    # The next step's build reuses these layers, so the files are identical.
+    - name: Build files for the asset archive
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: .
+        file: ./web/Dockerfile
+        target: dist
+        outputs: type=local,dest=${{ runner.temp }}/dist
+        provenance: false
+        cache-from: type=gha
+        build-args: |
+          VITE_ENVIRONMENT=${{ steps.env.outputs.environment }}
+          VITE_AUTH0_DOMAIN=${{ steps.env.outputs.auth0_domain }}
+          VITE_AUTH0_CLIENT_ID=${{ steps.auth0.outputs.client_id }}
+          VITE_AUTH0_AUDIENCE=${{ steps.env.outputs.auth0_audience }}
+          VITE_API_BASE=${{ steps.env.outputs.api_base }}
+          VITE_SENTRY_DSN=${{ github.ref == 'refs/heads/main' && vars.SENTRY_WEB_DSN_PRODUCTION || github.ref == 'refs/heads/develop' && vars.SENTRY_WEB_DSN_STAGING || '' }}
+          VITE_SENTRY_RELEASE=${{ github.sha }}
+        secrets: |
+          SENTRY_AUTH_TOKEN=${{ secrets.SENTRY_AUTH_TOKEN }}
+
+    # Must finish before the image is published: once a container serves the new
+    # HTML, the old container needs the archive to answer for the new files.
+    # Archiving the outgoing build again restarts its 90-day expiry.
+    - name: Archive hashed assets
+      env:
+        BUCKET: trigpointing-spa-assets-${{ steps.env.outputs.environment }}
+        DIST: ${{ runner.temp }}/dist
+      run: |
+        archive() {
+          aws s3 cp "$1" "s3://$BUCKET/assets/" --recursive --only-show-errors \
+            --exclude '*' --include '*.js' --include '*.css'
+        }
+        image="${REGISTRY}/${IMAGE_NAME,,}:${GITHUB_REF_NAME}"
+        if docker pull -q "$image"; then
+          container=$(docker create "$image")
+          docker cp "$container:/usr/share/nginx/html/assets" "$RUNNER_TEMP/outgoing"
+          archive "$RUNNER_TEMP/outgoing"
+        else
+          echo "::warning::Could not pull $image, so the outgoing build was not archived again"
+        fi
+        archive "$DIST/assets"
+
+    - name: List unhashed files to purge after deployment
+      id: files
+      working-directory: ${{ runner.temp }}/dist
+      run: |
+        {
+          echo 'unhashed<<END_OF_FILES'
+          find . -type f -not -path './assets/*' -printf '/%P\n' | sort
+          echo 'END_OF_FILES'
+        } >> "$GITHUB_OUTPUT"
+
     - name: Build and push Docker image
       uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       with:
@@ -222,13 +286,12 @@ jobs:
           --cluster trigpointing-cluster \
           --services trigpointing-spa-staging
 
-    - name: Purge Cloudflare cache (staging)
-      run: |
-        curl -s -X POST \
-          "https://api.cloudflare.com/client/v4/zones/${{ secrets.CLOUDFLARE_ZONE_ID_STAGING }}/purge_cache" \
-          -H "Authorization: Bearer ${{ secrets.CLOUDFLARE_API_TOKEN }}" \
-          -H "Content-Type: application/json" \
-          -d '{"purge_everything":true}'
+    - name: Purge unhashed files from Cloudflare (staging)
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID_STAGING }}
+        FILES: ${{ needs.build-and-push.outputs.unhashed_files }}
+      run: scripts/purge_spa_cache.sh https://trigpointing.me <<<"$FILES"
 
   deploy-production:
     needs: build-and-push
@@ -262,11 +325,10 @@ jobs:
           --cluster trigpointing-cluster \
           --services trigpointing-spa-production
 
-    - name: Purge Cloudflare cache (production)
-      run: |
-        curl -s -X POST \
-          "https://api.cloudflare.com/client/v4/zones/${{ secrets.CLOUDFLARE_ZONE_ID_PRODUCTION }}/purge_cache" \
-          -H "Authorization: Bearer ${{ secrets.CLOUDFLARE_API_TOKEN }}" \
-          -H "Content-Type: application/json" \
-          -d '{"purge_everything":true}'
+    - name: Purge unhashed files from Cloudflare (production)
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID_PRODUCTION }}
+        FILES: ${{ needs.build-and-push.outputs.unhashed_files }}
+      run: scripts/purge_spa_cache.sh https://trigpointing.uk <<<"$FILES"
 

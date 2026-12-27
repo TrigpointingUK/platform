@@ -29,7 +29,6 @@ logger = logging.getLogger(__name__)
 
 # Configure logging first
 setup_logging()
-initialize_sentry(settings)
 
 
 @asynccontextmanager
@@ -70,6 +69,8 @@ app = FastAPI(
         },
     },
 )
+
+initialize_sentry(settings, app.router)
 
 # Initialize OpenTelemetry (traces, metrics, Pyroscope)
 # NOTE: FastAPI instrumentation happens AFTER routes are added (see end of file)

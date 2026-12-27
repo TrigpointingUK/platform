@@ -35,6 +35,20 @@ The browser skips initialization on Android and Auth0 callback loads.
 Both SDKs restrict request data and use explicit Sentry logs. Keep personal data and credentials out of exception messages
 and log arguments.
 
+### API 404s
+
+FastAPI skips Sentry tracing for unknown paths such as `/v1/config`, even
+when the caller sampled the trace. For registered routes the response
+determines whether to keep the spans. A 404 discards the server span and
+its child spans. CloudWatch access logs, Sentry metrics and exception
+reporting remain enabled under their usual rules.
+
+The Python SDK streams spans as they finish. The API holds up to 1,000
+child spans per sampled request that finish before response headers.
+Additional spans finished before headers are discarded. When upgrading
+`sentry-sdk`, run `api/tests/test_sentry.py` to verify the SDK's internal
+span capture hook still filters 404s before export.
+
 ## Session Replay
 
 Replay is disabled in every environment to preserve the monthly quota.
@@ -159,7 +173,8 @@ reason wins.
 The signals above get zero trace sampling, no trace-linked profiles,
 and separate counters in place of ordinary Sentry metrics.
 Errors remain enabled with a `bot.reason` tag, subject to project inbound
-filters. Historical data is unchanged. Keep the exact browser match narrow
+filters. The one exception is failed chunk loads, which the web app drops for
+these signals: crawlers often abandon files that exist. Historical data is unchanged. Keep the exact browser match narrow
 and review it if the crawling pattern changes. These signals are spoofable
 and apply only to monitoring. They don't affect access or rate limits.
 

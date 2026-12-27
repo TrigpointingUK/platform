@@ -148,6 +148,17 @@ describe("Sentry browser setup", () => {
     expect(options.tracesSampler({ parentSampled: true })).toBe(0);
     expect(options.profileSessionSampleRate).toBe(0);
     expect(options.replaysOnErrorSampleRate).toBe(0);
+    const chunkError = {
+      exception: {
+        values: [
+          { type: "TypeError", value: "Failed to fetch dynamically imported module: https://x/a.js" },
+          { type: "React ErrorBoundary TypeError" },
+        ],
+      },
+    };
+    const otherError = { exception: { values: [{ type: "TypeError", value: "x is undefined" }] } };
+    expect(options.beforeSend(chunkError)).toBeNull();
+    expect(options.beforeSend(otherError)).toBe(otherError);
     options.integrations([]);
     expect(browserProfilingIntegration).not.toHaveBeenCalled();
     expect(replayIntegration).not.toHaveBeenCalled();
@@ -183,6 +194,8 @@ describe("Sentry browser setup", () => {
     await import("./instrument");
     const options = init.mock.calls[0][0];
     expect(options.initialScope).toBeUndefined();
+    const chunkError = { exception: { values: [{ value: "Importing a module script failed." }] } };
+    expect(options.beforeSend(chunkError)).toBe(chunkError);
     expect(options.tracesSampler).toBeUndefined();
     expect(options.tracesSampleRate).toBe(1);
   });

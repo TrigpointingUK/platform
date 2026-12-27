@@ -1,15 +1,20 @@
 """Sentry must stay opt-in and exclude sensitive request data."""
 
+import asyncio
+from contextlib import contextmanager
 from unittest.mock import patch
 
 import pytest
 import sentry_sdk
-from fastapi import Request
+from fastapi import FastAPI, HTTPException, Request
+from httpx import ASGITransport, AsyncClient
+from sentry_sdk.integrations.asgi import SentryAsgiMiddleware
 from sqlalchemy import create_engine, text
 from starlette.routing import Route
 
 from api.core.config import settings
 from api.core.sentry import (
+    _APIClient,
     identify_member,
     initialize_sentry,
     instrument_database,
@@ -25,8 +30,17 @@ CRAWLER = (
 )
 
 
+@contextmanager
+def _mock_client():
+    with (
+        patch("api.core.sentry._APIClient") as client,
+        patch("api.core.sentry.sentry_sdk.get_global_scope"),
+    ):
+        yield client
+
+
 def test_sentry_disabled_without_dsn():
-    with patch("api.core.sentry.sentry_sdk.init") as init:
+    with _mock_client() as init:
         initialize_sentry(settings.model_copy(update={"SENTRY_DSN": ""}))
         init.assert_not_called()
 
@@ -42,7 +56,7 @@ def test_sentry_config(environment, rate):
             "SENTRY_RELEASE": "test-release",
         }
     )
-    with patch("api.core.sentry.sentry_sdk.init") as init:
+    with _mock_client() as init:
         initialize_sentry(config)
 
     options = init.call_args.kwargs
@@ -63,6 +77,89 @@ def test_sentry_config(environment, rate):
     assert options["data_collection"]["url_query_params"] == {"mode": "off"}
 
 
+def test_unknown_routes_skip_even_parent_sampled_traces():
+    from api.main import app
+
+    with _mock_client() as init:
+        initialize_sentry(
+            settings.model_copy(
+                update={"SENTRY_DSN": "https://test@example.invalid/1"}
+            ),
+            app.router,
+        )
+    sample = init.call_args.kwargs["traces_sampler"]
+
+    def rate(path, method="GET"):
+        scope = {"type": "http", "path": path, "method": method, "headers": []}
+        return sample({"asgi_scope": scope, "parent_sampled": True})
+
+    assert rate("/v1/config") == 0
+    assert rate("/v1/trigs/42") == 1
+    assert rate("/health/") == 1  # redirect
+    assert rate("/health", "POST") == 1  # method not allowed
+    assert rate("/unknown", "OPTIONS") == 1  # possible CORS preflight
+
+
+async def test_404_suppresses_all_request_spans_even_after_an_early_flush():
+    app = FastAPI()
+    sent = []
+
+    class Capture(sentry_sdk.Transport):
+        def capture_envelope(self, envelope):
+            for item in envelope.items:
+                if item.type == "span":
+                    sent.extend(item.payload.json["items"])
+
+    @app.get("/resource/{status}")
+    async def resource(status: int):
+        # A downstream 404 alone must not suppress a successful API request.
+        with sentry_sdk.start_span(
+            name=f"lookup-{status}",
+            attributes={"sentry.op": "http.client", "http.response.status_code": 404},
+        ):
+            await asyncio.sleep(0)
+        sentry_sdk.flush()
+        if status != 200:
+            raise HTTPException(status_code=status)
+        return {}
+
+    with _mock_client() as init:
+        initialize_sentry(
+            settings.model_copy(
+                update={
+                    "SENTRY_DSN": "https://test@example.invalid/1",
+                    "ENVIRONMENT": "development",
+                }
+            ),
+            app.router,
+        )
+    options = init.call_args.kwargs
+    options.update(
+        transport=Capture(), default_integrations=False, profile_session_sample_rate=0
+    )
+    client = _APIClient(**options)
+    transport = ASGITransport(app=SentryAsgiMiddleware(app, mechanism_type="starlette"))
+    with sentry_sdk.isolation_scope() as scope:
+        scope.set_client(client)
+        try:
+            async with AsyncClient(transport=transport, base_url="http://test") as http:
+                responses = await asyncio.gather(
+                    http.get("/v1/config"),
+                    http.get("/resource/404"),
+                    http.get("/resource/200"),
+                    http.get("/resource/500"),
+                )
+                assert [r.status_code for r in responses] == [404, 404, 200, 500]
+        finally:
+            client.close()
+    assert sorted(span["name"] for span in sent) == [
+        "/resource/{status}",
+        "/resource/{status}",
+        "lookup-200",
+        "lookup-500",
+    ]
+
+
 @pytest.mark.parametrize(
     "header, reason",
     [
@@ -81,7 +178,7 @@ def test_bot_telemetry(header, reason):
             "query_string": b"q=private",
         }
     )
-    with patch("api.core.sentry.sentry_sdk.init") as init:
+    with _mock_client() as init:
         initialize_sentry(
             settings.model_copy(update={"SENTRY_DSN": "https://test@example.invalid/1"})
         )
@@ -123,7 +220,7 @@ def test_observed_crawlers_keep_normal_traces_and_metrics(version):
     ua = CRAWLER.replace(b"143.0.7499.4", f"{version}.0.0.0".encode())
     request = Request({"type": "http", "headers": [(b"user-agent", ua)]})
     reason = f"suspected_linux_chrome_{version}"
-    with patch("api.core.sentry.sentry_sdk.init") as init:
+    with _mock_client() as init:
         initialize_sentry(
             settings.model_copy(
                 update={

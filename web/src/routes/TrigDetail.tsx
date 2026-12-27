@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { useInView } from "react-intersection-observer";
 import { useAuth0 } from "@auth0/auth0-react";
@@ -23,8 +23,9 @@ import { useCanonical } from "../hooks/useCanonical";
 import { useNoIndex } from "../hooks/useNoIndex";
 import { Log, LogCreateInput, LogUpdateInput, DuplicateLogError } from "../lib/api";
 import { getCanonicalOrigin } from "../lib/canonicalOrigin";
+import { lazyWithReload } from "../lib/lazyWithReload";
 
-const TrigDetailMap = lazy(() => import("../components/map/TrigDetailMap"));
+const TrigDetailMap = lazyWithReload(() => import("../components/map/TrigDetailMap"));
 
 export default function TrigDetail() {
   const { trigId } = useParams<{ trigId: string }>();

@@ -1,6 +1,7 @@
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 import { createAppRouter } from "./instrument";
-import { RouterProvider, Navigate, Outlet, useParams } from "react-router-dom";
+import { lazyWithReload } from "./lib/lazyWithReload";
+import { RouterProvider, Navigate, Outlet, useParams, useRouteError } from "react-router-dom";
 import Layout from "./components/layout/Layout";
 import Spinner from "./components/ui/Spinner";
 // NotFound is eagerly loaded to ensure it's always available, even if there are deployment issues
@@ -12,42 +13,42 @@ import Home from "./routes/Home";
 import TrigDetail from "./routes/TrigDetail";
 import LogDetail from "./routes/LogDetail";
 
-const Logs = lazy(() => import("./routes/Logs"));
-const PhotoAlbum = lazy(() => import("./routes/PhotoAlbum"));
-const PhotoDetail = lazy(() => import("./routes/PhotoDetail"));
-const TrigPhotos = lazy(() => import("./routes/TrigPhotos"));
-const UsersPage = lazy(() => import("./routes/UsersPage"));
-const UserProfile = lazy(() => import("./routes/UserProfile"));
-const UserPhotos = lazy(() => import("./routes/UserPhotos"));
-const Preferences = lazy(() => import("./routes/Preferences"));
-const About = lazy(() => import("./routes/About"));
-const AppDetail = lazy(() => import("./routes/AppDetail"));
-const FindTrigs = lazy(() => import("./routes/FindTrigs"));
-const Map = lazy(() => import("./routes/Map"));
-const Search = lazy(() => import("./routes/Search"));
-const Contact = lazy(() => import("./routes/Contact"));
-const AccountDeletion = lazy(() => import("./routes/AccountDeletion"));
-const Attributions = lazy(() => import("./routes/Attributions"));
-const Admin = lazy(() => import("./routes/Admin"));
-const AdminNeedsAttention = lazy(() => import("./routes/admin/NeedsAttention"));
-const AdminLogsNeedsAttention = lazy(() => import("./routes/admin/LogsNeedsAttention"));
-const AdminTrigEdit = lazy(() => import("./routes/admin/TrigEdit"));
-const AdminTrigCreate = lazy(() => import("./routes/admin/TrigCreate"));
-const AdminTypesAdmin = lazy(() => import("./routes/admin/TypesAdmin"));
-const AdminVariantsAdmin = lazy(() => import("./routes/admin/VariantsAdmin"));
-const AdminStatusAdmin = lazy(() => import("./routes/admin/StatusAdmin"));
-const AdminConditionAdmin = lazy(() => import("./routes/admin/ConditionAdmin"));
-const AdminTrigUseAdmin = lazy(() => import("./routes/admin/TrigUseAdmin"));
-const AdminOSNetComparison = lazy(() => import("./routes/admin/OSNetComparison"));
-const AdminIrelandImport = lazy(() => import("./routes/admin/IrelandImport"));
-const SurveyTimeline = lazy(() => import("./routes/SurveyTimeline"));
-const TrigLists = lazy(() => import("./routes/TrigLists"));
-const Experiments = lazy(() => import("./routes/Experiments"));
-const ExperimentIndex = lazy(() => import("./routes/ExperimentIndex"));
-const TrigsV2 = lazy(() => import("./routes/experiment/TrigsV2"));
-const TrigModel = lazy(() => import("./routes/experiment/TrigModel"));
-const Coop = lazy(() => import("./routes/experiment/Coop"));
-const AndroidAuthCallback = lazy(() => import("./routes/AndroidAuthCallback"));
+const Logs = lazyWithReload(() => import("./routes/Logs"));
+const PhotoAlbum = lazyWithReload(() => import("./routes/PhotoAlbum"));
+const PhotoDetail = lazyWithReload(() => import("./routes/PhotoDetail"));
+const TrigPhotos = lazyWithReload(() => import("./routes/TrigPhotos"));
+const UsersPage = lazyWithReload(() => import("./routes/UsersPage"));
+const UserProfile = lazyWithReload(() => import("./routes/UserProfile"));
+const UserPhotos = lazyWithReload(() => import("./routes/UserPhotos"));
+const Preferences = lazyWithReload(() => import("./routes/Preferences"));
+const About = lazyWithReload(() => import("./routes/About"));
+const AppDetail = lazyWithReload(() => import("./routes/AppDetail"));
+const FindTrigs = lazyWithReload(() => import("./routes/FindTrigs"));
+const Map = lazyWithReload(() => import("./routes/Map"));
+const Search = lazyWithReload(() => import("./routes/Search"));
+const Contact = lazyWithReload(() => import("./routes/Contact"));
+const AccountDeletion = lazyWithReload(() => import("./routes/AccountDeletion"));
+const Attributions = lazyWithReload(() => import("./routes/Attributions"));
+const Admin = lazyWithReload(() => import("./routes/Admin"));
+const AdminNeedsAttention = lazyWithReload(() => import("./routes/admin/NeedsAttention"));
+const AdminLogsNeedsAttention = lazyWithReload(() => import("./routes/admin/LogsNeedsAttention"));
+const AdminTrigEdit = lazyWithReload(() => import("./routes/admin/TrigEdit"));
+const AdminTrigCreate = lazyWithReload(() => import("./routes/admin/TrigCreate"));
+const AdminTypesAdmin = lazyWithReload(() => import("./routes/admin/TypesAdmin"));
+const AdminVariantsAdmin = lazyWithReload(() => import("./routes/admin/VariantsAdmin"));
+const AdminStatusAdmin = lazyWithReload(() => import("./routes/admin/StatusAdmin"));
+const AdminConditionAdmin = lazyWithReload(() => import("./routes/admin/ConditionAdmin"));
+const AdminTrigUseAdmin = lazyWithReload(() => import("./routes/admin/TrigUseAdmin"));
+const AdminOSNetComparison = lazyWithReload(() => import("./routes/admin/OSNetComparison"));
+const AdminIrelandImport = lazyWithReload(() => import("./routes/admin/IrelandImport"));
+const SurveyTimeline = lazyWithReload(() => import("./routes/SurveyTimeline"));
+const TrigLists = lazyWithReload(() => import("./routes/TrigLists"));
+const Experiments = lazyWithReload(() => import("./routes/Experiments"));
+const ExperimentIndex = lazyWithReload(() => import("./routes/ExperimentIndex"));
+const TrigsV2 = lazyWithReload(() => import("./routes/experiment/TrigsV2"));
+const TrigModel = lazyWithReload(() => import("./routes/experiment/TrigModel"));
+const Coop = lazyWithReload(() => import("./routes/experiment/Coop"));
+const AndroidAuthCallback = lazyWithReload(() => import("./routes/AndroidAuthCallback"));
 
 // Redirect component for old /trig/ URLs
 function TrigRedirect() {
@@ -110,8 +111,16 @@ function LayoutRoute() {
   );
 }
 
+/**
+ * Pass errors on to the app's own error boundaries (see main.tsx). Without this,
+ * React Router shows its built-in "Unexpected Application Error!" page.
+ */
+function RouteError(): never {
+  throw useRouteError();
+}
+
 const router = createAppRouter(
-  [
+  [{ errorElement: <RouteError />, children: [
     // Routes that use the shared Layout (Header + content + Footer)
     {
       element: <LayoutRoute />,
@@ -194,7 +203,7 @@ const router = createAppRouter(
         </Suspense>
       ),
     },
-  ],
+  ] }],
   {
     basename: import.meta.env.BASE_URL,
   }
