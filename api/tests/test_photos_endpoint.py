@@ -264,11 +264,14 @@ class TestUpdatePhoto:
         data = response.json()
         assert data["caption"] == "Updated Caption"
 
-    def test_update_photo_without_a_type(self, client: TestClient, photo_test_data, db):
-        """Older photos have no type; editing only the caption still succeeds."""
+    def test_update_photo_without_type_or_description(
+        self, client: TestClient, photo_test_data, db
+    ):
+        """Older photos can lack these; editing only the caption still succeeds."""
         photo = photo_test_data["photo"]
         owner = photo_test_data["owner"]
         photo.type = None
+        photo.text_desc = None
         db.commit()
 
         response = client.patch(
@@ -280,6 +283,7 @@ class TestUpdatePhoto:
         assert response.status_code == 200
         assert response.json()["type"] == "O"
         assert response.json()["caption"] == "New caption"
+        assert response.json()["text_desc"] == ""
 
     def test_update_photo_not_owner_denied(
         self, client: TestClient, photo_test_data, db

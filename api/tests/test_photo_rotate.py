@@ -99,7 +99,11 @@ def seed_user_and_tlog(db: Session) -> tuple[User, TLog]:
 
 
 def create_sample_photo(
-    db: Session, tlog_id: int, photo_type: str | None = "T"
+    db: Session,
+    tlog_id: int,
+    photo_type: str | None = "T",
+    name: str | None = "Test Photo",
+    text_desc: str | None = "A test",
 ) -> TPhoto:
     """Create a test photo with auto-generated ID."""
     photo = TPhoto(
@@ -114,8 +118,8 @@ def create_sample_photo(
         icon_filesize=10,
         icon_height=10,
         icon_width=10,
-        name="Test Photo",
-        text_desc="A test",
+        name=name,
+        text_desc=text_desc,
         ip_addr="127.0.0.1",
         public_ind="Y",
         deleted_ind="N",
@@ -197,11 +201,15 @@ class TestPhotoRotate:
             # Verify S3 operations
             mock_s3_upload.assert_called_once()
 
-    def test_rotate_photo_without_a_type(self, client: TestClient, db: Session):
-        """Older photos have no type. Rotating one must not fail after saving,
+    def test_rotate_photo_without_type_or_caption(
+        self, client: TestClient, db: Session
+    ):
+        """Older photos can lack these. Rotating one must not fail after saving,
         because each retry would turn the photo again (PLATFORM-API-E)."""
         user, tlog = seed_user_and_tlog(db)
-        photo = create_sample_photo(db, tlog_id=int(tlog.id), photo_type=None)
+        photo = create_sample_photo(
+            db, tlog_id=int(tlog.id), photo_type=None, name=None, text_desc=None
+        )
 
         with patch("requests.get") as mock_get, patch(
             "api.services.s3_service.S3Service.upload_photo_and_thumbnail_with_keys",
@@ -216,6 +224,8 @@ class TestPhotoRotate:
 
         assert resp.status_code == 200
         assert resp.json()["type"] == "O"
+        assert resp.json()["caption"] == ""
+        assert resp.json()["text_desc"] == ""
         db.refresh(photo)
         assert photo.filename == "000/P00001_r1.jpg"
         assert photo.type is None

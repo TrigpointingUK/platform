@@ -54,8 +54,9 @@ class TPhoto(Base):
     icon_width = Column(Integer, nullable=False)
 
     # Metadata
-    name = Column(String(80), nullable=False)
-    text_desc = Column(Text, nullable=False)
+    # Both NULL on many older photos.
+    name = Column(String(80), nullable=True)
+    text_desc = Column(Text, nullable=True)
     ip_addr = Column(String(15), nullable=False)
     public_ind = Column(CHAR(1), nullable=False)  # 'Y' or 'N'
     deleted_ind = Column(CHAR(1), nullable=False)  # 'Y' or 'N' (soft delete)
