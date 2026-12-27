@@ -2,9 +2,13 @@
 Tests for the Open Graph HTML and image endpoints.
 """
 
+import re
 from datetime import date, datetime
 from unittest.mock import patch
 
+import pytest
+
+from api.core.config import settings
 from api.models import TLog, Trig
 from api.models.user import User
 
@@ -63,95 +67,69 @@ def _create_log(db, *, log_id, trig_id, user_id):
     return log
 
 
+def _og_image(html: str) -> str:
+    match = re.search(r'<meta property="og:image" content="([^"]*)"/>', html)
+    assert match
+    return match.group(1)
+
+
+def _assert_no_redirect(html: str) -> None:
+    """nginx serves the page at its canonical URL, so a redirect there loops."""
+    assert 'http-equiv="refresh"' not in html
+    assert "window.location" not in html
+
+
+API_HOSTS = [
+    ("production", "api.trigpointing.uk"),
+    ("staging", "api.trigpointing.me"),
+]
+
+
 class TestTrigOpengraphHtml:
     """Tests for GET /v1/trigs/{trig_id}/opengraph."""
 
-    @patch("api.api.v1.endpoints.opengraph.OpenGraphService")
-    def test_returns_html_with_og_tags(self, MockService, client, db):
-        mock_svc = MockService.return_value
-        mock_svc.get_or_create_trig_image.return_value = (
-            "https://bucket.s3.amazonaws.com/trigs/1.png"
-        )
-        mock_svc.generate_trig_seo_html.return_value = (
-            '<html><meta property="og:title" content="TP0001"/></html>'
-        )
-
+    @pytest.mark.parametrize("environment, host", API_HOSTS)
+    def test_links_to_the_image_route(self, client, db, monkeypatch, environment, host):
+        monkeypatch.setattr(settings, "ENVIRONMENT", environment)
         _create_trig(db, trig_id=1)
         db.commit()
 
         response = client.get("/v1/trigs/1/opengraph")
+
         assert response.status_code == 200
         assert "text/html" in response.headers["content-type"]
-        mock_svc.generate_trig_seo_html.assert_called_once()
+        assert "max-age=3600" in response.headers["cache-control"]
+        assert "TP0001 \u2013 Test Hill" in response.text
+        assert _og_image(response.text) == f"https://{host}/v1/trigs/1/opengraph-image"
 
-    @patch("api.api.v1.endpoints.opengraph.OpenGraphService")
-    def test_returns_cache_header(self, MockService, client, db):
-        mock_svc = MockService.return_value
-        mock_svc.get_or_create_trig_image.return_value = "https://example.com/img.png"
-        mock_svc.generate_trig_seo_html.return_value = "<html></html>"
-
+    @patch("api.api.v1.endpoints.opengraph.OpenGraphService.get_or_create_trig_image")
+    @patch("api.services.opengraph_service.boto3")
+    def test_does_not_draw_the_card_or_use_s3(self, mock_boto3, mock_draw, client, db):
         _create_trig(db, trig_id=10)
         db.commit()
 
-        response = client.get("/v1/trigs/10/opengraph")
-        assert response.status_code == 200
-        assert "max-age=3600" in response.headers.get("cache-control", "")
+        assert client.get("/v1/trigs/10/opengraph").status_code == 200
+        mock_draw.assert_not_called()
+        mock_boto3.client.assert_not_called()
 
-    @patch("api.api.v1.endpoints.opengraph.OpenGraphService")
-    def test_image_generation_failure_returns_empty_image_url(
-        self, MockService, client, db
-    ):
-        mock_svc = MockService.return_value
-        mock_svc.get_or_create_trig_image.side_effect = Exception("S3 error")
-        mock_svc.generate_trig_seo_html.return_value = "<html></html>"
-
+    def test_does_not_redirect(self, client, db):
         _create_trig(db, trig_id=11)
         db.commit()
 
-        response = client.get("/v1/trigs/11/opengraph")
-        assert response.status_code == 200
-        call_kwargs = mock_svc.generate_trig_seo_html.call_args[1]
-        assert call_kwargs["image_url"] == ""
+        _assert_no_redirect(client.get("/v1/trigs/11/opengraph").text)
 
     def test_trig_not_found(self, client):
         response = client.get("/v1/trigs/999999/opengraph")
         assert response.status_code == 404
 
-    @patch("api.api.v1.endpoints.opengraph.OpenGraphService")
-    def test_trig_with_no_height(self, MockService, client, db):
-        mock_svc = MockService.return_value
-        mock_svc.get_or_create_trig_image.return_value = "https://example.com/img.png"
-        mock_svc.generate_trig_seo_html.return_value = "<html></html>"
-
-        trig = Trig(
-            id=12,
-            waypoint="TP0012",
-            name="No Height",
-            osgb_gridref="SU000000",
-            osgb_height=None,
-            wgs_lat=52.0,
-            wgs_long=-1.0,
-            fb_number="",
-            stn_number="",
-            condition="G",
-            osgb_eastings=400000,
-            osgb_northings=300000,
-            current_use="",
-            historic_use="",
-            town="",
-            permission_ind="Y",
-            needs_attention=0,
-            attention_comment="",
-            crt_date=date.today(),
-            crt_time=datetime.now().time(),
-            crt_ip_addr="",
-            user_added=0,
-        )
-        db.add(trig)
+    def test_trig_with_no_height(self, client, db):
+        trig = _create_trig(db, trig_id=12, waypoint="TP0012", name="No Height")
+        trig.osgb_height = None
         db.commit()
 
         response = client.get("/v1/trigs/12/opengraph")
         assert response.status_code == 200
+        assert "<dt>Height</dt>" not in response.text
 
 
 class TestTrigOpengraphImage:
@@ -209,62 +187,43 @@ class TestTrigOpengraphImage:
 class TestLogOpengraphHtml:
     """Tests for GET /v1/logs/{log_id}/opengraph."""
 
-    @patch("api.api.v1.endpoints.opengraph.OpenGraphService")
-    def test_returns_html_with_og_tags(self, MockService, client, db):
-        mock_svc = MockService.return_value
-        mock_svc.get_or_create_log_image.return_value = (
-            "https://bucket.s3.amazonaws.com/logs/1.png"
-        )
-        mock_svc.generate_og_html.return_value = (
-            '<html><meta property="og:title" content="Log #1"/></html>'
-        )
-
+    @pytest.mark.parametrize("environment, host", API_HOSTS)
+    def test_links_to_the_image_route(self, client, db, monkeypatch, environment, host):
+        monkeypatch.setattr(settings, "ENVIRONMENT", environment)
         _create_user(db)
         _create_trig(db, trig_id=3, waypoint="TP0003", name="Hill Three")
         _create_log(db, log_id=1, trig_id=3, user_id=1)
         db.commit()
 
         response = client.get("/v1/logs/1/opengraph")
+
         assert response.status_code == 200
         assert "text/html" in response.headers["content-type"]
+        assert "Visit by testuser on 15 June 2024" in response.text
+        assert _og_image(response.text) == f"https://{host}/v1/logs/1/opengraph-image"
 
-    @patch("api.api.v1.endpoints.opengraph.OpenGraphService")
-    def test_image_generation_failure_returns_empty_url(self, MockService, client, db):
-        mock_svc = MockService.return_value
-        mock_svc.get_or_create_log_image.side_effect = Exception("S3 error")
-        mock_svc.generate_og_html.return_value = "<html></html>"
-
-        _create_user(db, user_id=2, name="erruser")
-        _create_trig(db, trig_id=30, waypoint="TP0030", name="Error Hill")
+    @patch("api.api.v1.endpoints.opengraph.OpenGraphService.get_or_create_log_image")
+    @patch("api.services.opengraph_service.boto3")
+    def test_does_not_draw_the_card_or_use_s3(self, mock_boto3, mock_draw, client, db):
+        _create_user(db, user_id=2, name="nodraw")
+        _create_trig(db, trig_id=30, waypoint="TP0030", name="No Draw Hill")
         _create_log(db, log_id=30, trig_id=30, user_id=2)
         db.commit()
 
-        response = client.get("/v1/logs/30/opengraph")
-        assert response.status_code == 200
-        call_kwargs = mock_svc.generate_og_html.call_args[1]
-        assert call_kwargs["image_url"] == ""
+        assert client.get("/v1/logs/30/opengraph").status_code == 200
+        mock_draw.assert_not_called()
+        mock_boto3.client.assert_not_called()
 
-    @patch("api.api.v1.endpoints.opengraph.OpenGraphService")
-    def test_log_with_no_condition(self, MockService, client, db):
-        mock_svc = MockService.return_value
-        mock_svc.get_or_create_log_image.return_value = "https://example.com/img.png"
-        mock_svc.generate_og_html.return_value = "<html></html>"
-
+    def test_log_with_no_condition(self, client, db):
         _create_user(db, user_id=3, name="nocond")
         _create_trig(db, trig_id=31, waypoint="TP0031", name="Cond Hill")
-        log = TLog(
-            id=31,
-            trig_id=31,
-            user_id=3,
-            date=date(2024, 1, 1),
-            condition=None,
-            status="P",
-        )
-        db.add(log)
+        log = _create_log(db, log_id=31, trig_id=31, user_id=3)
+        log.condition = None
         db.commit()
 
         response = client.get("/v1/logs/31/opengraph")
         assert response.status_code == 200
+        _assert_no_redirect(response.text)
 
     def test_log_not_found(self, client):
         response = client.get("/v1/logs/999999/opengraph")
