@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef, useMemo } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { useLocation, useNavigationType, useSearchParams, Link } from "react-router-dom";
 import { useInfiniteTrigs } from "../hooks/useInfiniteTrigs";
 import { useUserLoggedTrigs } from "../hooks/useUserLoggedTrigs";
@@ -12,6 +12,7 @@ import { DownloadButton } from "../components/trigs/DownloadButton";
 import { TrigCard } from "../components/trigs/TrigCard";
 import { useAuth0 } from "@auth0/auth0-react";
 import { useUserProfile } from "../hooks/useUserProfile";
+import { useStatusSelection } from "../hooks/useStatusSelection";
 import AddToListButton from "../components/lists/AddToListButton";
 import type { UserLogStatus } from "../lib/mapIcons";
 import { getCanonicalOrigin } from "../lib/canonicalOrigin";
@@ -22,18 +23,8 @@ const DEFAULT_LAT = 53.2585;
 const DEFAULT_LON = -1.9106;
 const DEFAULT_LOCATION_NAME = "Buxton";
 
-// All status levels (default: all enabled)
+// All status levels
 const ALL_STATUSES = [10, 20, 30, 40, 50, 60];
-
-// Reverse mapping: group code to status ID
-const GROUP_CODE_TO_STATUS_ID: Record<string, number> = {
-  PILLAR: 10,
-  FBM: 20,
-  SURVEY_MARK: 30,
-  INTERSECTED: 40,
-  ACTIVE: 50,
-  OTHER: 60,
-};
 
 function parseAreaId(searchParams: URLSearchParams): number | null {
   const areaId = searchParams.get("areaId");
@@ -58,7 +49,7 @@ export default function FindTrigs() {
 
   const showListActions = isAuthenticated;
   
-  // Fetch user profile to get default_groups preference
+  // Fetch user profile to get distance unit preference
   const { data: userProfile } = useUserProfile("me");
   
   // Fetch user's logged trigpoints for badge indicator
@@ -66,9 +57,6 @@ export default function FindTrigs() {
 
   // Track if we've attempted to get user location (use ref to avoid triggering re-renders)
   const locationAttemptedRef = useRef(false);
-  
-  // Track if statuses have been initialized, from the URL or the user profile
-  const statusesInitializedRef = useRef(Boolean(searchParams.get("statuses")));
 
   // Parse URL params or use null initially (will attempt geolocation)
   const [centerLat, setCenterLat] = useState<number | null>(() => {
@@ -83,29 +71,7 @@ export default function FindTrigs() {
     () => searchParams.get("location") || ""
   );
   
-  // Compute preferred statuses from user profile
-  // Uses default_categories (list of category codes) from ui_prefs
-  const preferredStatuses = useMemo(() => {
-    const defaultCategories = userProfile?.prefs?.ui_prefs?.default_categories;
-    if (defaultCategories && defaultCategories.length > 0) {
-      return defaultCategories
-        .map((code: string) => GROUP_CODE_TO_STATUS_ID[code])
-        .filter((id: number | undefined): id is number => id !== undefined);
-    }
-    
-    // Default is PILLAR + FBM only for guests and users without preferences
-    return [10, 20]; // PILLAR, FBM
-  }, [userProfile?.prefs?.ui_prefs?.default_categories]);
-  
-  const [selectedStatuses, setSelectedStatuses] = useState<number[]>(
-    () => {
-      const statuses = searchParams.get("statuses");
-      if (statuses) return statuses.split(",").map(Number);
-      
-      // Default to PILLAR + FBM only (user profile may not be loaded yet)
-      return ALL_STATUSES.filter(s => s <= 20);
-    }
-  );
+  const { selectedStatuses, statusesParam, toggleStatus, setStatuses } = useStatusSelection();
   
   // Log filter state: show logged and not-logged trigpoints (both default to true)
   const [showLogged, setShowLogged] = useState<boolean>(
@@ -195,17 +161,6 @@ export default function FindTrigs() {
     );
   }, [centerLat]);
 
-  // Initialize selected statuses from user preference when profile loads (once)
-  // This is responding to async user profile data, not derived state
-  useEffect(() => {
-    // Only apply user preference if not already initialized
-    if (preferredStatuses.length > 0 && !statusesInitializedRef.current) {
-      statusesInitializedRef.current = true;
-       
-      setSelectedStatuses(preferredStatuses);
-    }
-  }, [preferredStatuses]);
-
   // Update URL when filters change (only if location is set)
   useEffect(() => {
     if (centerLat === null || centerLon === null) {
@@ -217,8 +172,8 @@ export default function FindTrigs() {
     params.set("lon", centerLon.toString());
     params.set("location", locationName);
     
-    if (selectedStatuses.length !== ALL_STATUSES.length) {
-      params.set("statuses", selectedStatuses.join(","));
+    if (statusesParam !== null) {
+      params.set("statuses", statusesParam);
     }
     
     // Only add to URL if not showing (default is to show both)
@@ -243,7 +198,7 @@ export default function FindTrigs() {
     }
     
     setSearchParams(params, { replace: true });
-  }, [centerLat, centerLon, locationName, selectedStatuses, showLogged, showNotLogged, selectedAreaId, selectedAreaName, maxKm, setSearchParams]);
+  }, [centerLat, centerLon, locationName, statusesParam, showLogged, showNotLogged, selectedAreaId, selectedAreaName, maxKm, setSearchParams]);
 
   // Fetch trigpoints with current filters (only if location is set)
   const {
@@ -283,18 +238,8 @@ export default function FindTrigs() {
     []
   );
 
-  const handleToggleStatus = useCallback((statusId: number) => {
-    setSelectedStatuses((prev) => {
-      if (prev.includes(statusId)) {
-        return prev.filter((s) => s !== statusId);
-      } else {
-        return [...prev, statusId];
-      }
-    });
-  }, []);
-
   const handleClearFilters = useCallback(() => {
-    setSelectedStatuses(ALL_STATUSES);
+    setStatuses(ALL_STATUSES);
     setShowLogged(true);
     setShowNotLogged(true);
     setSelectedAreaId(null);
@@ -303,7 +248,7 @@ export default function FindTrigs() {
     setCenterLat(DEFAULT_LAT);
     setCenterLon(DEFAULT_LON);
     setLocationName(DEFAULT_LOCATION_NAME);
-  }, []);
+  }, [setStatuses]);
 
   const allTrigs = data?.pages.flatMap((page) => page.items) || [];
   const totalCount = data?.pages[0]?.pagination.total || 0;
@@ -463,7 +408,7 @@ export default function FindTrigs() {
                 </label>
                 <StatusFilter
                   selectedStatuses={selectedStatuses}
-                  onToggleStatus={handleToggleStatus}
+                  onToggleStatus={toggleStatus}
                 />
               </div>
               

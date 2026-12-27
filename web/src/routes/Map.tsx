@@ -26,7 +26,7 @@ import {
   useMapTrigsGeoJSON,
   type GeoJSONTrig,
 } from "../hooks/useMapTrigsGeoJSON";
-import { useUserProfile } from "../hooks/useUserProfile";
+import { useStatusSelection } from "../hooks/useStatusSelection";
 import { useUserLoggedTrigs } from "../hooks/useUserLoggedTrigs";
 import type { UserLogStatus } from "../lib/mapIcons";
 import {
@@ -57,16 +57,6 @@ const STATUS_NAMES: Record<number, string> = {
   40: "INTERSECTED",
   50: "ACTIVE",
   60: "OTHER",
-};
-
-// Reverse mapping: category code to status ID
-const CATEGORY_CODE_TO_STATUS_ID: Record<string, number> = {
-  PILLAR: 10,
-  FBM: 20,
-  SURVEY_MARK: 30,
-  INTERSECTED: 40,
-  ACTIVE: 50,
-  OTHER: 60,
 };
 
 // Status ID to display name mapping (from trig_category.name)
@@ -193,25 +183,8 @@ export default function Map() {
   const { isAuthenticated } = useAuth0();
   const showListActions = isAuthenticated;
 
-  // Fetch user profile to get default_groups preference
-  const { data: userProfile } = useUserProfile("me");
-
   // Fetch user's logged trigpoints for icon coloring
   const { data: loggedTrigsMap } = useUserLoggedTrigs();
-
-  // Derive preferred statuses from user preferences
-  // Uses default_categories (list of category codes) from ui_prefs
-  const preferredStatuses = useMemo(() => {
-    const defaultCategories = userProfile?.prefs?.ui_prefs?.default_categories;
-    if (defaultCategories && defaultCategories.length > 0) {
-      return defaultCategories
-        .map((code: string) => CATEGORY_CODE_TO_STATUS_ID[code])
-        .filter((id: number | undefined): id is number => id !== undefined);
-    }
-    
-    // Default is PILLAR + FBM only for guests and users without preferences
-    return [10, 20]; // PILLAR, FBM
-  }, [userProfile]);
 
   // Data source mode: always use geojson (now includes all status levels)
   const [dataSource] = useState<"geojson" | "paginated">("geojson");
@@ -221,12 +194,7 @@ export default function Map() {
   const [iconColorMode, setIconColorMode] = useState<IconColorMode>(
     getPreferredIconColorMode(),
   );
-  const [selectedStatuses, setSelectedStatuses] = useState<number[]>(() => {
-    const statuses = searchParams.get("statuses");
-    if (statuses) return statuses.split(",").map(Number);
-
-    return preferredStatuses;
-  });
+  const { selectedStatuses, statusesParam, toggleStatus, setStatuses } = useStatusSelection();
   // Derive initial color selection based on icon mode
   const [selectedColors, setSelectedColors] = useState<IconColor[]>(() => [
     ...ALL_ICON_COLORS,
@@ -252,9 +220,6 @@ export default function Map() {
     lon: number;
   } | null>(null);
   const maxTrigpoints = 50000; // Always load all trigpoints
-
-  // Track if we've initialized statuses from user preferences (use ref to avoid triggering re-renders)
-  const statusesInitializedRef = useRef(false);
 
   // Parse area_id from URL params for boundary display
   const areaId = useMemo(() => {
@@ -515,24 +480,6 @@ export default function Map() {
     return tooManyVisibleMarkers;
   }, [renderMode, visibleTrigpoints.length]);
 
-  // Initialize selected statuses from user preference when profile loads (once)
-  // This is responding to async user profile data, not derived state
-  useEffect(() => {
-    // Only apply user preference if:
-    // 1. No URL params are set
-    // 2. We haven't already initialized from preferences
-    // 3. We have a preferred status list computed
-    if (
-      !searchParams.get("statuses") &&
-      !statusesInitializedRef.current &&
-      preferredStatuses.length > 0
-    ) {
-      statusesInitializedRef.current = true;
-       
-      setSelectedStatuses([...preferredStatuses]);
-    }
-  }, [preferredStatuses, searchParams]);
-
   // Track previous icon color mode to detect changes and avoid cascading renders
   const prevIconColorModeRef = useRef(iconColorMode);
 
@@ -563,8 +510,8 @@ export default function Map() {
       params.set("area_id", areaId.toString());
     }
 
-    if (selectedStatuses.length !== ALL_STATUSES.length) {
-      params.set("statuses", selectedStatuses.join(","));
+    if (statusesParam !== null) {
+      params.set("statuses", statusesParam);
     }
 
     if (excludeFound) {
@@ -583,7 +530,7 @@ export default function Map() {
       setSearchParams(params, { replace: true });
     }
   }, [
-    selectedStatuses,
+    statusesParam,
     excludeFound,
     areaId,
     currentCenter,
@@ -600,16 +547,6 @@ export default function Map() {
   // Handle center change for URL persistence
   const handleCenterChange = useCallback((lat: number, lon: number) => {
     setCurrentCenter({ lat, lon });
-  }, []);
-
-  const handleToggleStatus = useCallback((statusId: number) => {
-    setSelectedStatuses((prev) => {
-      if (prev.includes(statusId)) {
-        return prev.filter((s) => s !== statusId);
-      } else {
-        return [...prev, statusId];
-      }
-    });
   }, []);
 
   const handleToggleColor = useCallback((color: IconColor) => {
@@ -648,7 +585,7 @@ export default function Map() {
   );
 
   const handleClearFilters = useCallback(() => {
-    setSelectedStatuses([...preferredStatuses]);
+    setStatuses(null);
     setSelectedColors(() => [...ALL_ICON_COLORS]);
     setExcludeFound(false);
     setRenderMode("auto");
@@ -669,7 +606,7 @@ export default function Map() {
         MAP_CONFIG.defaultZoom,
       );
     }
-  }, [mapInstance, preferredStatuses, searchParams, setSearchParams]);
+  }, [mapInstance, searchParams, setSearchParams, setStatuses]);
 
   // Controls that get out of the way of popups
   const mapButtonsRef = useRef<HTMLDivElement>(null);
@@ -713,7 +650,7 @@ export default function Map() {
               </label>
               <StatusFilter
                 selectedStatuses={selectedStatuses}
-                onToggleStatus={handleToggleStatus}
+                onToggleStatus={toggleStatus}
               />
             </div>
 
