@@ -7,7 +7,7 @@ import sys
 from typing import Any
 
 from geoalchemy2 import Geography
-from sqlalchemy import CHAR, Column, Integer, String
+from sqlalchemy import CHAR, Column, Index, Integer, String
 from sqlalchemy.types import DECIMAL
 
 from api.db.database import Base
@@ -42,6 +42,8 @@ class Postcode(Base):
     __tablename__ = "postcodes"
 
     code = Column(String(10), primary_key=True, nullable=False)
+    __table_args__ = (Index("idx_postcodes_code_c", code.collate("C")),)
+
     lat: Any = Column(DECIMAL(10, 7), nullable=False)
     long: Any = Column(DECIMAL(11, 7), nullable=False)
 

@@ -199,6 +199,24 @@ def _towns_to_search_results(
     return items
 
 
+def _postcodes_to_search_results(postcodes: List[Row]) -> List[LocationSearchResult]:
+    items: List[LocationSearchResult] = []
+    for pc in postcodes:
+        if not pc.code or pc.lat is None or pc.long is None:
+            continue
+        items.append(
+            LocationSearchResult(
+                type="postcode",
+                name=str(pc.code).strip(),
+                lat=float(pc.lat),
+                lon=float(pc.long),
+                description="UK Postcode",
+                id=None,
+            )
+        )
+    return items
+
+
 @router.get(
     "/search",
     response_model=List[LocationSearchResult],
@@ -280,21 +298,7 @@ def search_locations(
     # Search postcodes (NSPL dataset)
     postcodes_results = locations_crud.search_postcodes(db, q, limit=min(5, limit))
 
-    for pc in postcodes_results:
-        # Skip if missing required fields
-        if not pc.code or pc.lat is None or pc.long is None:
-            continue
-
-        results.append(
-            LocationSearchResult(
-                type="postcode",
-                name=str(pc.code).strip(),
-                lat=float(pc.lat),
-                lon=float(pc.long),
-                description="UK Postcode",
-                id=None,
-            )
-        )
+    results.extend(_postcodes_to_search_results(postcodes_results))
 
     # Search users by name
     users = user_crud.search_users_by_name(db, q, limit=min(5, limit))
@@ -416,28 +420,10 @@ def search_all(
         )
 
     # Postcodes (NSPL dataset)
-    postcodes_results = locations_crud.search_postcodes(db, q, skip=0, limit=limit)
-    postcode_items: List[LocationSearchResult] = []
-    for pc in postcodes_results:
-        if not pc.code or pc.lat is None or pc.long is None:
-            continue
-        postcode_items.append(
-            LocationSearchResult(
-                type="postcode",
-                name=str(pc.code).strip(),
-                lat=float(pc.lat),
-                lon=float(pc.long),
-                description="UK Postcode",
-                id=None,
-            )
-        )
-    # Get total count
-    from api.models.location import Postcode
-
-    query_normalized = " ".join(q.upper().strip().split())
-    postcode_total = (
-        db.query(Postcode).filter(Postcode.code.like(f"{query_normalized}%")).count()
+    postcodes_results, postcode_total = locations_crud.search_postcodes_with_total(
+        db, q, limit=limit
     )
+    postcode_items = _postcodes_to_search_results(postcodes_results)
 
     # Log substring search
     log_substring_items: List[LogSearchResult] = []
@@ -643,7 +629,7 @@ def search_users_only(
     response_model=SearchCategoryResults[LocationSearchResult],
     openapi_extra=openapi_lifecycle("beta", note="Postcode search"),
 )
-@cached(resource_type="search_postcodes", ttl=3600)  # 1 hour
+@cached(resource_type="search_postcodes", ttl=3600, version="v2")  # 1 hour
 def search_postcodes_only(
     q: str = Query(..., description="Search query", min_length=2),
     skip: int = Query(0, ge=0, description="Number of results to skip"),
@@ -652,30 +638,11 @@ def search_postcodes_only(
     db: Session = Depends(get_db),
 ):
     """Search postcodes (NSPL dataset)."""
-    postcodes_results = locations_crud.search_postcodes(db, q, skip=skip, limit=limit)
-
-    items: List[LocationSearchResult] = []
-    for pc in postcodes_results:
-        if not pc.code or pc.lat is None or pc.long is None:
-            continue
-        items.append(
-            LocationSearchResult(
-                type="postcode",
-                name=str(pc.code).strip(),
-                lat=float(pc.lat),
-                lon=float(pc.long),
-                description="UK Postcode",
-                id=None,
-            )
-        )
-
-    # Get total count
-    from api.models.location import Postcode
-
-    query_normalized = " ".join(q.upper().strip().split())
-    total = (
-        db.query(Postcode).filter(Postcode.code.like(f"{query_normalized}%")).count()
+    postcodes_results, total = locations_crud.search_postcodes_with_total(
+        db, q, skip=skip, limit=limit
     )
+
+    items = _postcodes_to_search_results(postcodes_results)
 
     return SearchCategoryResults(
         total=total, items=items, has_more=total > skip + len(items), query=q
