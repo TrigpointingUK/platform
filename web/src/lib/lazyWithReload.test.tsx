@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { act, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ErrorBoundary from "../components/ErrorBoundary";
 
@@ -69,6 +69,52 @@ describe("lazyWithReload", () => {
     await renderLazy(() => Promise.reject(chunkError));
     expect(reload).not.toHaveBeenCalled();
     expect(sessionStorage.getItem("chunkLastReload")).toBeNull();
+  });
+
+  describe("when the visitor left before the site was found to be unreachable", () => {
+    async function failThenLeave() {
+      vi.resetModules();
+      const { lazyWithReload } = await import("./lazyWithReload");
+      const load = vi.fn().mockRejectedValue(chunkError);
+      const Page = lazyWithReload(load);
+      const visit = () =>
+        act(async () => {
+          render(
+            <ErrorBoundary>
+              <Suspense fallback="Loading"><Page /></Suspense>
+            </ErrorBoundary>,
+          );
+        });
+
+      let loseConnection!: (error: Error) => void;
+      fetchMock.mockReturnValueOnce(new Promise((_, reject) => { loseConnection = reject; }));
+      vi.stubGlobal("location", { reload, pathname: "/photos/1" });
+      await visit();
+      cleanup();
+      vi.stubGlobal("location", { reload, pathname: "/logs/1" });
+      await act(async () => loseConnection(new TypeError("Failed to fetch")));
+      expect(reload).not.toHaveBeenCalled();
+
+      vi.stubGlobal("location", { reload, pathname: "/photos/1" });
+      return { load, visit };
+    }
+
+    it("reloads on the next visit instead of showing the old error", async () => {
+      const { load, visit } = await failThenLeave();
+      await visit();
+      expect(reload).toHaveBeenCalledOnce();
+      expect(load).toHaveBeenCalledOnce();
+      expect(screen.getByText("Loading")).toBeInTheDocument();
+    });
+
+    it("shows the error on the next visit if the site is still unreachable", async () => {
+      const { visit } = await failThenLeave();
+      fetchMock.mockClear().mockRejectedValue(new TypeError("Failed to fetch"));
+      await visit();
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(reload).not.toHaveBeenCalled();
+      expect(screen.getByText("This page couldn't be loaded")).toBeInTheDocument();
+    });
   });
 
   it("does not reload if it cannot remember having done so", async () => {

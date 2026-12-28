@@ -19,6 +19,8 @@ two groups of visitors ask for files their container doesn't have:
    is in neither place gets an uncacheable 404.
 3. If a chunk still can't be loaded, `web/src/lib/lazyWithReload.ts` reloads the
    page, at most once every five minutes per tab, and only if the site responds.
+   If the visitor moved on before that check failed, it runs again the next time
+   they open the page.
 4. After the rollout, `scripts/purge_spa_cache.sh` purges the unhashed files
    from Cloudflare. Hashed files are never purged.
 
