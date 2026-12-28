@@ -60,6 +60,7 @@ vi.mock('../../../lib/projections', () => ({
 
 vi.mock('leaflet', () => ({
   default: { CRS: { EPSG3857: { code: 'EPSG:3857' } } },
+  Map: { addInitHook: vi.fn() },
   Icon: class { options: unknown; constructor(opts: unknown) { this.options = opts; } },
   CRS: { EPSG3857: { code: 'EPSG:3857' } },
 }));

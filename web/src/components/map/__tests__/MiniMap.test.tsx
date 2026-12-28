@@ -37,6 +37,7 @@ vi.mock('leaflet', () => {
         EPSG3857: { code: 'EPSG:3857' },
       },
     },
+    Map: { addInitHook: vi.fn() },
     CRS: {
       EPSG3857: { code: 'EPSG:3857' },
     },
