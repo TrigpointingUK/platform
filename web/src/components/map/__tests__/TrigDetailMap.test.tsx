@@ -475,6 +475,33 @@ describe('TrigDetailMap', () => {
   });
 
   describe('Fullscreen Functionality', () => {
+    it('should reset the view after leaving fullscreen', () => {
+      vi.useFakeTimers();
+      try {
+        renderWithRouter(<TrigDetailMap trig={createMockTrig()} />);
+        fireEvent(document, new Event('fullscreenchange'));
+        stableMapInstance.setView.mockClear();
+        vi.advanceTimersByTime(100);
+        expect(stableMapInstance.setView).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('should not touch the map if the page is left straight after fullscreen', () => {
+      vi.useFakeTimers();
+      try {
+        const { unmount } = renderWithRouter(<TrigDetailMap trig={createMockTrig()} />);
+        fireEvent(document, new Event('fullscreenchange'));
+        unmount();
+        stableMapInstance.setView.mockClear();
+        vi.advanceTimersByTime(100);
+        expect(stableMapInstance.setView).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('should render fullscreen toggle button', () => {
       const trig = createMockTrig();
       renderWithRouter(<TrigDetailMap trig={trig} />);
