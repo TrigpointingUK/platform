@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event, func
 
+from api.crud import tlog as tlog_crud
 from api.models.location import Postcode, Town
 from api.models.trig import Trig
 from api.models.trig_type import TrigCategory, TrigType
@@ -271,6 +272,94 @@ class TestSearchAll:
         # Should find coordinate results (gridref)
         coordinates = data["coordinates"]
         assert len(coordinates["items"]) > 0
+
+    @pytest.mark.parametrize("category", ["all", "trigpoints"])
+    def test_waypoint_matches_are_counted(
+        self, client: TestClient, location_search_data, db, category
+    ):
+        waypoint = location_search_data["trig"].waypoint
+
+        response = client.get(
+            f"/v1/locations/search/{category}", params={"q": waypoint}
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        trigpoints = body["trigpoints"] if category == "all" else body
+        assert waypoint in trigpoints["items"][0]["description"]
+        assert trigpoints["total"] == len(trigpoints["items"])
+
+    def test_search_all_counts_towns_not_users(self, client: TestClient, db):
+        suffix = uuid.uuid4().hex[:6]
+        db.add_all(
+            Town(
+                name=f"{suffix} Town {n}",
+                wgs_lat=51.5,
+                wgs_long=-0.1,
+                osgb_eastings=530000,
+                osgb_northings=180000,
+                osgb_gridref="TQ 30000 80000",
+            )
+            for n in range(3)
+        )
+        db.add(
+            User(
+                name=f"{suffix} User",
+                firstname="",
+                surname="",
+                email=f"{suffix}@example.invalid",
+                email_valid="Y",
+                public_ind="Y",
+            )
+        )
+        db.flush()
+
+        response = client.get(
+            "/v1/locations/search/all", params={"q": suffix, "limit": 2}
+        )
+
+        assert response.status_code == 200
+        places = response.json()["places"]
+        assert places["total"] == 3
+        assert len(places["items"]) == 2
+        assert places["has_more"] is True
+
+    def test_search_all_reports_more_postcodes(self, client: TestClient, db):
+        db.add_all(
+            Postcode(code=f"ZZ9Z 9Z{letter}", lat=51.5, long=-0.1) for letter in "ABC"
+        )
+        db.flush()
+
+        def postcodes(limit):
+            response = client.get(
+                "/v1/locations/search/all", params={"q": "ZZ9Z", "limit": limit}
+            )
+            assert response.status_code == 200
+            return response.json()["postcodes"]
+
+        assert postcodes(2)["total"] == 3
+        assert postcodes(2)["has_more"] is True
+        assert postcodes(3)["has_more"] is False
+
+    def test_search_all_can_leave_out_log_regex(
+        self, client: TestClient, monkeypatch, db
+    ):
+        searched = []
+
+        def search(*args, **kwargs):
+            searched.append(args[1])
+            return [], 0
+
+        monkeypatch.setattr(tlog_crud, "search_logs_by_regex_bounded", search)
+        url = "/v1/locations/search/all"
+
+        response = client.get(url, params={"q": "a.*b", "include_log_regex": False})
+        assert response.status_code == 200
+        assert response.json()["log_regex"]["total"] == 0
+        assert searched == []
+
+        assert client.get(url, params={"q": "a.*b"}).status_code == 200
+        assert searched == ["a.*b"]
 
 
 class TestSearchTrigpointsOnly:

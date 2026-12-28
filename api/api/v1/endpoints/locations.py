@@ -15,7 +15,6 @@ from api.core.logging import get_logger
 from api.crud import area as area_crud
 from api.crud import locations as locations_crud
 from api.crud import tlog as tlog_crud
-from api.crud import trig as trig_crud
 from api.crud import user as user_crud
 from api.models.trig import Trig
 from api.models.user import User
@@ -335,6 +334,14 @@ def search_locations(
 def search_all(
     q: str = Query(..., description="Search query", min_length=2, max_length=500),
     limit: int = Query(20, ge=1, le=100, description="Maximum results per category"),
+    include_log_regex: bool = Query(
+        True,
+        description=(
+            "Also search logs by regex if the query looks like one. A slow "
+            "pattern delays the whole response, so clients can turn this off "
+            "and call /search/logs/regex separately."
+        ),
+    ),
     _lc=lifecycle("beta"),
     db: Session = Depends(get_db),
 ):
@@ -386,7 +393,7 @@ def search_all(
 
     # Trigpoints
     trigs = locations_crud.search_trigpoints_by_name_or_waypoint(db, q, limit=limit)
-    trig_total = trig_crud.count_trigs_filtered(db, name=q)
+    trig_total = locations_crud.count_trigpoints_by_name_or_waypoint(db, q)
     trigpoint_items = _trigs_to_search_results(trigs, db)
 
     # Station Numbers
@@ -398,7 +405,7 @@ def search_all(
 
     # Places (Towns)
     towns = locations_crud.search_towns(db, q, limit=limit)
-    town_total = db.query(User).filter(User.name.ilike(f"%{q}%")).count()  # Rough count
+    town_total = locations_crud.count_towns(db, q)
     place_items = _towns_to_search_results(towns, db)
 
     # Users
@@ -440,7 +447,7 @@ def search_all(
     log_regex_total = 0
     # Check if query contains regex special chars
     regex_chars = r"[.*+?^${}()|[\]\\]"
-    if any(c in q for c in regex_chars):
+    if include_log_regex and any(c in q for c in regex_chars):
         try:
             logs_regex, log_regex_total = tlog_crud.search_logs_by_regex_bounded(
                 db, q, limit=limit
@@ -487,7 +494,7 @@ def search_all(
         postcodes=SearchCategoryResults(
             total=postcode_total,
             items=postcode_items,
-            has_more=False,
+            has_more=postcode_total > len(postcode_items),
             query=q,
         ),
         coordinates=SearchCategoryResults(
@@ -528,7 +535,7 @@ def search_trigpoints_only(
     trigs = locations_crud.search_trigpoints_by_name_or_waypoint(
         db, q, limit=skip + limit
     )[skip:]
-    total = trig_crud.count_trigs_filtered(db, name=q)
+    total = locations_crud.count_trigpoints_by_name_or_waypoint(db, q)
     items = _trigs_to_search_results(trigs, db)
 
     return SearchCategoryResults(
