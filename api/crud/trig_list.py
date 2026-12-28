@@ -4,7 +4,7 @@ CRUD operations for trig_list and trig_list_item tables.
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import List, Optional, Sequence, Tuple, cast
+from typing import Dict, List, Optional, Sequence, Tuple, cast
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -72,6 +72,19 @@ def get_list_item_count(db: Session, list_id: int) -> int:
         .scalar()
         or 0
     )
+
+
+def get_list_item_counts(db: Session, list_ids: Sequence[int]) -> Dict[int, int]:
+    """Return ``{list_id: item count}`` in one query. Empty lists are left out."""
+    if not list_ids:
+        return {}
+    rows = (
+        db.query(TrigListItem.list_id, func.count(TrigListItem.id))
+        .filter(TrigListItem.list_id.in_(list_ids))
+        .group_by(TrigListItem.list_id)
+        .all()
+    )
+    return {int(list_id): int(count) for list_id, count in rows}
 
 
 def create_list(
