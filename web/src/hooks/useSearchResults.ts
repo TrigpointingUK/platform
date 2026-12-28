@@ -51,9 +51,10 @@ export interface UnifiedSearchResults {
 }
 
 const API_BASE = import.meta.env.VITE_API_BASE as string;
+const PAGE_SIZE = 20;
 
 /**
- * Hook for fetching unified search results across all categories
+ * Fetch the first page of every category except log regex.
  */
 export function useUnifiedSearch(query: string) {
   return useQuery<UnifiedSearchResults>({
@@ -63,7 +64,7 @@ export function useUnifiedSearch(query: string) {
         throw new Error("Query must be at least 2 characters");
       }
       const response = await fetch(
-        `${API_BASE}/v1/locations/search/all?q=${encodeURIComponent(query)}&limit=20`
+        `${API_BASE}/v1/locations/search/all?q=${encodeURIComponent(query)}&limit=${PAGE_SIZE}&include_log_regex=false`
       );
       if (!response.ok) {
         throw new Error("Failed to search");
@@ -75,35 +76,89 @@ export function useUnifiedSearch(query: string) {
   });
 }
 
-/**
- * Hook for infinite scroll search in a specific category
- */
-export function useCategorySearch<T>(
-  category: "trigpoints" | "station-numbers" | "places" | "users" | "postcodes" | "logs/substring" | "logs/regex",
+type SearchCategory =
+  | "trigpoints"
+  | "station-numbers"
+  | "places"
+  | "users"
+  | "postcodes"
+  | "logs/substring"
+  | "logs/regex";
+
+function useCategoryPages<T>(
+  category: SearchCategory,
   query: string,
-  enabled: boolean = true
+  firstSkip: number,
+  enabled: boolean
 ) {
-  return useInfiniteQuery<SearchCategoryResults<T>>({
+  return useInfiniteQuery({
     queryKey: ["search", category, query],
-    queryFn: async ({ pageParam = 0 }) => {
-      const skip = pageParam as number;
+    queryFn: async ({ pageParam }): Promise<SearchCategoryResults<T>> => {
       const response = await fetch(
         `${API_BASE}/v1/locations/search/${category}?q=${encodeURIComponent(
           query
-        )}&skip=${skip}&limit=20`
+        )}&skip=${pageParam}&limit=${PAGE_SIZE}`
       );
       if (!response.ok) {
         throw new Error(`Failed to search ${category}`);
       }
       return response.json();
     },
-    getNextPageParam: (lastPage, pages) => {
-      const loadedCount = pages.reduce((sum, page) => sum + page.items.length, 0);
-      return lastPage.has_more ? loadedCount : undefined;
-    },
-    enabled: enabled && query.length >= 2,
+    getNextPageParam: (lastPage, _pages, lastSkip) =>
+      lastPage.has_more ? lastSkip + lastPage.items.length : undefined,
+    enabled,
     staleTime: 5 * 60 * 1000, // 5 minutes
-    initialPageParam: 0,
+    initialPageParam: firstSkip,
   });
 }
 
+/**
+ * Results for one category: the first page comes from useUnifiedSearch, and
+ * later pages are only fetched when fetchNextPage is called.
+ */
+export function useCategoryResults<T>(
+  category: Exclude<SearchCategory, "logs/regex">,
+  query: string,
+  firstPage: SearchCategoryResults<T> | undefined
+) {
+  const more = useCategoryPages<T>(
+    category,
+    query,
+    firstPage?.items.length ?? 0,
+    false
+  );
+  const pages = more.data?.pages ?? [];
+
+  return {
+    total: firstPage?.total ?? 0,
+    items: [...(firstPage?.items ?? []), ...pages.flatMap((page) => page.items)],
+    hasMore: pages.length > 0 ? more.hasNextPage : (firstPage?.has_more ?? false),
+    fetchNextPage: more.fetchNextPage,
+    isFetchingMore: more.isFetching,
+  };
+}
+
+/**
+ * Regex search of the logs, only sent if the query has regex characters.
+ *
+ * It's separate from useUnifiedSearch because a complicated pattern can take
+ * several seconds, which would hold up every other category.
+ */
+export function useLogRegexSearch(query: string, enabled: boolean) {
+  const search = useCategoryPages<LogSearchResult>(
+    "logs/regex",
+    query,
+    0,
+    enabled && query.length >= 2 && /[.*+?^${}()|[\]\\]/.test(query)
+  );
+  const pages = search.data?.pages ?? [];
+
+  return {
+    total: pages[0]?.total ?? 0,
+    items: pages.flatMap((page) => page.items),
+    hasMore: search.hasNextPage,
+    fetchNextPage: search.fetchNextPage,
+    isLoading: search.isLoading,
+    isFetchingMore: search.isFetchingNextPage,
+  };
+}

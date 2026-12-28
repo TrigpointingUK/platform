@@ -87,6 +87,19 @@ OSGB_GRID_LETTERS = {
 }
 
 
+def _name_or_waypoint_query(db: Session, query: str) -> Query:
+    return (
+        db.query(Trig)
+        .filter(
+            or_(
+                Trig.name.ilike(f"%{query}%"),
+                Trig.waypoint.ilike(f"{query.upper()}%"),
+            )
+        )
+        .filter(Trig.status_id < 90)  # Exclude soft-deleted
+    )
+
+
 def search_trigpoints_by_name_or_waypoint(
     db: Session, query: str, limit: int = 10
 ) -> List[Trig]:
@@ -103,18 +116,14 @@ def search_trigpoints_by_name_or_waypoint(
     Returns:
         List of Trig objects matching the query
     """
-    query_upper = query.upper()
+    return _name_or_waypoint_query(db, query).limit(limit).all()
+
+
+def count_trigpoints_by_name_or_waypoint(db: Session, query: str) -> int:
+    """Count trigpoints matching search_trigpoints_by_name_or_waypoint()."""
     return (
-        db.query(Trig)
-        .filter(
-            or_(
-                Trig.name.ilike(f"%{query}%"),
-                Trig.waypoint.ilike(f"{query_upper}%"),
-            )
-        )
-        .filter(Trig.status_id < 90)  # Exclude soft-deleted
-        .limit(limit)
-        .all()
+        _name_or_waypoint_query(db, query).with_entities(func.count(Trig.id)).scalar()
+        or 0
     )
 
 
@@ -201,6 +210,11 @@ def search_towns(db: Session, query: str, limit: int = 10) -> List[Town]:
         List of Town objects matching the query
     """
     return db.query(Town).filter(Town.name.ilike(f"%{query}%")).limit(limit).all()
+
+
+def count_towns(db: Session, query: str) -> int:
+    """Count towns matching search_towns()."""
+    return db.query(Town).filter(Town.name.ilike(f"%{query}%")).count()
 
 
 def _postcode_query(db: Session, query: str) -> Optional[Query]:
