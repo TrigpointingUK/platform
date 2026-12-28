@@ -22,7 +22,6 @@ import {
   OrbitControls,
   useGLTF,
   ContactShadows,
-  Html,
   Center,
 } from "@react-three/drei";
 import * as THREE from "three";
@@ -30,6 +29,11 @@ import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import Spinner from "../ui/Spinner";
 
 const MODEL_PATH = "/models/trig.glb";
+
+// The model is not compressed. Leave out the Draco and Meshopt decoders: Meshopt
+// starts WebAssembly straight away, which our Content Security Policy blocks.
+const USE_DRACO = false;
+const USE_MESHOPT = false;
 
 // ---------------------------------------------------------------------------
 // Material palette — approximate the Blender procedural materials as flat PBR.
@@ -126,24 +130,26 @@ const LAYER_GROUPS = [
 // Sub-components
 // ---------------------------------------------------------------------------
 
-/** Inline loading indicator shown inside the Canvas while the model loads. */
+/** Loading indicator shown in place of the Canvas while the model loads. */
 function Loader() {
   return (
-    <Html center>
-      <div className="flex flex-col items-center gap-3">
-        <Spinner size="lg" />
-        <p className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">
-          Loading 3D model…
-        </p>
-      </div>
-    </Html>
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
+      <Spinner size="lg" />
+      <p className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">
+        Loading 3D model…
+      </p>
+    </div>
   );
 }
 
 /** The GLTF model itself, centred at the origin with materials applied. */
-function TrigModel({ hidden }: { hidden: Set<string> }) {
-  const { scene } = useGLTF(MODEL_PATH);
-
+function TrigModel({
+  scene,
+  hidden,
+}: {
+  scene: THREE.Group;
+  hidden: Set<string>;
+}) {
   // Clone the scene so we don't mutate the cached original.
   const cloned = useMemo(() => scene.clone(true), [scene]);
 
@@ -170,7 +176,7 @@ function TrigModel({ hidden }: { hidden: Set<string> }) {
 }
 
 /** Pre-load the model so it starts downloading as soon as this module is imported. */
-useGLTF.preload(MODEL_PATH);
+useGLTF.preload(MODEL_PATH, USE_DRACO, USE_MESHOPT);
 
 /** Pause duration (seconds) after user interaction before auto-rotate resumes. */
 const PAUSE_DURATION = 5;
@@ -243,7 +249,9 @@ const SWATCH_COLOURS: Record<string, string> = {
 // Main exported component
 // ---------------------------------------------------------------------------
 
-export default function TrigModelViewer() {
+/** The canvas and its layer buttons. Suspends until the model has loaded. */
+function LoadedViewer() {
+  const { scene } = useGLTF(MODEL_PATH, USE_DRACO, USE_MESHOPT);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
 
   const toggle = useCallback((key: string) => {
@@ -256,7 +264,7 @@ export default function TrigModelViewer() {
   }, []);
 
   return (
-    <div className="relative w-full h-full min-h-[60vh]">
+    <>
       <Canvas
         camera={{ position: [3, 2.5, 3], fov: 40, near: 0.01, far: 100 }}
         gl={{ antialias: true }}
@@ -273,17 +281,14 @@ export default function TrigModelViewer() {
           intensity={0.5}
         />
 
-        {/* Model with suspense fallback */}
-        <Suspense fallback={<Loader />}>
-          <TrigModel hidden={hidden} />
-          <ContactShadows
-            position={[0, -0.01, 0]}
-            opacity={0.4}
-            scale={8}
-            blur={2.5}
-            far={4}
-          />
-        </Suspense>
+        <TrigModel scene={scene} hidden={hidden} />
+        <ContactShadows
+          position={[0, -0.01, 0]}
+          opacity={0.4}
+          scale={8}
+          blur={2.5}
+          far={4}
+        />
 
         {/* Controls – auto-rotate with pause-on-interact behaviour */}
         <AutoRotateControls />
@@ -320,6 +325,18 @@ export default function TrigModelViewer() {
           );
         })}
       </div>
+    </>
+  );
+}
+
+// The model loads outside the Canvas so the loader can be ordinary page markup.
+// drei's <Html> inside the Canvas throws a removeChild error when it is removed.
+export default function TrigModelViewer() {
+  return (
+    <div className="relative w-full h-full min-h-[60vh]">
+      <Suspense fallback={<Loader />}>
+        <LoadedViewer />
+      </Suspense>
     </div>
   );
 }
