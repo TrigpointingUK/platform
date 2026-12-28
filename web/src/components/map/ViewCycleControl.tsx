@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMap } from "react-leaflet";
 import {
@@ -142,6 +142,16 @@ export default function ViewCycleControl({
     return () => clearTimeout(timer);
   }, [error]);
 
+  // A location request can't be cancelled, so its answer can arrive after the
+  // map has been removed
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const zoomTo = (lat: number, lon: number, widthMetres: number) => {
     map.setView([lat, lon], zoomForWidth(map, lat, lon, widthMetres));
   };
@@ -160,6 +170,7 @@ export default function ViewCycleControl({
     setIsLocating(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        if (!mountedRef.current) return;
         setIsLocating(false);
         zoomTo(pos.coords.latitude, pos.coords.longitude, locationWidthMetres);
         onFocusChange("location");

@@ -86,14 +86,17 @@ export default function TrigDetailMap({
   
   // Listen for fullscreen changes (e.g., user pressing Escape)
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
     const handleFullscreenChange = () => {
+      clearTimeout(timer);
       const isNowFullscreen = !!document.fullscreenElement;
       setIsFullscreen(isNowFullscreen);
       if (!isNowFullscreen) {
         // Lock map and reset view when exiting fullscreen
         setIsLocked(true);
         if (mapInstance) {
-          setTimeout(() => {
+          timer = setTimeout(() => {
             mapInstance.invalidateSize();
             mapInstance.setView(center, zoomLevel);
           }, 100);
@@ -101,13 +104,14 @@ export default function TrigDetailMap({
       } else {
         // Invalidate map size after entering fullscreen
         if (mapInstance) {
-          setTimeout(() => mapInstance.invalidateSize(), 100);
+          timer = setTimeout(() => mapInstance.invalidateSize(), 100);
         }
       }
     };
     
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     return () => {
+      clearTimeout(timer);
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
     };
   }, [mapInstance, center, zoomLevel]);

@@ -1,4 +1,4 @@
-import { lazy } from "react";
+import { createElement, lazy, type ComponentType } from "react";
 
 const LAST_RELOAD_KEY = "chunkLastReload";
 const MIN_RELOAD_INTERVAL_MS = 5 * 60 * 1000;
@@ -63,4 +63,24 @@ async function recover(error: unknown): Promise<never> {
  * React.lazy, but reload the page once if the chunk can't be loaded. That is
  * usually because the site was updated while the page was open.
  */
-export const lazyWithReload: typeof lazy = (load) => lazy(() => load().catch(recover));
+export function lazyWithReload<P extends object>(
+  load: () => Promise<{ default: ComponentType<P> }>,
+): ComponentType<P> {
+  const start = (attempt: typeof load) =>
+    lazy(async () => {
+      const { pathname } = location;
+      try {
+        return await attempt().catch(recover);
+      } catch (error) {
+        // React.lazy remembers a failure for good. If the visitor has moved on,
+        // nobody has seen this one, so try to recover again on their next visit.
+        // Don't repeat the import: Vite would skip the stylesheet that failed.
+        if (location.pathname !== pathname) Chunk = start(() => Promise.reject(error));
+        throw error;
+      }
+    });
+  let Chunk = start(load);
+  return function LazyWithReload(props: P) {
+    return createElement(Chunk as ComponentType<P>, props);
+  };
+}

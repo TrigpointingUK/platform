@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Map as LeafletMap } from "leaflet";
 import { Locate } from "lucide-react";
 
@@ -13,7 +13,6 @@ interface LocationButtonProps {
  * 
  * Requests geolocation permission if needed and handles errors gracefully.
  * For use outside MapContainer - requires map prop.
- * For use inside MapContainer, use LocationButtonInternal instead.
  */
 export default function LocationButton({
   onLocationFound,
@@ -22,6 +21,17 @@ export default function LocationButton({
 }: LocationButtonProps) {
   const [isLocating, setIsLocating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // A location request can't be cancelled, and its answer can arrive after the
+  // user has left the page or switched to a layer that replaces the map. Keep
+  // hold of the current map, as Leaflet throws if a removed one is moved.
+  const currentRef = useRef<Pick<LocationButtonProps, "map" | "onLocationFound"> | null>(null);
+  useEffect(() => {
+    currentRef.current = { map, onLocationFound };
+    return () => {
+      currentRef.current = null;
+    };
+  }, [map, onLocationFound]);
   
   const handleLocate = () => {
     setIsLocating(true);
@@ -35,16 +45,17 @@ export default function LocationButton({
     
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        const current = currentRef.current;
+        if (!current) return;
+
         const { latitude, longitude } = position.coords;
         
         // Center map on user's location with zoom 2 levels out from current
-        const currentZoom = map.getZoom();
-        const targetZoom = Math.max(currentZoom - 2, map.getMinZoom());
-        map.setView([latitude, longitude], targetZoom);
+        const currentZoom = current.map.getZoom();
+        const targetZoom = Math.max(currentZoom - 2, current.map.getMinZoom());
+        current.map.setView([latitude, longitude], targetZoom);
         
-        if (onLocationFound) {
-          onLocationFound(latitude, longitude);
-        }
+        current.onLocationFound?.(latitude, longitude);
         
         setIsLocating(false);
       },

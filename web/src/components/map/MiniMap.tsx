@@ -3,6 +3,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { TILE_LAYERS } from '../../lib/mapConfig';
 import { getCRS } from '../../lib/projections';
+import '../../lib/leafletRemovedMap';
 
 interface MiniMapProps {
   lat: number;

@@ -64,6 +64,9 @@ if (dsn) {
       httpBodies: [],
       urlQueryParams: false,
     },
+    // CefSharp, a browser embedded in email link scanners, rejects a promise of
+    // its own with this text. It never comes from our code.
+    ignoreErrors: [/Object Not Found Matching Id:\d+, MethodName:\w+, ParamCount:\d+/],
     // Crawlers often give up on chunks that are there. Nobody can act on that.
     beforeSend: (event) =>
       botReason && event.exception?.values?.some(({ value }) => isChunkLoadError(value))

@@ -7,6 +7,7 @@ import {
   type TileLayer as TileLayerType,
 } from "../../lib/mapConfig";
 import { getCRS } from "../../lib/projections";
+import "../../lib/leafletRemovedMap";
 import type { BaseMapProps } from "./types";
 
 /**

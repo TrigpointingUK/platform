@@ -200,6 +200,28 @@ describe("Sentry browser setup", () => {
     expect(options.tracesSampleRate).toBe(1);
   });
 
+  it("ignores CefSharp's own promise rejections but reports others", async () => {
+    vi.stubEnv("VITE_SENTRY_DSN", "https://test@example.invalid/1");
+    await import("./instrument");
+    const { ignoreErrors } = init.mock.calls[0][0];
+    const sentry = await vi.importActual<typeof import("@sentry/react")>("@sentry/react");
+    const filter = sentry.eventFiltersIntegration({ ignoreErrors });
+    const client = { getOptions: () => ({}) } as never;
+    const rejection = (value: string) => ({
+      type: undefined,
+      exception: {
+        values: [{
+          type: "UnhandledRejection",
+          value: `Non-Error promise rejection captured with value: ${value}`,
+        }],
+      },
+    });
+    const cefSharp = rejection("Object Not Found Matching Id:2, MethodName:update, ParamCount:4");
+    const other = rejection("Object Not Found");
+    expect(filter.processEvent?.(cefSharp, {}, client)).toBeNull();
+    expect(filter.processEvent?.(other, {}, client)).toBe(other);
+  });
+
   it.each([
     ["staging", "https://api.trigpointing.me"],
     ["production", "https://api.trigpointing.uk"],
