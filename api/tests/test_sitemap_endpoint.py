@@ -2,10 +2,11 @@
 Tests for the sitemap endpoints.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 from unittest.mock import patch
 
 from api.api.v1.endpoints.sitemap import _api_base_url, _format_date, _site_base_url
+from api.models import TLog, TPhoto
 
 
 class TestHelperFunctions:
@@ -81,3 +82,65 @@ class TestSitemapPhotos:
         resp = client.get("/v1/sitemap/photos")
         assert resp.status_code == 200
         assert "<urlset" in resp.text
+
+    def test_lists_trigs_with_visible_photos_whatever_their_licence(
+        self, client, db, test_user, make_trig
+    ):
+        def trig_with_photo(*, licence="Y", deleted="N", log_status="P"):
+            trig = make_trig()
+            log = TLog(
+                trig_id=trig.id,
+                user_id=test_user.id,
+                date=date(2024, 6, 1),
+                time=time(12, 0),
+                osgb_eastings=0,
+                osgb_northings=0,
+                osgb_gridref="",
+                fb_number="",
+                condition="G",
+                comment="",
+                score=5,
+                ip_addr="127.0.0.1",
+                source="W",
+                status=log_status,
+            )
+            db.add(log)
+            db.flush()
+            db.add(
+                TPhoto(
+                    tlog_id=log.id,
+                    server_id=1,
+                    type="T",
+                    filename="a.jpg",
+                    filesize=1,
+                    height=1,
+                    width=1,
+                    icon_filename="i.jpg",
+                    icon_filesize=1,
+                    icon_height=1,
+                    icon_width=1,
+                    name="Photo",
+                    text_desc="",
+                    ip_addr="127.0.0.1",
+                    public_ind=licence,
+                    deleted_ind=deleted,
+                    source="W",
+                )
+            )
+            db.commit()
+            return trig.id
+
+        # public_ind is the photo's licence, not whether it can be seen
+        listed = [trig_with_photo(licence="Y"), trig_with_photo(licence="N")]
+        unlisted = [
+            trig_with_photo(deleted="Y"),
+            trig_with_photo(log_status="D"),
+            make_trig().id,
+        ]
+
+        xml = client.get("/v1/sitemap/photos").text
+
+        for trig_id in listed:
+            assert xml.count(f"/trigs/{trig_id}/photos</loc>") == 1
+        for trig_id in unlisted:
+            assert f"/trigs/{trig_id}/photos</loc>" not in xml

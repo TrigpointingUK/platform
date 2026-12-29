@@ -59,7 +59,7 @@ def _xml_response(xml: str) -> Response:
     response_class=Response,
     responses={200: {"content": {"application/xml": {}}}},
 )
-@cached(resource_type="sitemap", ttl=86400, subresource="index")
+@cached(resource_type="sitemap", ttl=86400, subresource="index", version="v2")
 def get_sitemap_index(db: Session = Depends(get_db)):
     """Sitemap index listing all sub-sitemaps."""
 
@@ -97,7 +97,7 @@ def get_sitemap_index(db: Session = Depends(get_db)):
     response_class=Response,
     responses={200: {"content": {"application/xml": {}}}},
 )
-@cached(resource_type="sitemap", ttl=86400, subresource="static")
+@cached(resource_type="sitemap", ttl=86400, subresource="static", version="v2")
 def get_sitemap_static():
     """Sitemap for static (non-database-driven) pages."""
 
@@ -144,7 +144,7 @@ def get_sitemap_static():
     response_class=Response,
     responses={200: {"content": {"application/xml": {}}}},
 )
-@cached(resource_type="sitemap", ttl=86400, subresource="trigs-{page}")
+@cached(resource_type="sitemap", ttl=86400, subresource="trigs-{page}", version="v2")
 def get_sitemap_trigs(
     db: Session = Depends(get_db),
     page: int = Query(1, ge=1),
@@ -175,8 +175,6 @@ def get_sitemap_trigs(
         lines.append(f"    <loc>{base}/trigs/{trig_id}</loc>")
         if last_mod:
             lines.append(f"    <lastmod>{last_mod}</lastmod>")
-        lines.append("    <changefreq>weekly</changefreq>")
-        lines.append("    <priority>0.8</priority>")
         lines.append("  </url>")
 
     lines.append("</urlset>")
@@ -191,9 +189,9 @@ def get_sitemap_trigs(
     response_class=Response,
     responses={200: {"content": {"application/xml": {}}}},
 )
-@cached(resource_type="sitemap", ttl=86400, subresource="photos")
+@cached(resource_type="sitemap", ttl=86400, subresource="photos", version="v2")
 def get_sitemap_photos(db: Session = Depends(get_db)):
-    """Sitemap for trig photo pages (only trigs that have public photos)."""
+    """Sitemap for trig photo pages (only trigs that have visible photos)."""
 
     base = _site_base_url()
 
@@ -203,7 +201,6 @@ def get_sitemap_photos(db: Session = Depends(get_db)):
         JOIN tlog tl ON tl.trig_id = t.id
         JOIN tphoto tp ON tp.tlog_id = tl.id
         WHERE tp.deleted_ind = 'N'
-          AND tp.public_ind = 'Y'
           AND tl.status <> 'D'  -- drafts are private (see TLOG_NOT_DRAFT)
         ORDER BY t.id
     """)).fetchall()
@@ -219,8 +216,6 @@ def get_sitemap_photos(db: Session = Depends(get_db)):
         lines.append(f"    <loc>{base}/trigs/{trig_id}/photos</loc>")
         if last_mod:
             lines.append(f"    <lastmod>{last_mod}</lastmod>")
-        lines.append("    <changefreq>monthly</changefreq>")
-        lines.append("    <priority>0.5</priority>")
         lines.append("  </url>")
 
     lines.append("</urlset>")

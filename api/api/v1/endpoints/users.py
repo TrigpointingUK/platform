@@ -15,8 +15,17 @@ from typing import Any, Dict, Mapping, Optional, Union
 
 import numpy as np
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
+from fastapi.responses import HTMLResponse
 from fastapi.security import HTTPBearer
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 from sqlalchemy import and_, func, or_
@@ -1346,8 +1355,12 @@ def get_user_area_breakdown(
     ),
 )
 @cached(
-    resource_type="user", ttl=300, resource_id_param="user_id", subresource="badge"
-)  # 5 minutes
+    resource_type="user",
+    ttl=300,  # 5 minutes
+    resource_id_param="user_id",
+    subresource="badge",
+    version="v2",
+)
 def get_user_badge(
     user_id: int,
     scale: float = Query(
@@ -1357,7 +1370,7 @@ def get_user_badge(
         description="Scale factor for badge size (0.1-5.0, default: 1.0)",
     ),
     db: Session = Depends(get_db),
-) -> StreamingResponse:
+) -> Response:
     """
     Generate a PNG badge for a user showing their statistics.
 
@@ -1373,8 +1386,8 @@ def get_user_badge(
         badge_service = BadgeService()
         badge_bytes = badge_service.generate_badge(db, user_id, scale=scale)
 
-        return StreamingResponse(
-            badge_bytes,
+        return Response(
+            content=badge_bytes.getvalue(),
             media_type="image/png",
             headers={
                 "Content-Disposition": f"inline; filename=user_{user_id}_badge.png",
@@ -2125,6 +2138,7 @@ def list_photos_for_user(
     ttl=14400,  # 4 hours
     resource_id_param="user_id",
     subresource="map",
+    version="v2",
 )
 def get_user_map(
     user_id: int,
@@ -2392,8 +2406,7 @@ def get_user_map(
         # Encode image (preserve alpha)
         buf = io.BytesIO()
         base.save(buf, format="PNG")
-        buf.seek(0)
-        return StreamingResponse(buf, media_type="image/png")
+        return Response(content=buf.getvalue(), media_type="image/png")
     except Exception:
         logger.exception("User map rendering failed", extra={"user_id": user_id})
         raise HTTPException(status_code=500, detail="Error rendering user map")

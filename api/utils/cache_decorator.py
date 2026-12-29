@@ -5,19 +5,60 @@ Provides @cached() decorator that wraps endpoint functions with Redis caching,
 including support for cache headers, bypass, and automatic serialization.
 """
 
+import base64
 import functools
 import inspect
 import json
+import zlib
 from typing import Any, Callable, Optional
 
 from fastapi import Request, Response
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse
 
 from api.core.logging import get_logger
 from api.services.cache_service import cache_get, cache_set, generate_cache_key
 
 logger = get_logger(__name__)
+
+# Marks a cached value as a packed Response rather than an endpoint's own JSON
+_PACKED_RESPONSE = "__response__"
+
+# Largest packed body worth storing. The cache is small and shared, and callers
+# choose the size of some images, so big ones are rebuilt each time instead.
+MAX_PACKED_BODY_CHARS = 1024 * 1024
+
+
+def _pack_response(response: Response) -> Optional[dict[str, Any]]:
+    """
+    Turn a Response into a JSON-serialisable dict, or None if it shouldn't be cached.
+
+    Streams have no body to store, and only plain successes are safe to replay
+    to other callers.
+    """
+    body = getattr(response, "body", None)
+    if not isinstance(body, bytes) or response.status_code != 200:
+        return None
+    if "set-cookie" in response.headers:
+        return None
+
+    packed = base64.b64encode(zlib.compress(body)).decode("ascii")
+    if len(packed) > MAX_PACKED_BODY_CHARS:
+        return None
+
+    headers = {k: v for k, v in response.headers.items() if k != "content-length"}
+    return {_PACKED_RESPONSE: {"headers": headers, "body": packed}}
+
+
+def _unpack_response(value: Any) -> Optional[Response]:
+    """Rebuild a Response stored by _pack_response; None for any other value."""
+    if not isinstance(value, dict) or _PACKED_RESPONSE not in value:
+        return None
+    packed = value[_PACKED_RESPONSE]
+    return Response(
+        content=zlib.decompress(base64.b64decode(packed["body"])),
+        headers=packed["headers"],
+    )
 
 
 def cached(
@@ -39,7 +80,8 @@ def cached(
         resource_id_param: Name of path parameter containing resource ID
         subresource: Optional subresource name (e.g., 'logs', 'photos')
         include_query_params: Whether to include query params in cache key
-        version: Cache version for invalidation
+        version: Cache version for invalidation. Endpoints returning a Response
+            use "v2", so that API versions which can't unpack one never read it
         cache_control: Optional Cache-Control header value for Cloudflare caching
         vary_on_user: Include the authenticated user's ID in the cache key. Use
             this whenever the response can depend on `current_user` - otherwise
@@ -57,6 +99,8 @@ def cached(
     - Stores result in cache on cache miss
     - Adds X-Cache-* headers to response (in middleware)
     - Respects Cache-Control: no-cache header for cache bypass
+    - Caches Response objects (images, XML) with their headers, but not streams:
+      return Response(content=...) rather than StreamingResponse to be cached
 
     Note: The Request object is automatically injected by FastAPI's dependency system
     if not already present in the function signature.
@@ -155,16 +199,19 @@ def cached(
                     # Serialize result for caching
                     try:
                         # Handle different response types
-                        if isinstance(result, (StreamingResponse, Response)):
-                            # Can't cache Response objects directly
-                            logger.debug(
-                                json.dumps(
-                                    {
-                                        "event": "cache_skip",
-                                        "reason": "Response object not cacheable",
-                                    }
+                        if isinstance(result, Response):
+                            packed = _pack_response(result)
+                            if packed is not None:
+                                cache_set(cache_key, packed, ttl)
+                            else:
+                                logger.debug(
+                                    json.dumps(
+                                        {
+                                            "event": "cache_skip",
+                                            "reason": "Response not cacheable",
+                                        }
+                                    )
                                 )
-                            )
                         else:
                             # Cache the result (convert to JSON-serializable format first)
                             cache_set(cache_key, jsonable_encoder(result), ttl)
@@ -217,6 +264,10 @@ def cached(
                 }
                 if cache_control:
                     headers["Cache-Control"] = cache_control
+                response = _unpack_response(cached_value)
+                if response is not None:
+                    response.headers.update(headers)
+                    return response
                 return JSONResponse(
                     content=jsonable_encoder(cached_value),
                     headers=headers,
@@ -314,16 +365,19 @@ def cached(
                     # Serialize result for caching
                     try:
                         # Handle different response types
-                        if isinstance(result, (StreamingResponse, Response)):
-                            # Can't cache Response objects directly
-                            logger.debug(
-                                json.dumps(
-                                    {
-                                        "event": "cache_skip",
-                                        "reason": "Response object not cacheable",
-                                    }
+                        if isinstance(result, Response):
+                            packed = _pack_response(result)
+                            if packed is not None:
+                                cache_set(cache_key, packed, ttl)
+                            else:
+                                logger.debug(
+                                    json.dumps(
+                                        {
+                                            "event": "cache_skip",
+                                            "reason": "Response not cacheable",
+                                        }
+                                    )
                                 )
-                            )
                         else:
                             # Cache the result (convert to JSON-serializable format first)
                             cache_set(cache_key, jsonable_encoder(result), ttl)
@@ -376,6 +430,10 @@ def cached(
                 }
                 if cache_control:
                     headers["Cache-Control"] = cache_control
+                response = _unpack_response(cached_value)
+                if response is not None:
+                    response.headers.update(headers)
+                    return response
                 return JSONResponse(
                     content=jsonable_encoder(cached_value),
                     headers=headers,

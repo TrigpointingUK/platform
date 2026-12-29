@@ -7,6 +7,7 @@ so the decorator's own branching logic can be exercised without Redis.
 """
 
 import json
+import os
 from unittest.mock import patch
 
 import pytest
@@ -14,7 +15,7 @@ from fastapi import Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.datastructures import Headers
 
-from api.utils.cache_decorator import cached
+from api.utils.cache_decorator import MAX_PACKED_BODY_CHARS, cached
 
 
 class _FakeRequest:
@@ -84,17 +85,52 @@ class TestSyncWrapper:
         cache_mocks["get"].assert_not_called()
         cache_mocks["set"].assert_not_called()
 
-    def test_response_object_passthrough_not_cached(self, cache_mocks):
-        @cached(resource_type="trig", ttl=120)
+    def test_response_object_is_cached_and_replayed(self, cache_mocks):
+        calls = []
+
+        @cached(resource_type="user", ttl=120)
         def endpoint():
-            return Response(content="raw", media_type="text/plain")
+            calls.append(1)
+            return Response(
+                content=b"\x89PNG\x00\xff",
+                media_type="image/png",
+                headers={"Cache-Control": "public, max-age=300"},
+            )
 
-        resp = endpoint()
+        miss = endpoint()
+        assert miss.headers["X-Cache-Status"] == "MISS"
 
-        assert isinstance(resp, Response)
-        assert resp.headers["X-Cache-Status"] == "MISS"
-        assert resp.headers["X-Cache-Key"] == "cache:key"
-        # Response objects are not serialisable into the cache.
+        # Go through JSON, as the value does on its way to and from Redis
+        key, stored, ttl = cache_mocks["set"].call_args.args
+        assert (key, ttl) == ("cache:key", 120)
+        cache_mocks["get"].return_value = (json.loads(json.dumps(stored)), 30)
+
+        hit = endpoint()
+        assert calls == [1]
+        assert hit.body == miss.body == b"\x89PNG\x00\xff"
+        assert hit.status_code == 200
+        assert hit.headers["content-type"] == "image/png"
+        assert hit.headers["content-length"] == str(len(hit.body))
+        assert hit.headers["Cache-Control"] == "public, max-age=300"
+        assert hit.headers["X-Cache-Status"] == "HIT"
+        assert hit.headers["X-Cache-Age"] == "30"
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            Response(content="gone", status_code=404),
+            Response(content="mine", headers={"Set-Cookie": "session=1"}),
+            # Random bytes don't compress, so this stays over the limit
+            Response(content=os.urandom(MAX_PACKED_BODY_CHARS)),
+        ],
+        ids=["error", "sets-cookie", "too-big"],
+    )
+    def test_unsuitable_response_not_cached(self, cache_mocks, response):
+        @cached(resource_type="user", ttl=120)
+        def endpoint():
+            return response
+
+        assert endpoint() is response
         cache_mocks["set"].assert_not_called()
 
     def test_streaming_response_not_cached(self, cache_mocks):
@@ -196,16 +232,19 @@ class TestAsyncWrapper:
         cache_mocks["get"].assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_async_response_passthrough(self, cache_mocks):
+    async def test_async_response_is_cached_and_replayed(self, cache_mocks):
         @cached(resource_type="trig", ttl=120)
         async def endpoint():
-            return Response(content="raw")
+            return Response(content="<xml/>", media_type="application/xml")
 
-        resp = await endpoint()
+        miss = await endpoint()
+        assert miss.headers["X-Cache-Status"] == "MISS"
 
-        assert isinstance(resp, Response)
-        assert resp.headers["X-Cache-Status"] == "MISS"
-        cache_mocks["set"].assert_not_called()
+        cache_mocks["get"].return_value = (cache_mocks["set"].call_args.args[1], 5)
+        hit = await endpoint()
+        assert hit.headers["X-Cache-Status"] == "HIT"
+        assert hit.headers["content-type"] == "application/xml"
+        assert hit.body == b"<xml/>"
 
     @pytest.mark.asyncio
     async def test_async_cache_set_error_is_swallowed(self, cache_mocks):
