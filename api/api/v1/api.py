@@ -19,6 +19,8 @@ from api.api.v1.endpoints import (
     locations,
     logs,
     maps,
+    news,
+    news_admin,
     opengraph,
     osnet_admin,
     photos,
@@ -50,6 +52,7 @@ api_router.include_router(maps.router, prefix="/maps", tags=["map"])
 api_router.include_router(debug.router, prefix="/debug", tags=["debug"])
 api_router.include_router(admin.router, prefix="/admin", tags=["admin"])
 api_router.include_router(downloads.router, prefix="/downloads", tags=["download"])
+api_router.include_router(news.router, prefix="/news", tags=["news"])
 api_router.include_router(
     coordinates.router, prefix="/coordinates", tags=["coordinates"]
 )
@@ -62,6 +65,7 @@ api_router.include_router(
 api_router.include_router(
     status_admin.router, prefix="/admin/status", tags=["admin-status"]
 )
+api_router.include_router(news_admin.router, prefix="/admin/news", tags=["admin-news"])
 api_router.include_router(
     condition_admin.router, prefix="/admin/condition", tags=["admin-condition"]
 )

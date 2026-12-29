@@ -2273,3 +2273,76 @@ export async function fetchCoordinateDiscrepancies(params: {
   return response.json();
 }
 
+
+// ============================================================================
+// Site news
+// ============================================================================
+
+/** A published news item. Dates are UK dates, as YYYY-MM-DD. */
+export interface SiteNewsItem {
+  id: number;
+  title: string;
+  summary: string;
+  link: string | null;
+  is_important: boolean;
+  publish_on: string;
+  expires_on: string | null;
+}
+
+/** A news item in the admin listing */
+export interface SiteNewsAdminItem extends SiteNewsItem {
+  is_draft: boolean;
+  status: "draft" | "scheduled" | "live" | "expired";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SiteNewsInput {
+  title: string;
+  summary: string;
+  link: string | null;
+  is_important: boolean;
+  is_draft: boolean;
+  publish_on: string;
+  expires_on: string | null;
+}
+
+/** Published news, newest first. The archive includes expired items. */
+export async function fetchSiteNews(archive = false): Promise<SiteNewsItem[]> {
+  return apiGet<SiteNewsItem[]>(`/v1/news${archive ? "?include_expired=true" : ""}`);
+}
+
+/** Every news item, drafts included (admin) */
+export async function fetchSiteNewsAdmin(token: string): Promise<SiteNewsAdminItem[]> {
+  return apiGet<SiteNewsAdminItem[]>("/v1/admin/news", token);
+}
+
+/** Post a news item (admin) */
+export async function createSiteNews(
+  data: SiteNewsInput,
+  token: string
+): Promise<SiteNewsAdminItem> {
+  return apiPost<SiteNewsAdminItem>("/v1/admin/news", data, token);
+}
+
+/** Edit a news item (admin) */
+export async function updateSiteNews(
+  id: number,
+  data: Partial<SiteNewsInput>,
+  token: string
+): Promise<SiteNewsAdminItem> {
+  return apiPatch<SiteNewsAdminItem>(`/v1/admin/news/${id}`, data, token);
+}
+
+/** Delete a news item, from the archive too (admin) */
+export async function deleteSiteNews(id: number, token: string): Promise<void> {
+  const response = await fetch(`${API_BASE}/v1/admin/news/${id}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    parseAndThrowError(response.status, text, response.statusText);
+  }
+}

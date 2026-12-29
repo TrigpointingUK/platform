@@ -12,6 +12,7 @@ import { useAuth0 } from "@auth0/auth0-react";
 import Card from "../components/ui/Card";
 import Button from "../components/ui/Button";
 import Spinner from "../components/ui/Spinner";
+import { useNewsPreview } from "../hooks/useNewsPreview";
 import {
   AdminUserSearchResult,
   AdminMergeUsersPreview,
@@ -1498,6 +1499,7 @@ function MergeUsersCard({ getAccessTokenSilently }: MergeUsersCardProps) {
 
 export default function Admin() {
   const { user, getAccessTokenSilently, loginWithRedirect, isLoading: isAuth0Loading } = useAuth0();
+  const { enabled: showNews } = useNewsPreview();
   const [hasAdminScope, setHasAdminScope] = useState<boolean | null>(null);
   const [isCheckingScope, setIsCheckingScope] = useState(true);
   const redirectingRef = useRef(false);
@@ -1739,6 +1741,23 @@ export default function Admin() {
         <DeleteAccountAdminCard getAccessTokenSilently={getAccessTokenSilently} />
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {showNews && (
+            <Card>
+              <h2 className="text-xl font-semibold text-gray-800 dark:text-gray-100 mb-3">
+                Site News
+              </h2>
+              <p className="text-gray-500 dark:text-gray-400 text-sm mb-4">
+                Post and edit site news.
+              </p>
+              <a
+                href="/admin/news"
+                className="inline-block bg-trig-green-600 hover:bg-trig-green-700 text-white font-medium px-4 py-2 rounded-md transition-colors"
+              >
+                Manage News →
+              </a>
+            </Card>
+          )}
+
           <Card>
             <h2 className="text-xl font-semibold text-gray-800 dark:text-gray-100 mb-3">
               Types &amp; Categories

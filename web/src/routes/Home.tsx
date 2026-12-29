@@ -5,10 +5,12 @@ import Sidebar from "../components/layout/Sidebar";
 import Card from "../components/ui/Card";
 import Button from "../components/ui/Button";
 import LogList from "../components/logs/LogList";
+import NewsStrip from "../components/news/NewsStrip";
 import AddToListButton from "../components/lists/AddToListButton";
 import { useSiteStats } from "../hooks/useSiteStats";
 import { useRecentLogs } from "../hooks/useRecentLogs";
 import { useNews } from "../hooks/useNews";
+import { useNewsPreview } from "../hooks/useNewsPreview";
 import { useUserProfile } from "../hooks/useUserProfile";
 import { getCanonicalOrigin } from "../lib/canonicalOrigin";
 
@@ -321,6 +323,7 @@ function RecentLogsSection() {
 }
 
 export default function Home() {
+  const { enabled: showNewNews } = useNewsPreview();
   const origin = getCanonicalOrigin();
   const websiteJsonLd = {
     "@context": "https://schema.org",
@@ -350,9 +353,10 @@ export default function Home() {
 
         {/* Main Content */}
         <div className="flex-1 min-w-0">
+          {showNewNews && <NewsStrip />}
           <WelcomeSection />
           <SiteStatsSection />
-          <NewsSection />
+          {!showNewNews && <NewsSection />}
           <RecentLogsSection />
         </div>
       </div>

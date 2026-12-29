@@ -250,6 +250,8 @@ def setup_test_tables(setup_worker_schema):
             connection.execute(text("DROP TABLE IF EXISTS trig_list_item CASCADE"))
             connection.execute(text("DROP TABLE IF EXISTS trig_list CASCADE"))
             connection.execute(text("DROP TABLE IF EXISTS user_archive CASCADE"))
+            connection.execute(text("DROP TABLE IF EXISTS news_dismissal CASCADE"))
+            connection.execute(text("DROP TABLE IF EXISTS news_item CASCADE"))
             connection.execute(text('DROP TABLE IF EXISTS "user" CASCADE'))
 
         # Exclude cross-schema tables (e.g. chat.document_chunk) — they are

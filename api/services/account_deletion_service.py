@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from api.core.config import settings
 from api.core.logging import get_logger
+from api.crud import news as news_crud
 from api.models.tphoto import TPhoto
 from api.models.user import TLog, TPhotoVote, User, UserArchive
 from api.schemas.account_deletion import (
@@ -352,6 +353,7 @@ def execute_account_deletion(
             db.query(TLog).filter(TLog.user_id == user_id).update(
                 {TLog.ip_addr: None}, synchronize_session=False
             )
+            news_crud.delete_dismissals_for_user(db, user_id)
             db.commit()
             new_name_final = candidate
             break

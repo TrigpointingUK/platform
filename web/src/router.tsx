@@ -6,6 +6,7 @@ import Layout from "./components/layout/Layout";
 import Spinner from "./components/ui/Spinner";
 // NotFound is eagerly loaded to ensure it's always available, even if there are deployment issues
 import NotFound from "./routes/NotFound";
+import NewsPreviewRoute from "./components/news/NewsPreviewRoute";
 
 // High-traffic routes loaded eagerly to eliminate the lazy-chunk round-trip for
 // pages that are the most common search-engine entry points.
@@ -40,6 +41,7 @@ const Map = page(() => import("./routes/Map"));
 const Search = fullPage(() => import("./routes/Search"));
 const Contact = page(() => import("./routes/Contact"));
 const AccountDeletion = page(() => import("./routes/AccountDeletion"));
+const News = page(() => import("./routes/News"));
 const Attributions = page(() => import("./routes/Attributions"));
 const Admin = page(() => import("./routes/Admin"));
 const AdminNeedsAttention = page(() => import("./routes/admin/NeedsAttention"));
@@ -51,6 +53,7 @@ const AdminVariantsAdmin = page(() => import("./routes/admin/VariantsAdmin"));
 const AdminStatusAdmin = page(() => import("./routes/admin/StatusAdmin"));
 const AdminConditionAdmin = page(() => import("./routes/admin/ConditionAdmin"));
 const AdminTrigUseAdmin = lazyWithReload(() => import("./routes/admin/TrigUseAdmin"));
+const AdminNews = page(() => import("./routes/admin/NewsAdmin"));
 const AdminOSNetComparison = page(() => import("./routes/admin/OSNetComparison"));
 const AdminIrelandImport = page(() => import("./routes/admin/IrelandImport"));
 const SurveyTimeline = page(() => import("./routes/SurveyTimeline"));
@@ -197,6 +200,14 @@ const router = createAppRouter(
         { path: "/admin/recent-use", element: <AdminTrigUseAdmin kind="current" /> },
         { path: "/admin/osnet", ...AdminOSNetComparison },
         { path: "/admin/ireland-import", ...AdminIrelandImport },
+        // On trial: Not Found for everyone else
+        {
+          element: <NewsPreviewRoute />,
+          children: [
+            { path: "/news", ...News },
+            { path: "/admin/news", ...AdminNews },
+          ],
+        },
         { path: "*", element: <NotFound /> },
       ],
     },

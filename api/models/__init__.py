@@ -3,6 +3,7 @@ from .attr import Attr, AttrSet, AttrSetAttrVal, AttrSource, AttrVal
 from .condition import Condition
 from .document_chunk import DocumentChunk
 from .location import Postcode, Town
+from .news import NewsDismissal, NewsItem
 from .photo_hidden_object import PhotoHiddenObject
 from .server import Server
 from .status import Status
@@ -21,6 +22,8 @@ __all__ = [
     "CurrentUse",
     "DocumentChunk",
     "HistoricUse",
+    "NewsDismissal",
+    "NewsItem",
     "User",
     "UserArchive",
     "TLog",
