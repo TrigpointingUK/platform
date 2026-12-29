@@ -4,7 +4,7 @@ Photo endpoints (CRuD) and user photo count, plus filtered collections.
 
 import io
 import logging
-from typing import Optional
+from typing import Annotated, Optional
 
 import requests
 import sentry_sdk
@@ -35,6 +35,7 @@ from api.models.server import Server
 from api.models.trig import Trig
 from api.models.user import TLog, User
 from api.schemas.tphoto import (
+    PhotoCaption,
     PhotoRatingRequest,
     PhotoRatingResponse,
     PhotoRatingsBatchRequest,
@@ -252,7 +253,9 @@ def create_photo(
     request: Request,
     log_id: int = Query(..., description="Parent log ID"),
     file: UploadFile = File(..., description="Image file (JPEG)"),
-    caption: str = Form("", description="Photo caption (optional)"),
+    # Form() has to sit inside Annotated: as the default value it would make
+    # FastAPI drop PhotoCaption's length check.
+    caption: Annotated[PhotoCaption, Form(description="Photo caption (optional)")] = "",
     text_desc: str = Form("", description="Photo description"),
     type: str = Form(..., pattern="^[TFLPO]$", description="Photo type"),
     license: Optional[str] = Form(
@@ -269,7 +272,8 @@ def create_photo(
     Upload a photo with metadata.
 
     - **file**: JPEG image file
-    - **caption**: Photo caption (optional, defaults to empty)
+    - **caption**: Photo caption (optional, defaults to empty, at most 80
+      characters)
     - **text_desc**: Photo description (optional)
     - **type**: Photo type (T=trigpoint, F=flush bracket, L=landscape, P=people, O=other)
     - **license**: Licence (Y=public domain, C=creative commons, N=private).

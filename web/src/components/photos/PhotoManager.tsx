@@ -1,7 +1,9 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useId } from "react";
 import { Photo } from "../../lib/api";
 import { useUploadPhoto, useUpdatePhoto, useDeletePhoto, useRotatePhoto } from "../../hooks/useLogPhotos";
 import { useUserProfile } from "../../hooks/useUserProfile";
+import { apiErrorMessage, isClientError } from "../../lib/apiError";
+import { PHOTO_CAPTION_MAX_LENGTH, captionLength, isCaptionTooLong } from "../../lib/photoCaption";
 import Button from "../ui/Button";
 import Spinner from "../ui/Spinner";
 import { Trash2, RotateCw, RotateCcw, Edit2, X, Check, Upload } from "lucide-react";
@@ -10,6 +12,36 @@ interface PhotoManagerProps {
   logId: number | undefined;
   photos: Photo[];
   isEditing: boolean;
+}
+
+/** The API's reason when it refused the request; otherwise suggest trying again. */
+function photoErrorMessage(error: unknown, action: "upload" | "update"): string {
+  if (error instanceof Error && isClientError(error)) {
+    const reason = apiErrorMessage(error, "");
+    // apiErrorMessage hands back the raw error when the body held no reason
+    if (reason && reason !== error.message) return `Failed to ${action} photo. ${reason}`;
+  }
+  return `Failed to ${action} photo. Please try again.`;
+}
+
+/** Characters used, and what to do once over the limit. */
+function CaptionCounter({ id, caption }: { id: string; caption: string }) {
+  const tooLong = isCaptionTooLong(caption);
+  return (
+    <div
+      id={id}
+      className={`mt-1 flex justify-between gap-2 text-xs ${
+        tooLong ? "text-red-600 dark:text-red-400" : "text-gray-500 dark:text-gray-400"
+      }`}
+    >
+      <span aria-live="polite">
+        {tooLong && "Caption is too long. Please move some of it to the description."}
+      </span>
+      <span>
+        {captionLength(caption)}/{PHOTO_CAPTION_MAX_LENGTH}
+      </span>
+    </div>
+  );
 }
 
 export default function PhotoManager({ logId, photos, isEditing }: PhotoManagerProps) {
@@ -46,6 +78,8 @@ export default function PhotoManager({ logId, photos, isEditing }: PhotoManagerP
   const [showUploadForm, setShowUploadForm] = useState(false);
   const [rotatingPhoto, setRotatingPhoto] = useState<{ id: number; direction: "cw" | "ccw" } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadCounterId = useId();
+  const editCounterId = useId();
 
   const uploadMutation = useUploadPhoto(logId!);
   const updateMutation = useUpdatePhoto();
@@ -85,7 +119,7 @@ export default function PhotoManager({ logId, photos, isEditing }: PhotoManagerP
       }
     } catch (error) {
       console.error("Failed to upload photo:", error);
-      alert("Failed to upload photo. Please try again.");
+      alert(photoErrorMessage(error, "upload"));
     }
   };
 
@@ -122,7 +156,7 @@ export default function PhotoManager({ logId, photos, isEditing }: PhotoManagerP
       setEditingPhotoId(null);
     } catch (error) {
       console.error("Failed to update photo:", error);
-      alert("Failed to update photo. Please try again.");
+      alert(photoErrorMessage(error, "update"));
     }
   };
 
@@ -229,8 +263,11 @@ export default function PhotoManager({ logId, photos, isEditing }: PhotoManagerP
               }
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 dark:placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-trig-green-500"
               placeholder="Brief caption"
+              aria-describedby={uploadCounterId}
+              aria-invalid={isCaptionTooLong(uploadForm.caption)}
               required
             />
+            <CaptionCounter id={uploadCounterId} caption={uploadForm.caption} />
           </div>
 
           <div>
@@ -294,7 +331,11 @@ export default function PhotoManager({ logId, photos, isEditing }: PhotoManagerP
             <Button
               type="button"
               onClick={handleUpload}
-              disabled={!uploadForm.caption || uploadMutation.isPending}
+              disabled={
+                !uploadForm.caption ||
+                isCaptionTooLong(uploadForm.caption) ||
+                uploadMutation.isPending
+              }
               size="sm"
             >
               {uploadMutation.isPending ? (
@@ -395,7 +436,10 @@ export default function PhotoManager({ logId, photos, isEditing }: PhotoManagerP
                       }
                       className="w-full px-2 py-1 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 dark:placeholder-gray-400"
                       placeholder="Caption"
+                      aria-describedby={editCounterId}
+                      aria-invalid={isCaptionTooLong(editForm.caption)}
                     />
+                    <CaptionCounter id={editCounterId} caption={editForm.caption} />
                     <textarea
                       value={editForm.text_desc}
                       onChange={(e) =>
@@ -437,8 +481,8 @@ export default function PhotoManager({ logId, photos, isEditing }: PhotoManagerP
                       <button
                         type="button"
                         onClick={() => handleSaveEdit(photo.id)}
-                        disabled={updateMutation.isPending}
-                        className="flex-1 px-2 py-1 text-xs bg-trig-green-600 text-white rounded hover:bg-trig-green-700 flex items-center justify-center"
+                        disabled={isCaptionTooLong(editForm.caption) || updateMutation.isPending}
+                        className="flex-1 px-2 py-1 text-xs bg-trig-green-600 text-white rounded hover:bg-trig-green-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
                       >
                         {updateMutation.isPending ? (
                           <Spinner size="sm" />

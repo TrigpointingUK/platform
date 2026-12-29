@@ -3,9 +3,37 @@ Pydantic schemas for tphoto endpoints.
 """
 
 from datetime import date
-from typing import List, Optional
+from typing import Annotated, List, Optional
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    AfterValidator,
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+)
+
+# Width of the tphoto.name column. The web form has the same limit in
+# web/src/lib/photoCaption.ts.
+PHOTO_CAPTION_MAX_LENGTH = 80
+
+
+def check_caption_length(caption: str) -> str:
+    """Reject a caption the database can't hold, in words fit to show a member."""
+    if len(caption) > PHOTO_CAPTION_MAX_LENGTH:
+        raise ValueError(
+            f"Caption is {len(caption)} characters long and the limit is "
+            f"{PHOTO_CAPTION_MAX_LENGTH}. Longer text can go in the description."
+        )
+    return caption
+
+
+PhotoCaption = Annotated[
+    str,
+    AfterValidator(check_caption_length),
+    Field(json_schema_extra={"maxLength": PHOTO_CAPTION_MAX_LENGTH}),
+]
 
 
 class TPhotoBase(BaseModel):
@@ -56,7 +84,7 @@ class TPhotoUpdate(BaseModel):
         pattern="^[TFLPO]$",
         description="Photo type: T=trigpoint, F=flush bracket, L=landscape, P=people, O=other",
     )
-    name: Optional[str] = Field(
+    name: Optional[PhotoCaption] = Field(
         None,
         serialization_alias="caption",
         validation_alias=AliasChoices("caption", "name"),
@@ -104,7 +132,7 @@ class TPhotoUpload(BaseModel):
 
     name: str = Field(
         min_length=1,
-        max_length=80,
+        max_length=PHOTO_CAPTION_MAX_LENGTH,
         description="Photo caption",
         serialization_alias="caption",
         validation_alias=AliasChoices("caption", "name"),
