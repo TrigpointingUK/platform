@@ -79,6 +79,33 @@ def get_areas_containing_point(
     return query.all()
 
 
+def get_areas_for_trig(db: Session, trig_id: int) -> list[Area]:
+    """
+    Get all areas that contain a trigpoint, from the trig_area table.
+
+    Gives the same areas as get_areas_containing_point() at the trig's
+    location, without testing any boundaries.
+
+    Args:
+        db: Database session
+        trig_id: Trig ID to look up
+
+    Returns:
+        List of Area objects with area_type loaded, ordered by
+        area_type.name then area.name
+    """
+    return (
+        db.query(Area)
+        .select_from(TRIG_AREA)
+        .join(Area, Area.id == TRIG_AREA.c.area_id)
+        .join(AreaType, AreaType.id == Area.area_type_id)
+        .options(contains_eager(Area.area_type))
+        .filter(TRIG_AREA.c.trig_id == trig_id)
+        .order_by(AreaType.name, Area.name)
+        .all()
+    )
+
+
 def get_area_by_id(db: Session, area_id: int) -> Optional[Area]:
     """
     Get an area by ID.

@@ -4,7 +4,8 @@ import Card from "../ui/Card";
 import Badge from "../ui/Badge";
 import DirectionArrow from "../ui/DirectionArrow";
 import { Trig } from "../../lib/api";
-import { useAreasContaining, type Area } from "../../hooks/useAreasContaining";
+import type { Area } from "../../hooks/useAreasContaining";
+import { useTrigAreas } from "../../hooks/useTrigAreas";
 import { useUserProfile, type MapLinkOption } from "../../hooks/useUserProfile";
 import { useConditionInfo } from "../../hooks/useConditionInfo";
 import { generateMapUrl, getTrigpointingUKMapPath, isInternalMapLink, MAP_LINK_DEFAULTS } from "../../lib/mapLinks";
@@ -45,11 +46,15 @@ export default function TrigInfoSection({
   // Get condition info from API or fallback
   const { getConditionInfo } = useConditionInfo();
 
-  // Fetch areas containing this trigpoint
-  const { data: areasData, isLoading: isAreasLoading } = useAreasContaining(
-    Number(trig.wgs_lat),
-    Number(trig.wgs_long)
-  );
+  // State for areas dropdown
+  const [isAreasDropdownOpen, setIsAreasDropdownOpen] = useState(false);
+
+  // Areas containing this trigpoint, only fetched once the dropdown is opened
+  const {
+    data: areasData,
+    isLoading: isAreasLoading,
+    isError: isAreasError,
+  } = useTrigAreas(trigIdNum, isAreasDropdownOpen);
 
   // Flatten areas for the dropdown
   const allAreas = useMemo(() => {
@@ -65,9 +70,6 @@ export default function TrigInfoSection({
       return a.name.localeCompare(b.name);
     });
   }, [areasData]);
-
-  // State for areas dropdown
-  const [isAreasDropdownOpen, setIsAreasDropdownOpen] = useState(false);
 
   const condition = getConditionInfo(trig.condition);
   const apiBase = import.meta.env.VITE_API_BASE as string;
@@ -490,18 +492,14 @@ export default function TrigInfoSection({
                     className="text-trig-green-600 hover:underline font-semibold flex items-center gap-1"
                   >
                     📍 View Nearby Trigpoints
-                    {isAreasLoading ? (
-                      <span className="text-gray-400 text-xs">(loading...)</span>
-                    ) : (
-                      <svg
-                        className={`w-4 h-4 transition-transform ${isAreasDropdownOpen ? 'rotate-180' : ''}`}
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                      </svg>
-                    )}
+                    <svg
+                      className={`w-4 h-4 transition-transform ${isAreasDropdownOpen ? 'rotate-180' : ''}`}
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                    </svg>
                   </button>
                   
                   {isAreasDropdownOpen && (
@@ -523,6 +521,15 @@ export default function TrigInfoSection({
                           All nearby trigpoints
                         </Link>
                         
+                        {(isAreasLoading || isAreasError) && (
+                          <div
+                            role="status"
+                            className="px-3 py-2 text-sm text-gray-500 border-t border-gray-200"
+                          >
+                            {isAreasLoading ? "Loading areas..." : "Couldn't load areas"}
+                          </div>
+                        )}
+
                         {/* Divider and area options */}
                         {allAreas.length > 0 && (
                           <>

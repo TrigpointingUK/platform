@@ -2,7 +2,6 @@
 Area endpoints for geographic area queries.
 """
 
-from collections import defaultdict
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -13,11 +12,11 @@ from api.api.lifecycle import lifecycle, openapi_lifecycle
 from api.crud import area as area_crud
 from api.schemas.area import (
     AreaBoundaryResponse,
-    AreaGroupResponse,
     AreaResponse,
     AreasContainingResponse,
     AreaTypeResponse,
 )
+from api.services.area_groups import group_areas_by_type
 from api.utils.cache_decorator import cached
 
 router = APIRouter()
@@ -51,48 +50,10 @@ def get_areas_containing_point(
     # Get all areas containing this point
     areas = area_crud.get_areas_containing_point(db, lat=lat, lon=lon)
 
-    # Group areas by area_type
-    groups_dict: dict[int, list] = defaultdict(list)
-    area_types: dict[int, AreaTypeResponse] = {}
-
-    for area in areas:
-        area_type = area.area_type
-        type_id = int(area_type.id)
-        if type_id not in area_types:
-            area_types[type_id] = AreaTypeResponse(
-                id=type_id,
-                code=str(area_type.code),
-                name=str(area_type.name),
-                description=(
-                    str(area_type.description) if area_type.description else None
-                ),
-            )
-
-        groups_dict[type_id].append(
-            AreaResponse(
-                id=int(area.id),
-                name=str(area.name),
-                code=str(area.code) if area.code else None,
-                area_type=area_types[type_id],
-            )
-        )
-
-    # Build grouped response
-    groups = [
-        AreaGroupResponse(
-            area_type=area_types[type_id],
-            areas=area_list,
-        )
-        for type_id, area_list in groups_dict.items()
-    ]
-
-    # Sort groups by area type name
-    groups.sort(key=lambda g: g.area_type.name)
-
     return AreasContainingResponse(
         lat=lat,
         lon=lon,
-        groups=groups,
+        groups=group_areas_by_type(areas),
         total_areas=len(areas),
     )
 
