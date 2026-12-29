@@ -25,3 +25,11 @@ export function apiErrorMessage(err: unknown, fallback: string): string {
   }
   return err.message;
 }
+
+/**
+ * Whether the API refused the request itself (a 4xx), so that sending the same
+ * thing again can't succeed. Relies on the same "HTTP <status>: <body>" format.
+ */
+export function isClientError(err: unknown): boolean {
+  return err instanceof Error && /^HTTP 4\d\d: /.test(err.message);
+}

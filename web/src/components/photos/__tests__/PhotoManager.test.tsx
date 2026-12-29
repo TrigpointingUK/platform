@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import PhotoManager from "../PhotoManager";
@@ -316,3 +316,93 @@ describe("PhotoManager - Multiple Photos", () => {
   });
 });
 
+describe("PhotoManager - Caption length", () => {
+  const longCaption =
+    "Darkness came on quite quickly. Trimble marks the spot where the Block had been installed.";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(window, "alert").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function openUploadForm() {
+    const { container } = render(<PhotoManager logId={123} photos={[]} isEditing={true} />, {
+      wrapper: createWrapper(),
+    });
+    fireEvent.change(container.querySelector('input[type="file"]')!, {
+      target: { files: [new File(["x"], "photo.jpg", { type: "image/jpeg" })] },
+    });
+    const type = (caption: string) =>
+      fireEvent.change(screen.getByPlaceholderText("Brief caption"), { target: { value: caption } });
+    return { type, uploadButton: () => screen.getByRole("button", { name: "Upload" }) };
+  }
+
+  it("keeps an over-long caption, explains the limit and blocks the upload", () => {
+    const { type, uploadButton } = openUploadForm();
+
+    type(longCaption);
+
+    expect(screen.getByPlaceholderText("Brief caption")).toHaveValue(longCaption);
+    expect(screen.getByText(`${longCaption.length}/80`)).toBeInTheDocument();
+    expect(screen.getByText(/move some of it to the description/)).toBeInTheDocument();
+    expect(uploadButton()).toBeDisabled();
+
+    type("Trimble marks the spot");
+    expect(screen.queryByText(/move some of it to the description/)).not.toBeInTheDocument();
+    expect(uploadButton()).toBeEnabled();
+  });
+
+  it("allows exactly 80 characters, counting an emoji as one", () => {
+    const { type, uploadButton } = openUploadForm();
+
+    type("x".repeat(79) + "📷");
+
+    expect(screen.getByText("80/80")).toBeInTheDocument();
+    expect(uploadButton()).toBeEnabled();
+  });
+
+  it("blocks saving an over-long caption when editing", () => {
+    render(<PhotoManager logId={123} photos={[mockPhoto]} isEditing={true} />, {
+      wrapper: createWrapper(),
+    });
+    fireEvent.click(screen.getByTitle("Edit metadata"));
+    expect(screen.getByText("10/80")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText("Caption"), { target: { value: longCaption } });
+
+    expect(screen.getByText(/move some of it to the description/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it.each([
+    [
+      "the API's reason for a refusal",
+      'HTTP 413: {"detail":"File size exceeds maximum of 20MB"}',
+      "Failed to upload photo. File size exceeds maximum of 20MB",
+    ],
+    [
+      "a retry suggestion for a server error",
+      'HTTP 500: {"detail":"Failed to create photo record"}',
+      "Failed to upload photo. Please try again.",
+    ],
+    [
+      "a retry suggestion when a refusal gives no reason",
+      "HTTP 413: <html>Request Entity Too Large</html>",
+      "Failed to upload photo. Please try again.",
+    ],
+  ])("shows %s", async (_name, error, expected) => {
+    mockUploadMutation.mutateAsync.mockRejectedValueOnce(new Error(error));
+    const { type, uploadButton } = openUploadForm();
+    type("A caption");
+
+    fireEvent.click(uploadButton());
+
+    await waitFor(() => expect(window.alert).toHaveBeenCalledWith(expected));
+    expect(screen.getByPlaceholderText("Brief caption")).toHaveValue("A caption");
+  });
+});

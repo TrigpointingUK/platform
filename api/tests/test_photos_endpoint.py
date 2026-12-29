@@ -264,6 +264,27 @@ class TestUpdatePhoto:
         data = response.json()
         assert data["caption"] == "Updated Caption"
 
+    def test_update_photo_rejects_long_caption(
+        self, client: TestClient, photo_test_data, db
+    ):
+        """A caption the column can't hold is a 422 that says why, not a 500."""
+        photo = photo_test_data["photo"]
+        owner = photo_test_data["owner"]
+        original = photo.name
+
+        response = client.patch(
+            f"/v1/photos/{photo.id}",
+            json={"caption": "x" * 81},
+            headers={"Authorization": f"Bearer auth0_user_{owner.id}"},
+        )
+
+        assert response.status_code == 422
+        assert "Caption is 81 characters long and the limit is 80" in (
+            response.json()["detail"][0]["msg"]
+        )
+        db.refresh(photo)
+        assert photo.name == original
+
     def test_update_photo_without_type_or_description(
         self, client: TestClient, photo_test_data, db
     ):

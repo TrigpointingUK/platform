@@ -1,6 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { invalidatePhotoQueries } from "../lib/queryInvalidation";
 import { useAuth0 } from "@auth0/auth0-react";
+import { isClientError } from "../lib/apiError";
+import { isAuth0Error } from "../lib/auth0ErrorHandler";
 import { 
   getLogPhotos, 
   authenticatedPatch,
@@ -10,6 +12,17 @@ import {
 } from "../lib/api";
 
 const API_BASE = import.meta.env.VITE_API_BASE as string;
+
+/**
+ * Retry once, as other mutations do, but not when the API has refused the
+ * request: that would only send the whole photo again to be refused again.
+ */
+function retryUnlessRefused(failureCount: number, error: unknown): boolean {
+  if (error instanceof AuthenticationError || isAuth0Error(error) || isClientError(error)) {
+    return false;
+  }
+  return failureCount < 1;
+}
 
 /**
  * Hook to fetch photos for a log
@@ -77,6 +90,7 @@ export function useUploadPhoto(logId: number) {
 
       return response.json() as Promise<Photo>;
     },
+    retry: retryUnlessRefused,
     onSuccess: () => {
       invalidatePhotoQueries(queryClient);
     },
@@ -117,6 +131,7 @@ export function useUpdatePhoto() {
         getAccessTokenSilently
       );
     },
+    retry: retryUnlessRefused,
     onSuccess: () => {
       invalidatePhotoQueries(queryClient);
     },

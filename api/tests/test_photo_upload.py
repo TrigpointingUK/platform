@@ -477,3 +477,43 @@ def test_create_photo_rate_limit_counts_in_redis(
     key = pipe.incr.call_args.args[0]
     assert f":ratelimit:photo_upload:{user.id}:" in key
     pipe.expire.assert_called_once_with(key, 120)
+
+
+@patch("api.services.image_processor.ImageProcessor.process_image")
+def test_create_photo_rejects_long_caption_before_image_work(
+    process_image, client: TestClient, db: Session
+):
+    """A caption the column can't hold is a 422 that says why, not a 500."""
+    user, tlog = seed_user_and_tlog(db)
+
+    resp = client.post(
+        f"{settings.API_V1_STR}/photos?log_id={tlog.id}",
+        files={"file": ("test.jpg", create_test_image(), "image/jpeg")},
+        data={"caption": "x" * 91, "type": "O", "license": "N"},
+        headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+    )
+
+    assert resp.status_code == 422
+    message = resp.json()["detail"][0]["msg"]
+    assert "Caption is 91 characters long and the limit is 80" in message
+    process_image.assert_not_called()
+
+
+@patch("api.services.s3_service.S3Service.upload_photo_and_thumbnail")
+def test_create_photo_accepts_caption_at_limit(
+    mock_s3_upload, client: TestClient, db: Session
+):
+    """Exactly 80 characters is stored whole; an emoji counts as one."""
+    mock_s3_upload.return_value = ("photo_key", "thumb_key")
+    user, tlog = seed_user_and_tlog(db)
+    caption = "x" * 79 + "\U0001f4f7"
+
+    resp = client.post(
+        f"{settings.API_V1_STR}/photos?log_id={tlog.id}",
+        files={"file": ("test.jpg", create_test_image(), "image/jpeg")},
+        data={"caption": caption, "type": "O", "license": "N"},
+        headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+    )
+
+    assert resp.status_code == 201, resp.json()
+    assert resp.json()["caption"] == caption
