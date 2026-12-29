@@ -188,17 +188,17 @@ An exact match is a hint and can include real visitors.
 
 Profiling has been off in both SDKs since December 2026, to remove its
 overhead from page loads and from the single API process. Tracing is
-unaffected. Pyroscope still profiles the API independently.
+unaffected. Pyroscope is off too.
 
 To profile the API again, pass `profile_lifecycle="trace"` and
 `profile_session_sample_rate=1.0` to `sentry_sdk.init`. The SDK decides once
 per process, so a lower rate could exclude the single API task for its whole
 lifetime. For the browser, add `browserProfilingIntegration()`,
 `profileLifecycle: "trace"` and a `profileSessionSampleRate`. It also needs
-the `Document-Policy: js-profiling` response header, which Nginx and Vite
-still set. Keep it even with profiling off: in Chrome with a 4x CPU
-throttle, the trig page first painted at about 285 ms with it and 385 ms
-without. The reason is unknown, so measure again before removing it.
+the `Document-Policy: js-profiling` response header on the app HTML. Think
+twice before restoring that: the header alone, without the profiler, delays
+reloads in proportion to the tab's JavaScript heap. With about 250 MB in use,
+the first script request started 300 to 400 ms late, against 10 ms without it.
 
 ## Browser source maps
 

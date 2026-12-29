@@ -79,7 +79,7 @@ resource "aws_ecs_task_definition" "app" {
           name  = "PROFILING_DEFAULT_FORMAT"
           value = var.profiling_default_format
         },
-        # Off since December 2026: Sentry covers traces and metrics
+        # Grafana exports are off since December 2026: Sentry covers what we use
         {
           name  = "OTEL_ENABLED"
           value = "false"
@@ -90,7 +90,7 @@ resource "aws_ecs_task_definition" "app" {
         },
         {
           name  = "PYROSCOPE_ENABLED"
-          value = "true"
+          value = "false"
         },
         {
           name  = "PHOTOS_S3_BUCKET"
