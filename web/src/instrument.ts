@@ -64,9 +64,14 @@ if (dsn) {
       httpBodies: [],
       urlQueryParams: false,
     },
-    // CefSharp, a browser embedded in email link scanners, rejects a promise of
-    // its own with this text. It never comes from our code.
-    ignoreErrors: [/Object Not Found Matching Id:\d+, MethodName:\w+, ParamCount:\d+/],
+    // Neither of these ever comes from our code.
+    ignoreErrors: [
+      // CefSharp, a browser embedded in email link scanners, rejects a promise of
+      // its own with this text.
+      /Object Not Found Matching Id:\d+, MethodName:\w+, ParamCount:\d+/,
+      // Safari extensions, which run scripts in our pages, lose their own tab.
+      /Invalid call to runtime\.sendMessage\(\)\. Tab not found\./,
+    ],
     // Crawlers often give up on chunks that are there. Nobody can act on that.
     beforeSend: (event) =>
       botReason && event.exception?.values?.some(({ value }) => isChunkLoadError(value))

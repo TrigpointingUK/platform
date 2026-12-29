@@ -224,6 +224,23 @@ describe("Sentry browser setup", () => {
     expect(filter.processEvent?.(other, {}, client)).toBe(other);
   });
 
+  it("ignores a browser extension's lost tab but reports similar errors", async () => {
+    vi.stubEnv("VITE_SENTRY_DSN", "https://test@example.invalid/1");
+    await import("./instrument");
+    const { ignoreErrors } = init.mock.calls[0][0];
+    const sentry = await vi.importActual<typeof import("@sentry/react")>("@sentry/react");
+    const filter = sentry.eventFiltersIntegration({ ignoreErrors });
+    const client = { getOptions: () => ({}) } as never;
+    const error = (value: string) => ({
+      type: undefined,
+      exception: { values: [{ type: "Error", value }] },
+    });
+    const extension = error("Invalid call to runtime.sendMessage(). Tab not found.");
+    const other = error("Tab not found.");
+    expect(filter.processEvent?.(extension, {}, client)).toBeNull();
+    expect(filter.processEvent?.(other, {}, client)).toBe(other);
+  });
+
   it.each([
     ["staging", "https://api.trigpointing.me"],
     ["production", "https://api.trigpointing.uk"],
