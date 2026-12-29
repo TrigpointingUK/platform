@@ -9,6 +9,7 @@ import ListsPreferencesPanel from "../components/lists/ListsPreferencesPanel";
 import ArchivePreferencesPanel from "../components/archive/ArchivePreferencesPanel";
 import ConnectedAppsPanel from "../components/profile/ConnectedAppsPanel";
 import {
+  myProfileKey,
   useUserProfile,
   updateUserProfile,
   type UserProfile,
@@ -164,8 +165,9 @@ export default function Preferences() {
     }
     
     // Optimistically update the cache immediately
-    const previousData = queryClient.getQueryData<UserProfile>(["user", "profile", "me"]);
-    queryClient.setQueryData<UserProfile>(["user", "profile", "me"], (old) => {
+    const profileKey = myProfileKey(auth0User?.sub);
+    const previousData = queryClient.getQueryData<UserProfile>(profileKey);
+    queryClient.setQueryData<UserProfile>(profileKey, (old) => {
       if (!old) return old;
       return {
         ...old,
@@ -190,10 +192,10 @@ export default function Preferences() {
       console.error("Failed to update default_categories:", error);
       toast.error("Failed to update preference");
       if (previousData) {
-        queryClient.setQueryData(["user", "profile", "me"], previousData);
+        queryClient.setQueryData(profileKey, previousData);
       }
     }
-  }, [currentCategories, getAccessTokenSilently, queryClient]);
+  }, [auth0User?.sub, currentCategories, getAccessTokenSilently, queryClient]);
 
   if (isLoading) {
     return (

@@ -9,6 +9,7 @@ import Preferences from '../Preferences';
 vi.mock('@auth0/auth0-react', () => ({
   useAuth0: () => ({
     isAuthenticated: true,
+    user: { sub: 'auth0|alice' },
     getAccessTokenSilently: vi.fn().mockResolvedValue('test-token'),
   }),
 }));
@@ -36,7 +37,8 @@ const mockUserProfile = {
 
 const mockUpdateUserProfile = vi.fn();
 
-vi.mock('../../hooks/useUserProfile', () => ({
+vi.mock('../../hooks/useUserProfile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../hooks/useUserProfile')>()),
   useUserProfile: vi.fn(() => ({
     data: mockUserProfile,
     isLoading: false,
@@ -150,6 +152,8 @@ describe('Preferences', () => {
       const queryClient = new QueryClient({
         defaultOptions: { queries: { retry: false } },
       });
+      const profileKey = ['user', 'profile', 'me', 'auth0|alice'];
+      queryClient.setQueryData(profileKey, mockUserProfile);
 
       render(<Preferences />, {
         wrapper: ({ children }) => (
@@ -165,9 +169,11 @@ describe('Preferences', () => {
       const surveyMarkButton = screen.getByLabelText(/Select Survey mark/);
       fireEvent.click(surveyMarkButton);
 
-      // UI should update optimistically (aria-pressed changes immediately)
-      // Note: This is testing that the click handler is called
+      // The cached profile changes at once, without waiting for the API
       expect(mockUpdateUserProfile).toHaveBeenCalled();
+      expect(queryClient.getQueryData(profileKey)).toMatchObject({
+        prefs: { ui_prefs: { default_categories: ['PILLAR', 'FBM', 'SURVEY_MARK'] } },
+      });
     });
   });
 

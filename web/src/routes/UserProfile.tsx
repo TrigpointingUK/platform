@@ -60,7 +60,7 @@ export default function UserProfile() {
   // Own profile comes from /users/me, which carries the private fields
   // (email, Auth0 ID, roles); anyone else's comes from the public route.
   const targetUserId = isOwnProfile || !userId ? "me" : userId;
-  const { data: user, isLoading, error } = useUserProfile(targetUserId);
+  const { data: user, isLoading, error } = useUserProfile(targetUserId, { stats: true });
 
   const showTrigCondition = currentUserProfile?.prefs?.ui_prefs?.show_trig_condition ?? false;
 
