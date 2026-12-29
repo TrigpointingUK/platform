@@ -75,21 +75,38 @@ export interface UserProfile {
   prefs?: UserPrefs;
 }
 
-export function useUserProfile(userId: string | number) {
-  const { getAccessTokenSilently, isAuthenticated, isLoading } = useAuth0();
+/** Cache key for the signed-in member, so that no account sees another's profile. */
+export const myProfileKey = (sub: string | undefined) => ["user", "profile", "me", sub];
+
+/**
+ * A member's public profile, or the signed-in member's own with "me".
+ *
+ * Nearly every page needs "me" for its preferences, so that leaves out the
+ * statistics, which are slow to count. Pages showing them pass `stats: true`.
+ * Other members' profiles always include them.
+ */
+export function useUserProfile(
+  userId: string | number,
+  { stats = false }: { stats?: boolean } = {},
+) {
+  const { getAccessTokenSilently, isAuthenticated, isLoading, user } = useAuth0();
   
   // Only fetch "me" profile if authenticated and Auth0 has finished loading
   const isMeQuery = userId === "me";
   const shouldFetch = !isMeQuery || (isAuthenticated && !isLoading);
   
   return useQuery<UserProfile>({
-    queryKey: ["user", "profile", userId],
+    queryKey: isMeQuery
+      ? [...myProfileKey(user?.sub), ...(stats ? ["stats"] : [])]
+      : ["user", "profile", userId],
     enabled: shouldFetch,
     queryFn: async () => {
       // Include prefs (email) when fetching own profile
-      const includes = isMeQuery 
-        ? "stats,breakdown,prefs" 
-        : "stats,breakdown";
+      const includes = !isMeQuery
+        ? "stats,breakdown"
+        : stats
+          ? "stats,breakdown,prefs"
+          : "prefs";
       
       const url = `${API_BASE}/v1/users/${userId}?include=${includes}`;
       

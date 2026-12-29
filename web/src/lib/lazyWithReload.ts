@@ -84,3 +84,24 @@ export function lazyWithReload<P extends object>(
     return createElement(Chunk as ComponentType<P>, props);
   };
 }
+
+/**
+ * Route properties that load a page's code on demand through React Router.
+ *
+ * On a visitor's first page this avoids React.lazy, because React keeps a
+ * Suspense fallback up for at least 300 ms and the page can't request its data
+ * until then. If the code can't be loaded, the navigation still finishes, so
+ * that lazyWithReload recovers at the new address and not the previous page's.
+ * That needs a Suspense boundary above the route.
+ */
+export function lazyRoute(load: () => Promise<{ default: ComponentType }>) {
+  return {
+    lazy: async () => {
+      try {
+        return { Component: (await load()).default };
+      } catch (error) {
+        return { Component: lazyWithReload<object>(() => Promise.reject(error)) };
+      }
+    },
+  };
+}

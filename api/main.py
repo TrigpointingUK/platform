@@ -4,6 +4,7 @@ Main FastAPI application entry point
 
 import logging
 from contextlib import asynccontextmanager
+from typing import Sequence
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -412,23 +413,25 @@ app.add_middleware(HealthCheckLoggingFilter)
 # Add HTTP access logging middleware
 app.add_middleware(AccessLoggingMiddleware)
 
-# Set up CORS
-if settings.BACKEND_CORS_ORIGINS:
-    cors_origins = []
-    for origin in settings.BACKEND_CORS_ORIGINS:
-        origin_str = str(origin).strip()
-        if origin_str.endswith("/"):
-            origin_str = origin_str.rstrip("/")
-        cors_origins.append(origin_str)
 
+def add_cors(app: FastAPI, origins: Sequence[object]) -> None:
+    """Allow the web app's origins to call the API with bearer tokens."""
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=cors_origins,
+        allow_origins=[str(origin).strip().rstrip("/") for origin in origins],
         allow_credentials=False,  # Bearer tokens only, no cookies
         allow_methods=["*"],
         allow_headers=["*"],
         expose_headers=["Content-Disposition", "X-Trigpoint-Count", "X-Log-Count"],
+        # Every signed-in GET needs a preflight, cached per URL. Two hours is the
+        # longest Chrome honours.
+        max_age=7200,
     )
+
+
+# Set up CORS
+if settings.BACKEND_CORS_ORIGINS:
+    add_cors(app, settings.BACKEND_CORS_ORIGINS)
 
 # Outside CORSMiddleware, which appends its own "Origin" to any Vary an
 # endpoint has set

@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
+import { createMemoryRouter, Outlet, RouterProvider, useRouteError } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ErrorBoundary from "../components/ErrorBoundary";
 
@@ -112,6 +113,54 @@ describe("lazyWithReload", () => {
       fetchMock.mockClear().mockRejectedValue(new TypeError("Failed to fetch"));
       await visit();
       expect(fetchMock).toHaveBeenCalledOnce();
+      expect(reload).not.toHaveBeenCalled();
+      expect(screen.getByText("This page couldn't be loaded")).toBeInTheDocument();
+    });
+  });
+
+  describe("lazyRoute", () => {
+    async function openPage(load: () => Promise<{ default: () => React.ReactNode }>) {
+      vi.resetModules();
+      const { lazyRoute } = await import("./lazyWithReload");
+      vi.stubGlobal("location", { reload, pathname: "/" });
+      const router = createMemoryRouter([
+        {
+          element: <Suspense fallback="Loading"><Outlet /></Suspense>,
+          errorElement: <PassOn />,
+          children: [
+            { path: "/", element: "Home" },
+            { path: "/photos", ...lazyRoute(load) },
+          ],
+        },
+      ]);
+      // A browser router changes the address when the navigation finishes
+      router.subscribe(({ location: { pathname } }) => {
+        vi.stubGlobal("location", { reload, pathname });
+      });
+      reload.mockImplementation(() => reloaded.push(location.pathname));
+      await act(async () => {
+        render(<ErrorBoundary><RouterProvider router={router} /></ErrorBoundary>);
+      });
+      await act(() => router.navigate("/photos"));
+    }
+    const PassOn = () => { throw useRouteError(); };
+    let reloaded: string[];
+    beforeEach(() => { reloaded = []; });
+
+    it("opens the page", async () => {
+      await openPage(async () => ({ default: () => "Photos" }));
+      expect(screen.getByText("Photos")).toBeInTheDocument();
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it("reloads at the new page's address, not the previous one's", async () => {
+      await openPage(() => Promise.reject(chunkError));
+      expect(reloaded).toEqual(["/photos"]);
+    });
+
+    it("shows the error if the site is unreachable", async () => {
+      fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+      await openPage(() => Promise.reject(chunkError));
       expect(reload).not.toHaveBeenCalled();
       expect(screen.getByText("This page couldn't be loaded")).toBeInTheDocument();
     });

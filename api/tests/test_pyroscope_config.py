@@ -12,7 +12,10 @@ import pytest
 
 pyroscope = pytest.importorskip("pyroscope")
 
-from api.core.telemetry import _initialize_pyroscope  # noqa: E402
+from api.core.telemetry import (  # noqa: E402
+    _initialize_pyroscope,
+    initialize_telemetry,
+)
 
 
 def _configure_kwargs(server_address: str, auth_token: str) -> dict:
@@ -45,3 +48,18 @@ def test_other_servers_send_bearer_token_header():
     kwargs = _configure_kwargs("https://pyroscope.example.org", "tok123")
     assert kwargs["http_headers"] == {"Authorization": "Bearer tok123"}
     assert "basic_auth_username" not in kwargs
+
+
+def test_pyroscope_starts_with_opentelemetry_off():
+    with patch("api.core.telemetry._initialize_pyroscope") as start, patch(
+        "opentelemetry.trace.set_tracer_provider"
+    ) as set_tracer:
+        initialize_telemetry(
+            enabled=False,
+            metrics_enabled=False,
+            pyroscope_enabled=True,
+            pyroscope_server_address="https://pyroscope.example.org",
+        )
+    start.assert_called_once()
+    assert start.call_args.args[:2] == (True, "https://pyroscope.example.org")
+    set_tracer.assert_not_called()

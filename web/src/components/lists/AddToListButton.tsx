@@ -29,8 +29,12 @@ export default function AddToListButton({ trigId }: AddToListButtonProps) {
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [dropdownPos, setDropdownPos] = useState<DropdownPosition>({ top: 0 });
 
-  const { data: lists } = useMyLists();
-  const { data: editableLists } = useEditableLists();
+  // The lists only appear in the dropdown, so most page views never need them.
+  // Pointing at or focusing the chevron starts the fetch, ahead of the click.
+  const [listsWanted, setListsWanted] = useState(false);
+  const wantLists = useCallback(() => setListsWanted(true), []);
+  const { data: lists, isError: listsFailed } = useMyLists({ enabled: listsWanted });
+  const { data: editableLists } = useEditableLists({ enabled: listsWanted });
   const { data: defaultTrigIds } = useDefaultListTrigIds();
   // Membership for this trig is only needed to render per-list checkmarks in the
   // dropdown, so we defer fetching it until the user opens the dropdown. This
@@ -92,9 +96,10 @@ export default function AddToListButton({ trigId }: AddToListButtonProps) {
           right: alignRight ? window.innerWidth - rect.right : undefined,
         });
       }
+      wantLists();
       setDropdownOpen((prev) => !prev);
     },
-    [dropdownOpen],
+    [dropdownOpen, wantLists],
   );
 
   const handleListClick = useCallback(
@@ -174,7 +179,7 @@ export default function AddToListButton({ trigId }: AddToListButtonProps) {
               lists.map((list) => renderListRow(list, false))
             ) : (
               <div className="px-3 py-2 text-sm text-gray-500 dark:text-gray-400">
-                No lists yet
+                {lists ? "No lists yet" : listsFailed ? "Couldn't load your lists" : "Loading lists…"}
               </div>
             )}
             {hasSharedLists && (
@@ -253,6 +258,8 @@ export default function AddToListButton({ trigId }: AddToListButtonProps) {
       <button
         type="button"
         onClick={handleToggleDropdown}
+        onPointerEnter={wantLists}
+        onFocus={wantLists}
         className="inline-flex items-center justify-center transition-colors ml-0.5 text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
         title="Add to other lists"
         aria-expanded={dropdownOpen}

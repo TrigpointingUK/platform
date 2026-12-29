@@ -5,16 +5,11 @@ import {
   authenticatedPut,
   authenticatedDelete,
 } from "../lib/api";
+import { fetchPhotoRating, type PhotoRating } from "../lib/photoRatings";
 
 const API_BASE = import.meta.env.VITE_API_BASE as string;
 
-export interface PhotoRating {
-  average_score: number | null;
-  vote_count: number;
-  user_score: number | null;
-}
-
-export function usePhotoRating(photoId: number | null) {
+export function usePhotoRating(photoId: number) {
   const queryClient = useQueryClient();
   const { getAccessTokenSilently, isAuthenticated } = useAuth0();
 
@@ -23,14 +18,11 @@ export function usePhotoRating(photoId: number | null) {
   const query = useQuery<PhotoRating>({
     queryKey,
     queryFn: async () => {
-      const url = `${API_BASE}/v1/photos/${photoId}/rating`;
-      const response = await fetch(url, {
-        headers: { Accept: "application/json" },
-      });
-      if (!response.ok) throw new Error("Failed to fetch rating");
-      return response.json();
+      const rating = await fetchPhotoRating(photoId);
+      // Anonymous ratings never include the member's own score, so keep any we know
+      const known = queryClient.getQueryData<PhotoRating>(queryKey)?.user_score;
+      return { ...rating, user_score: known ?? null };
     },
-    enabled: photoId != null,
     staleTime: 60_000,
   });
 
@@ -59,8 +51,8 @@ export function usePhotoRating(photoId: number | null) {
       }
       toast.error("Failed to save rating");
     },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey });
+    onSuccess: (rating) => {
+      queryClient.setQueryData<PhotoRating>(queryKey, rating);
     },
   });
 
@@ -88,8 +80,8 @@ export function usePhotoRating(photoId: number | null) {
       }
       toast.error("Failed to remove rating");
     },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey });
+    onSuccess: (rating) => {
+      queryClient.setQueryData<PhotoRating>(queryKey, rating);
     },
   });
 

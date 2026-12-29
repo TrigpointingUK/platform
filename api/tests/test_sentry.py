@@ -70,8 +70,8 @@ def test_sentry_config(environment, rate):
     assert sample({"asgi_scope": {"headers": [(b"user-agent", CRAWLER)]}}) == 0
     ordinary = [(b"user-agent", CRAWLER.replace(b"7499.4", b"7499.5"))]
     assert sample({"asgi_scope": {"headers": ordinary}}) == rate
-    assert options["profile_lifecycle"] == "trace"
-    assert options["profile_session_sample_rate"] == 1.0
+    # Profiling is off to spare the single API process
+    assert not any(option.startswith("profile") for option in options)
     assert options["data_collection"]["stack_frame_variables"] is False
     assert options["data_collection"]["http_bodies"] == []
     assert options["data_collection"]["url_query_params"] == {"mode": "off"}

@@ -93,22 +93,22 @@ const DEFAULT_LIST_TRIG_IDS_KEY = ["trig-lists", "default-trig-ids"] as const;
 // Hooks
 // ---------------------------------------------------------------------------
 
-export function useMyLists() {
+export function useMyLists(options: { enabled?: boolean } = {}) {
   const { getAccessTokenSilently, isAuthenticated } = useAuth0();
   return useQuery<TrigListFull[]>({
     queryKey: ["trig-lists", "mine"],
     queryFn: () => authenticatedGet<TrigListFull[]>(`${API_BASE}/v1/lists`, getAccessTokenSilently),
-    enabled: isAuthenticated,
+    enabled: (options.enabled ?? true) && isAuthenticated,
     staleTime: 30_000,
   });
 }
 
-export function useEditableLists() {
+export function useEditableLists(options: { enabled?: boolean } = {}) {
   const { getAccessTokenSilently, isAuthenticated } = useAuth0();
   return useQuery<TrigListFull[]>({
     queryKey: ["trig-lists", "editable"],
     queryFn: () => authenticatedGet<TrigListFull[]>(`${API_BASE}/v1/lists/editable`, getAccessTokenSilently),
-    enabled: isAuthenticated,
+    enabled: (options.enabled ?? true) && isAuthenticated,
     staleTime: 30_000,
   });
 }

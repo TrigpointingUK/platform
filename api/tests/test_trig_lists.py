@@ -5,6 +5,8 @@ Integration tests for trig list endpoints.
 import pytest
 from fastapi.testclient import TestClient
 
+from api.models.trig_list import TrigList, TrigListItem
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -54,6 +56,36 @@ class TestListCrud:
         names = [d["name"] for d in data]
         assert "List A" in names
         assert "List B" in names
+
+    def test_get_my_lists_counts_items_in_one_query(
+        self, client: TestClient, db, test_user, make_trig, count_queries
+    ):
+        lists = [
+            TrigList(owner_id=test_user.id, name=f"List {n}", position=n)
+            for n in range(3)
+        ]
+        db.add_all(lists)
+        db.flush()
+        trigs = [make_trig() for _ in range(2)]
+        # List 0 stays empty, list 1 gets one trig and list 2 gets two
+        for n, trig_list in enumerate(lists):
+            db.add_all(
+                TrigListItem(list_id=trig_list.id, trig_id=t.id, position=i)
+                for i, t in enumerate(trigs[:n])
+            )
+        db.commit()
+
+        with count_queries() as statements:
+            resp = client.get("/v1/lists", headers=auth_header(test_user.id))
+
+        assert resp.status_code == 200
+        assert [(d["name"], d["item_count"]) for d in resp.json()] == [
+            ("List 0", 0),
+            ("List 1", 1),
+            ("List 2", 2),
+        ]
+        assert all(d["owner_name"] is None for d in resp.json())
+        assert sum("count(trig_list_item" in s for s in statements) == 1
 
     def test_update_list_owner_only(self, client: TestClient, make_user):
         owner = make_user(auth0_user_id="auth0|owner_upd")
@@ -449,6 +481,38 @@ class TestEditableLists:
         assert resp.status_code == 200
         names = [lst["name"] for lst in resp.json()]
         assert "My Open" not in names
+
+    def test_query_count_does_not_grow_with_lists(
+        self, client: TestClient, db, make_user, make_trig, count_queries
+    ):
+        viewer = make_user(auth0_user_id="auth0|viewer_nplus1")
+        trig = make_trig()
+
+        def share_list(suffix: str) -> tuple[int, str]:
+            owner = make_user(auth0_user_id=f"auth0|owner_nplus1_{suffix}")
+            shared = TrigList(
+                owner_id=owner.id, name=f"Shared {suffix}", editability="public"
+            )
+            db.add(shared)
+            db.flush()
+            db.add(TrigListItem(list_id=shared.id, trig_id=trig.id, position=1000))
+            db.commit()
+            return int(shared.id), str(owner.name)
+
+        def fetch():
+            with count_queries() as statements:
+                resp = client.get("/v1/lists/editable", headers=auth_header(viewer.id))
+            assert resp.status_code == 200
+            return resp.json(), len(statements)
+
+        expected = dict([share_list("a")])
+        _, queries_for_one = fetch()
+        expected.update(share_list(s) for s in ("b", "c", "d"))
+        data, queries_for_four = fetch()
+
+        assert queries_for_four == queries_for_one
+        assert {d["id"]: d["owner_name"] for d in data} == expected
+        assert [d["item_count"] for d in data] == [1, 1, 1, 1]
 
     def test_requires_authentication(self, client: TestClient):
         resp = client.get("/v1/lists/editable")

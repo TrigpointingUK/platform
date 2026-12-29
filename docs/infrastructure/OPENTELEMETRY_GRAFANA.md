@@ -1,5 +1,11 @@
 # OpenTelemetry + Grafana Cloud Integration
 
+> **Status (December 2026):** traces, metrics and Pyroscope are switched off in
+> staging and production (`OTEL_ENABLED`, `OTEL_METRICS_ENABLED` and
+> `PYROSCOPE_ENABLED` are `"false"` in `terraform/modules/ecs-service/main.tf`),
+> because Sentry covers what we use. Set the ones you need to `"true"` and apply
+> Terraform to restore them.
+
 **Date:** 16 November 2025 (Updated: 17 November 2025)  
 **Objective:** Implement distributed tracing, metrics collection, and continuous profiling with OpenTelemetry, Prometheus, and Pyroscope in Grafana Cloud at zero cost (using free tier).
 

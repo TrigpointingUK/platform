@@ -1,5 +1,9 @@
 # Pyroscope Continuous Profiling
 
+> **Status (December 2026):** switched off in staging and production. Set
+> `PYROSCOPE_ENABLED` to `"true"` in `terraform/modules/ecs-service/main.tf` and
+> apply Terraform to restore it.
+
 **Date:** November 17, 2025  
 **Objective:** Implement continuous CPU profiling with Pyroscope to identify performance bottlenecks and optimize application performance.
 

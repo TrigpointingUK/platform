@@ -42,9 +42,14 @@ const mockLists = [
 const mockMemberships = [{ trig_id: 42, list_ids: [1] }];
 const mockDefaultTrigIds = { list_id: 1, trig_ids: [42] };
 
+type ListsResult = { data?: typeof mockLists; isError?: boolean };
+type UseLists = (options?: { enabled?: boolean }) => ListsResult;
+const mockUseMyLists = vi.fn<UseLists>(() => ({ data: mockLists }));
+const mockUseEditableLists = vi.fn<UseLists>(() => ({ data: [] }));
+
 vi.mock("../../../hooks/useTrigLists", () => ({
-  useMyLists: () => ({ data: mockLists }),
-  useEditableLists: () => ({ data: [] }),
+  useMyLists: (options?: { enabled?: boolean }) => mockUseMyLists(options),
+  useEditableLists: (options?: { enabled?: boolean }) => mockUseEditableLists(options),
   useTrigListMembership: () => ({ data: mockMemberships }),
   useDefaultListTrigIds: () => ({ data: mockDefaultTrigIds }),
   useToggleDefaultList: () => ({ mutate: mockMutate, isPending: false }),
@@ -148,6 +153,46 @@ describe("AddToListButton", () => {
     fireEvent.submit(form);
 
     expect(mockCreateMutate).toHaveBeenCalledWith({ name: "My New List" });
+  });
+
+  it("does not fetch lists until the dropdown is wanted", () => {
+    render(<AddToListButton trigId={42} />, { wrapper: createWrapper() });
+
+    expect(mockUseMyLists).toHaveBeenLastCalledWith({ enabled: false });
+    expect(mockUseEditableLists).toHaveBeenLastCalledWith({ enabled: false });
+
+    fireEvent.click(screen.getByTitle("Add to other lists"));
+
+    expect(mockUseMyLists).toHaveBeenLastCalledWith({ enabled: true });
+    expect(mockUseEditableLists).toHaveBeenLastCalledWith({ enabled: true });
+  });
+
+  it.each([
+    ["pointing at", fireEvent.pointerEnter],
+    ["focusing", fireEvent.focus],
+  ])("starts fetching lists on %s the chevron", (_name, trigger) => {
+    render(<AddToListButton trigId={42} />, { wrapper: createWrapper() });
+
+    trigger(screen.getByTitle("Add to other lists"));
+
+    expect(mockUseMyLists).toHaveBeenLastCalledWith({ enabled: true });
+    expect(mockUseEditableLists).toHaveBeenLastCalledWith({ enabled: true });
+    expect(screen.queryByText("View all lists →")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["Loading lists…", { data: undefined, isError: false }],
+    ["Couldn't load your lists", { data: undefined, isError: true }],
+    ["No lists yet", { data: [], isError: false }],
+  ])("shows '%s' when there are no lists to show", (message, result) => {
+    mockUseMyLists.mockReturnValue(result);
+    try {
+      render(<AddToListButton trigId={42} />, { wrapper: createWrapper() });
+      fireEvent.click(screen.getByTitle("Add to other lists"));
+      expect(screen.getByText(message)).toBeInTheDocument();
+    } finally {
+      mockUseMyLists.mockImplementation(() => ({ data: mockLists }));
+    }
   });
 
   it("closes dropdown on outside click", () => {

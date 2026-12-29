@@ -61,17 +61,18 @@ describe("Sentry browser setup", () => {
     expect(init).not.toHaveBeenCalled();
   });
 
-  it("keeps tracing and profiling without recording sessions or canvases on errors", async () => {
+  it("keeps tracing without profiling or recording sessions or canvases on errors", async () => {
     vi.stubEnv("VITE_SENTRY_DSN", "https://test@example.invalid/1");
     await import("./instrument");
     const options = init.mock.calls[0][0];
     expect(options.integrations([])).toEqual([
       { name: "BrowserTracing" },
-      { name: "BrowserProfiling" },
     ]);
     expect(options.replaysSessionSampleRate).toBe(0);
     expect(options.replaysOnErrorSampleRate).toBe(0);
     expect(replayIntegration).not.toHaveBeenCalled();
+    expect(browserProfilingIntegration).not.toHaveBeenCalled();
+    expect(options.profileSessionSampleRate).toBeUndefined();
   });
 
   it("counts each page once by route template, without IDs or search strings", async () => {
@@ -119,7 +120,6 @@ describe("Sentry browser setup", () => {
       });
       expect(options.tracesSampleRate).toBe(0.1);
       expect(options.tracesSampler).toBeUndefined();
-      expect(options.profileSessionSampleRate).toBe(1);
       const { setVisitorType } = await import("./lib/sentryVisitor");
       setVisitorType("anonymous");
       const router = createAppRouter([{ path: "/" }]);
@@ -137,6 +137,7 @@ describe("Sentry browser setup", () => {
     ["Mozilla/5.0 Chrome/159.0.0.0", true, "webdriver"],
   ] as const)("separates %s from visitor performance", async (userAgent, webdriver, reason) => {
     vi.stubEnv("VITE_SENTRY_DSN", "https://test@example.invalid/1");
+    vi.stubEnv("VITE_API_BASE", "https://api.trigpointing.uk");
     vi.stubGlobal("navigator", { userAgent, webdriver });
     const on = vi.fn();
     init.mockReturnValueOnce({ on });
@@ -146,7 +147,6 @@ describe("Sentry browser setup", () => {
     expect(rootErrorHandlers).toBeDefined();
     expect(options.initialScope.tags).toEqual({ "bot.reason": reason });
     expect(options.tracesSampler({ parentSampled: true })).toBe(0);
-    expect(options.profileSessionSampleRate).toBe(0);
     expect(options.replaysOnErrorSampleRate).toBe(0);
     const chunkError = {
       exception: {
@@ -163,6 +163,8 @@ describe("Sentry browser setup", () => {
     expect(browserProfilingIntegration).not.toHaveBeenCalled();
     expect(replayIntegration).not.toHaveBeenCalled();
     if (reason === "webdriver") {
+      // The API can only recognise these sessions from the headers
+      expect(options.tracePropagationTargets).toEqual(["https://api.trigpointing.uk/"]);
       const context = { sampled: "false" };
       expect(on).toHaveBeenCalledWith("createDsc", expect.any(Function));
       on.mock.calls[0][1](context);
@@ -235,12 +237,24 @@ describe("Sentry browser setup", () => {
       environment,
       release: "test-release",
       tracesSampleRate: 0.1,
-      profileSessionSampleRate: 1,
-      profileLifecycle: "trace",
-      tracePropagationTargets: [apiBase + "/"],
       replaysSessionSampleRate: 0,
       replaysOnErrorSampleRate: 0,
       dataCollection: expect.objectContaining({ urlQueryParams: false }),
     }));
+    const [target, ...others] = init.mock.calls[0][0].tracePropagationTargets;
+    expect(others).toEqual([]);
+    for (const path of [
+      "users/me", "users/me?include=prefs", "users/me/logged-trigs", "lists",
+      "lists/default/trig-ids", "lists/membership?trig_ids=1", "admin/contact", "chat",
+    ]) {
+      expect(`${apiBase}/v1/${path}`).toMatch(target);
+    }
+    for (const url of [
+      ...["photos?limit=24", "photos/ratings", "users/42", "users/melanie", "lists/7",
+        "lists/7/items?skip=0", "stats/site"].map((path) => `${apiBase}/v1/${path}`),
+      `https://other.example/?next=${apiBase}/v1/users/me`,
+    ]) {
+      expect(url).not.toMatch(target);
+    }
   });
 });

@@ -46,7 +46,7 @@ export default function PhotoThumbnail({
   const [rotating, setRotating] = useState(false);
   const [optimisticRotation, setOptimisticRotation] = useState(0);
   const { getAccessTokenSilently, isAuthenticated } = useAuth0();
-  const { rating, rate } = usePhotoRating(loaded ? photo.id : null);
+  const { rating, rate } = usePhotoRating(photo.id);
   const queryClient = useQueryClient();
 
   const handleRotate = async (angle: number, e: React.MouseEvent) => {

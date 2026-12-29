@@ -2,7 +2,7 @@
 API endpoints for trig lists (user-curated collections of trigpoints).
 """
 
-from typing import Optional
+from typing import Optional, Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -184,34 +184,49 @@ def _require_list_item_editable(list_id: int, db: Session, user: User) -> TrigLi
     return trig_list
 
 
+def _lists_to_responses(
+    trig_lists: Sequence[TrigList], db: Session, user: Optional[User] = None
+) -> list[TrigListResponse]:
+    """Build responses with a fixed number of queries, however many lists."""
+    item_counts = trig_list_crud.get_list_item_counts(
+        db, [int(tl.id) for tl in trig_lists]  # type: ignore[arg-type]
+    )
+
+    # Owners are named only on lists that are not the user's own
+    other_owner_ids = {
+        int(tl.owner_id)  # type: ignore[arg-type]
+        for tl in trig_lists
+        if user is None or tl.owner_id != user.id
+    }
+    owner_names: dict[int, str] = {}
+    if other_owner_ids:
+        owners = db.query(User.id, User.name).filter(User.id.in_(other_owner_ids))
+        owner_names = {int(row.id): row.name for row in owners}
+
+    return [
+        TrigListResponse(
+            id=tl.id,  # type: ignore[arg-type]
+            owner_id=tl.owner_id,  # type: ignore[arg-type]
+            owner_name=owner_names.get(int(tl.owner_id)),  # type: ignore[arg-type]
+            name=tl.name,  # type: ignore[arg-type]
+            description=tl.description,  # type: ignore[arg-type]
+            metadata_=tl.metadata_,  # type: ignore[arg-type]
+            visibility=tl.visibility,  # type: ignore[arg-type]
+            editability=tl.editability,  # type: ignore[arg-type]
+            position=tl.position,  # type: ignore[arg-type]
+            item_count=item_counts.get(int(tl.id), 0),  # type: ignore[arg-type]
+            is_default=user is not None and user.default_list_id == tl.id,  # type: ignore[arg-type]
+            created_at=tl.created_at,  # type: ignore[arg-type]
+            updated_at=tl.updated_at,  # type: ignore[arg-type]
+        )
+        for tl in trig_lists
+    ]
+
+
 def _list_to_response(
     trig_list: TrigList, db: Session, user: Optional[User] = None
 ) -> TrigListResponse:
-    item_count = trig_list_crud.get_list_item_count(db, trig_list.id)  # type: ignore[arg-type]
-    is_default = False
-    if user is not None:
-        is_default = user.default_list_id == trig_list.id  # type: ignore[assignment]
-
-    owner_name = None
-    if user is None or trig_list.owner_id != user.id:
-        owner = db.query(User.name).filter(User.id == trig_list.owner_id).first()
-        owner_name = owner.name if owner else None
-
-    return TrigListResponse(
-        id=trig_list.id,  # type: ignore[arg-type]
-        owner_id=trig_list.owner_id,  # type: ignore[arg-type]
-        owner_name=owner_name,
-        name=trig_list.name,  # type: ignore[arg-type]
-        description=trig_list.description,  # type: ignore[arg-type]
-        metadata_=trig_list.metadata_,  # type: ignore[arg-type]
-        visibility=trig_list.visibility,  # type: ignore[arg-type]
-        editability=trig_list.editability,  # type: ignore[arg-type]
-        position=trig_list.position,  # type: ignore[arg-type]
-        item_count=item_count,
-        is_default=is_default,
-        created_at=trig_list.created_at,  # type: ignore[arg-type]
-        updated_at=trig_list.updated_at,  # type: ignore[arg-type]
-    )
+    return _lists_to_responses([trig_list], db, user)[0]
 
 
 def _list_to_summary(trig_list: TrigList, db: Session, user: User) -> TrigListSummary:
@@ -235,7 +250,7 @@ def get_my_lists(
     current_user: User = Depends(get_current_user),
 ):
     lists = trig_list_crud.get_user_lists(db, current_user.id)  # type: ignore[arg-type]
-    return [_list_to_response(tl, db, current_user) for tl in lists]
+    return _lists_to_responses(lists, db, current_user)
 
 
 @router.get("/editable", response_model=list[TrigListResponse])
@@ -248,7 +263,7 @@ def get_editable_lists(
     lists = trig_list_crud.get_editable_lists(
         db, current_user.id, is_admin  # type: ignore[arg-type]
     )
-    return [_list_to_response(tl, db, current_user) for tl in lists]
+    return _lists_to_responses(lists, db, current_user)
 
 
 @router.post("", response_model=TrigListResponse, status_code=201)
