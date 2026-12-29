@@ -33,20 +33,19 @@ vi.mock("../../hooks/useUserLoggedTrigs", () => ({
 vi.mock("../../hooks/useAreaBoundary", () => ({
   useAreaBoundary: () => ({ data: undefined, isLoading: false }),
 }));
-vi.mock("../../hooks/useMapTrigsGeoJSON", () => {
-  const data = {
-    PILLAR: {
-      type: "FeatureCollection",
-      features: [
-        {
-          geometry: { coordinates: [-2, 54.5] },
-          properties: { id: 1, name: "Test pillar", category_code: "PILLAR" },
-        },
-      ],
-    },
+const { geojson, pillarAt } = vi.hoisted(() => {
+  const pillarAt = (id: number, lon: number, lat: number) => ({
+    geometry: { coordinates: [lon, lat] },
+    properties: { id, name: "Test pillar", category_code: "PILLAR" },
+  });
+  const geojson = {
+    PILLAR: { type: "FeatureCollection", features: [pillarAt(1, -2, 54.5)] },
   };
-  return { useMapTrigsGeoJSON: () => ({ data, isLoading: false, error: null }) };
+  return { geojson, pillarAt };
 });
+vi.mock("../../hooks/useMapTrigsGeoJSON", () => ({
+  useMapTrigsGeoJSON: () => ({ data: geojson, isLoading: false, error: null }),
+}));
 vi.mock("../../hooks/useMapTrigsWithProgress", () => ({
   useMapTrigsWithProgress: () => ({
     data: [],
@@ -76,6 +75,7 @@ beforeEach(() => {
 
 afterEach(() => {
   auth.isAuthenticated = false;
+  geojson.PILLAR.features = [pillarAt(1, -2, 54.5)];
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -101,6 +101,24 @@ describe("Map filter panel", () => {
     expect(
       screen.queryByRole("button", { name: "Show map filters" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("Trigpoints without a position", () => {
+  it("skips those at 0,0 with a single warning, but not those on the meridian", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    geojson.PILLAR.features = [
+      pillarAt(1, 0, 54.5),
+      pillarAt(2, 0, 0),
+      pillarAt(3, 0, 0),
+    ];
+    renderAtWidth(390);
+
+    expect(screen.getAllByAltText("Marker")).toHaveLength(1);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "Skipped 2 trigpoint(s) with no ID or position:",
+      [2, 3],
+    );
   });
 });
 
