@@ -110,6 +110,7 @@ def get_sitemap_static():
         ("/photos", "daily", "0.7"),
         ("/logs", "daily", "0.6"),
         ("/users", "weekly", "0.5"),
+        ("/news", "weekly", "0.4"),
         ("/about", "monthly", "0.3"),
         ("/contact", "monthly", "0.3"),
         ("/attributions", "monthly", "0.2"),

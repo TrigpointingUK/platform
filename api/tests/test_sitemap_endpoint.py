@@ -58,6 +58,7 @@ class TestSitemapStatic:
         assert resp.status_code == 200
         assert "<urlset" in resp.text
         assert "/trigs" in resp.text
+        assert "/news" in resp.text
         assert "/about" in resp.text
         assert "/contact" in resp.text
 

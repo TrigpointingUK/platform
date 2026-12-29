@@ -1,12 +1,3 @@
-# - id: 2
-#   date: '2025-12-06'
-#   title: Session expiry bug
-#   summary: If it's been a while since you logged in, you may find yourself unable to eg log visits.  I'm working on a fix, but in the meantime please logout then log back in again.  Sorry!
-
-
-- id: 1
-  date: '2025-11-28'
-  title: New Website Launched!
-  summary: We're excited to launch our new-look website!  Please bear with us as we troubleshoot any performance issues, and please report bugs and/or request features in the forum.
-  link: https://forum.trigpointing.uk/viewtopic.php?t=465
-
+# Site news is now posted at /admin/news. This empty list is only for tabs still
+# running the old site, which would break without it. Delete it from February 2027.
+[]

@@ -9,8 +9,6 @@ import NewsStrip from "../components/news/NewsStrip";
 import AddToListButton from "../components/lists/AddToListButton";
 import { useSiteStats } from "../hooks/useSiteStats";
 import { useRecentLogs } from "../hooks/useRecentLogs";
-import { useNews } from "../hooks/useNews";
-import { useNewsPreview } from "../hooks/useNewsPreview";
 import { useUserProfile } from "../hooks/useUserProfile";
 import { getCanonicalOrigin } from "../lib/canonicalOrigin";
 
@@ -222,72 +220,6 @@ function SiteStatsSection() {
   );
 }
 
-function NewsSection() {
-  const { data: news, isLoading, error } = useNews();
-
-  if (error) {
-    return null; // Silently fail for news
-  }
-
-  if (isLoading) {
-    return (
-      <Card className="mb-6">
-        <h2 className="text-2xl font-bold text-gray-800 dark:text-gray-100 mb-4">Recent Site News</h2>
-        <div className="space-y-4 animate-pulse">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="border-l-4 border-gray-200 dark:border-gray-600 pl-4">
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex-1">
-                  <div className="h-5 w-48 bg-gray-200 dark:bg-gray-700 rounded" />
-                  <div className="h-4 w-full max-w-sm bg-gray-200 dark:bg-gray-700 rounded mt-2" />
-                </div>
-                <div className="h-3 w-16 bg-gray-200 dark:bg-gray-700 rounded" />
-              </div>
-            </div>
-          ))}
-        </div>
-      </Card>
-    );
-  }
-
-  if (!news || news.length === 0) {
-    return null;
-  }
-
-  return (
-    <Card className="mb-6">
-      <h2 className="text-2xl font-bold text-gray-800 dark:text-gray-100 mb-4">Recent Site News</h2>
-      <div className="space-y-4">
-        {news.slice(0, 3).map((item) => (
-          <div key={item.id} className="border-l-4 border-trig-green-600 pl-4">
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex-1">
-                <h3 className="font-semibold text-gray-800 dark:text-gray-100">{item.title}</h3>
-                <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">{item.summary}</p>
-              </div>
-              <time className="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">
-                {new Date(item.date).toLocaleDateString("en-GB", {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                })}
-              </time>
-            </div>
-            {item.link && (
-              <a
-                href={item.link}
-                className="text-sm text-trig-green-600 hover:underline mt-2 inline-block"
-              >
-                Read more →
-              </a>
-            )}
-          </div>
-        ))}
-      </div>
-    </Card>
-  );
-}
-
 function RecentLogsSection() {
   const { data: logsData, isLoading, error } = useRecentLogs(10);
   const { data: userProfile } = useUserProfile("me");
@@ -323,7 +255,6 @@ function RecentLogsSection() {
 }
 
 export default function Home() {
-  const { enabled: showNewNews } = useNewsPreview();
   const origin = getCanonicalOrigin();
   const websiteJsonLd = {
     "@context": "https://schema.org",
@@ -353,10 +284,9 @@ export default function Home() {
 
         {/* Main Content */}
         <div className="flex-1 min-w-0">
-          {showNewNews && <NewsStrip />}
+          <NewsStrip />
           <WelcomeSection />
           <SiteStatsSection />
-          {!showNewNews && <NewsSection />}
           <RecentLogsSection />
         </div>
       </div>

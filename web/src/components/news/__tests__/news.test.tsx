@@ -9,17 +9,15 @@ import { SIGNED_OUT, dismiss, dismissalsFor, getDismissalsSnapshot, saveNews } f
 import NewsBell from "../NewsBell";
 import NewsStrip from "../NewsStrip";
 
-const { auth, preview } = vi.hoisted(() => ({
+const { auth } = vi.hoisted(() => ({
   auth: {
     isAuthenticated: true,
     isLoading: false,
     user: { sub: "auth0|1" } as { sub: string } | undefined,
     getAccessTokenSilently: vi.fn(),
   },
-  preview: { enabled: true, isLoading: false },
 }));
 vi.mock("@auth0/auth0-react", () => ({ useAuth0: () => auth }));
-vi.mock("../../../hooks/useNewsPreview", () => ({ useNewsPreview: () => preview }));
 vi.mock("../../../lib/api", () => ({
   authenticatedGet: vi.fn(),
   authenticatedPost: vi.fn(),
@@ -58,7 +56,6 @@ const settle = () => act(async () => { await new Promise((resolve) => setTimeout
 beforeEach(() => {
   localStorage.clear();
   Object.assign(auth, { isAuthenticated: true, isLoading: false, user: { sub: "auth0|1" } });
-  preview.enabled = true;
   vi.mocked(fetchSiteNews).mockReset().mockResolvedValue([routine, important]);
   vi.mocked(authenticatedGet).mockReset().mockResolvedValue({ news_ids: [] });
   vi.mocked(authenticatedPost).mockReset().mockResolvedValue({ news_ids: [] });
@@ -233,16 +230,4 @@ describe("the panel", () => {
       "https://forum.trigpointing.uk/",
     ]);
   });
-});
-
-it("does nothing for anyone not on the trial", async () => {
-  preview.enabled = false;
-  saveNews([important]);
-  dismiss("auth0|1", [9]);
-  renderNews();
-  await settle();
-  expect(strip()).toBeNull();
-  expect(fetchSiteNews).not.toHaveBeenCalled();
-  expect(authenticatedGet).not.toHaveBeenCalled();
-  expect(authenticatedPost).not.toHaveBeenCalled();
 });
