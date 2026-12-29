@@ -15,10 +15,11 @@ export function useUserPhotos(userId: string) {
 
   return useInfiniteQuery<PhotosResponse>({
     queryKey: ["user", userId, "photos"],
-    queryFn: async ({ pageParam = 0 }) => {
+    queryFn: async ({ pageParam = 0, signal }) => {
       const apiBase = import.meta.env.VITE_API_BASE as string;
       const response = await fetch(
-        `${apiBase}/v1/users/${userId}/photos?skip=${pageParam}&limit=${LIMIT}`
+        `${apiBase}/v1/users/${userId}/photos?skip=${pageParam}&limit=${LIMIT}`,
+        { signal }
       );
       if (!response.ok) {
         throw new Error("Failed to fetch user photos");

@@ -12,6 +12,7 @@ vi.mock('../../lib/photoHistory', () => ({
   getViewedRanges: vi.fn(() => []),
   isPhotoViewed: vi.fn(() => false),
   addViewedRange: vi.fn(),
+  skipViewedRanges: vi.fn((beforeId: number) => beforeId),
   clearHistory: vi.fn(),
   getHistoryStats: vi.fn(() => ({ rangeCount: 0, totalPhotosViewed: 0 })),
 }));
@@ -42,6 +43,7 @@ describe('PhotoAlbum Integration', () => {
     vi.clearAllMocks();
     vi.mocked(globalThis.fetch).mockClear();
     localStorage.clear();
+    window.history.replaceState(null, '', '/');
   });
 
   const mockPhotosResponse = {
@@ -51,7 +53,7 @@ describe('PhotoAlbum Integration', () => {
       { id: 3, log_id: 3, user_id: 3, icon_url: 'icon3.jpg', photo_url: 'photo3.jpg', caption: 'Photo 3' },
     ],
     total: 100,
-    pagination: { has_more: true },
+    pagination: { has_more: true, next_before_id: 1 },
   };
 
   it('should render Photo Gallery heading', async () => {
@@ -196,7 +198,7 @@ describe('PhotoAlbum Integration', () => {
   it('should show empty state when all photos are viewed (unseen mode)', async () => {
     vi.mocked(globalThis.fetch).mockResolvedValueOnce({
       ok: true,
-      json: async () => ({ ...mockPhotosResponse, items: [] }),
+      json: async () => ({ items: [], pagination: { has_more: false, next_before_id: null } }),
     } as Response);
 
     render(<PhotoAlbum />, { wrapper: createWrapper() });

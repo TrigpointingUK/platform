@@ -195,7 +195,13 @@ def list_photos_filtered(
     skip: int = 0,
     limit: int = 10,
     include_drafts: bool = False,
+    before_id: Optional[int] = None,
 ) -> List[TPhoto]:
+    """List photos newest first.
+
+    ``before_id`` starts the page just below that photo ID. It costs the same at
+    any depth, where ``skip`` reads and discards every photo before the page.
+    """
     q = _filtered_photos_query(
         db,
         trig_id=trig_id,
@@ -203,6 +209,8 @@ def list_photos_filtered(
         user_id=user_id,
         include_drafts=include_drafts,
     )
+    if before_id is not None:
+        q = q.filter(TPhoto.id < before_id)
     # Default newest first by id
     q = q.order_by(TPhoto.id.desc())
     return q.offset(skip).limit(limit).all()

@@ -5,6 +5,7 @@ import {
   clearHistory,
   isPhotoViewed,
   getHistoryStats,
+  skipViewedRanges,
 } from '../photoHistory';
 
 describe('photoHistory', () => {
@@ -154,3 +155,17 @@ describe('photoHistory', () => {
   });
 });
 
+describe('skipViewedRanges', () => {
+  it.each([
+    ['no history', 100, [], 100],
+    ['next photo not viewed', 100, [{ min: 10, max: 50 }], 100],
+    ['next photo viewed', 100, [{ min: 40, max: 99 }], 40],
+    ['cursor inside a range', 100, [{ min: 40, max: 200 }], 40],
+    ['only ranges above', 100, [{ min: 100, max: 200 }], 100],
+    ['ranges that follow on, in any order', 100, [{ min: 5, max: 39 }, { min: 40, max: 99 }], 5],
+    ['stops at the first gap', 100, [{ min: 5, max: 30 }, { min: 40, max: 99 }], 40],
+    ['overlapping ranges', 100, [{ min: 60, max: 150 }, { min: 50, max: 110 }, { min: 20, max: 70 }], 20],
+  ])('%s', (_name, beforeId, ranges, expected) => {
+    expect(skipViewedRanges(beforeId, ranges)).toBe(expected);
+  });
+});

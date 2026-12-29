@@ -16,10 +16,11 @@ export function useTrigPhotos(trigId: number) {
 
   return useInfiniteQuery<PhotosResponse>({
     queryKey: ["trig", trigId, "photos"],
-    queryFn: async ({ pageParam = 0 }) => {
+    queryFn: async ({ pageParam = 0, signal }) => {
       const apiBase = import.meta.env.VITE_API_BASE as string;
       const response = await fetch(
-        `${apiBase}/v1/trigs/${trigId}/photos?skip=${pageParam}&limit=${LIMIT}`
+        `${apiBase}/v1/trigs/${trigId}/photos?skip=${pageParam}&limit=${LIMIT}`,
+        { signal }
       );
       if (!response.ok) {
         throw new Error("Failed to fetch trig photos");

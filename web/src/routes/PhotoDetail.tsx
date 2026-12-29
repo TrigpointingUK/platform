@@ -109,33 +109,6 @@ export default function PhotoDetail() {
   const handlePhotoRotated = (updatedPhoto: Photo) => {
     // Track rotated photo in local state
     setRotatedPhotos(prev => new Map(prev).set(updatedPhoto.id, updatedPhoto));
-    
-    // Update the cache if this photo came from the photo grid
-    queryClient.setQueryData(['photos', 'infinite', 'unseen'], (oldData: { pages: PhotosResponse[]; pageParams: number[] } | undefined) => {
-      if (!oldData?.pages) return oldData;
-      return {
-        ...oldData,
-        pages: oldData.pages.map((page: PhotosResponse) => ({
-          ...page,
-          items: page.items.map((photo: Photo) =>
-            photo.id === updatedPhoto.id ? updatedPhoto : photo
-          ),
-        })),
-      };
-    });
-    
-    queryClient.setQueryData(['photos', 'infinite', 'all'], (oldData: { pages: PhotosResponse[]; pageParams: number[] } | undefined) => {
-      if (!oldData?.pages) return oldData;
-      return {
-        ...oldData,
-        pages: oldData.pages.map((page: PhotosResponse) => ({
-          ...page,
-          items: page.items.map((photo: Photo) =>
-            photo.id === updatedPhoto.id ? updatedPhoto : photo
-          ),
-        })),
-      };
-    });
   };
 
   // Update document title when photo data is available

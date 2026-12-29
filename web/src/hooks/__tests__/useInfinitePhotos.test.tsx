@@ -10,6 +10,7 @@ vi.mock('../../lib/photoHistory', () => ({
   getViewedRanges: vi.fn(() => []),
   isPhotoViewed: vi.fn(() => false),
   addViewedRange: vi.fn(),
+  skipViewedRanges: vi.fn((beforeId: number) => beforeId),
 }));
 
 // Mock fetch
@@ -56,7 +57,6 @@ describe('useInfinitePhotos', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(result.current.data?.pages[0].items).toEqual(mockPhotos);
-    expect(result.current.data?.pages[0].total).toBe(100);
   });
 
   it('should filter out viewed photos in unseen mode', async () => {
@@ -145,7 +145,8 @@ describe('useInfinitePhotos', () => {
 
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
     expect(globalThis.fetch).toHaveBeenCalledWith(
-      'http://localhost:8000/v1/photos?limit=24&skip=0'
+      'http://localhost:8000/v1/photos?limit=24&include_total=false',
+      { signal: expect.any(AbortSignal) }
     );
   });
 

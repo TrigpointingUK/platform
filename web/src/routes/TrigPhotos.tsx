@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useInView } from "react-intersection-observer";
-import { InfiniteData, useQueryClient } from "@tanstack/react-query";
 import Card from "../components/ui/Card";
 import Spinner from "../components/ui/Spinner";
 import PhotoGrid from "../components/photos/PhotoGrid";
@@ -10,22 +9,10 @@ import { useTrigDetail } from "../hooks/useTrigDetail";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useCanonical } from "../hooks/useCanonical";
 import { useNoIndex } from "../hooks/useNoIndex";
-import { Photo } from "../lib/api";
-
-interface PhotosResponse {
-  items: Photo[];
-  pagination: {
-    total: number;
-    limit: number;
-    offset: number;
-    has_more: boolean;
-  };
-}
 
 export default function TrigPhotos() {
   const { trigId } = useParams<{ trigId: string }>();
   const trigIdNum = trigId ? parseInt(trigId, 10) : null;
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
 
   const {
@@ -60,36 +47,6 @@ export default function TrigPhotos() {
   // Flatten all pages into a single array
   const allPhotos = photosData?.pages.flatMap((page) => page.items) || [];
   const totalPhotos = photosData?.pages[0]?.pagination.total || 0;
-
-  // Handle photo rotation by updating the specific photo in the cache
-  const handlePhotoRotated = (updatedPhoto: Photo) => {
-    queryClient.setQueryData(
-      ["trig", trigIdNum, "photos"],
-      (oldData: InfiniteData<PhotosResponse> | undefined) => {
-        if (!oldData?.pages) return oldData;
-
-        return {
-          ...oldData,
-          pages: oldData.pages.map((page: PhotosResponse) => ({
-            ...page,
-            items: page.items.map((photo: Photo) =>
-              photo.id === updatedPhoto.id
-                ? {
-                    ...photo,
-                    photo_url: updatedPhoto.photo_url,
-                    icon_url: updatedPhoto.icon_url,
-                    width: updatedPhoto.width,
-                    height: updatedPhoto.height,
-                    icon_width: updatedPhoto.icon_width,
-                    icon_height: updatedPhoto.icon_height,
-                  }
-                : photo
-            ),
-          })),
-        };
-      }
-    );
-  };
 
   if (!trigIdNum) {
     return (
@@ -143,7 +100,7 @@ export default function TrigPhotos() {
         {/* Photo Grid */}
         {!isLoading && allPhotos.length > 0 && (
           <>
-            <PhotoGrid photos={allPhotos} onPhotoRotated={handlePhotoRotated} />
+            <PhotoGrid photos={allPhotos} />
 
             {/* Load More Trigger */}
             <div ref={loadMoreRef} className="py-8 text-center">

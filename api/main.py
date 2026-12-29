@@ -162,6 +162,7 @@ def custom_openapi() -> dict:
         f"{settings.API_V1_STR}/logs/{{log_id}}",
         f"{settings.API_V1_STR}/logs/{{log_id}}/photos",
         f"{settings.API_V1_STR}/stats/site",
+        f"{settings.API_V1_STR}/news",
         f"{settings.API_V1_STR}/coordinates/convert",
         f"{settings.API_V1_STR}/sitemap",
         f"{settings.API_V1_STR}/sitemap/static",

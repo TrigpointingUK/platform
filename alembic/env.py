@@ -34,6 +34,7 @@ from api.models.trig import Trig
 from api.models.trigstats import TrigStats
 from api.models.status import Status
 from api.models.location import Town, Postcode
+from api.models.news import NewsDismissal, NewsItem
 from api.models.attr import Attr, AttrSource, AttrVal, AttrSet, AttrSetAttrVal
 from api.models.tphoto import TPhoto
 from api.models.server import Server

@@ -187,11 +187,11 @@ def generate_cache_key(
 # contain member IDs, query hashes and versions, none of which belong in labels.
 _CACHE_RESOURCES = frozenset("""
     area area_boundary area_types areas_by_type areas_containing condition conditions
-    location_search log logs photo photos reference_current_use reference_historic_use
-    reference_variant_groups search_logs_regex search_logs_substring search_places
-    search_postcodes search_station_numbers search_trigpoints search_users sitemap stats
-    trig trig_type trig_type_categories trig_type_category trig_types trigs unified_search
-    user users
+    location_search log logs news photo photos reference_current_use
+    reference_historic_use reference_variant_groups search_logs_regex
+    search_logs_substring search_places search_postcodes search_station_numbers
+    search_trigpoints search_users sitemap stats trig trig_type trig_type_categories
+    trig_type_category trig_types trigs unified_search user users
     """.split())
 _CACHE_SUBRESOURCES = frozenset("""
     area-breakdown badge export geojson index list log-timeline logged-trigs logs
