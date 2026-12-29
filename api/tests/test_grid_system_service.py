@@ -4,6 +4,7 @@ Tests for the grid system classification service.
 
 from unittest.mock import MagicMock
 
+from api.models.area import Area, AreaType
 from api.services.grid_system import (
     GB_COUNTRY_CODES,
     IE_COUNTRY_CODES,
@@ -112,3 +113,29 @@ class TestGetCountryInfoForPoint:
         assert gs is None
         assert code is None
         assert name is None
+
+
+def test_lookups_against_stored_boundaries(db):
+    """Run the real SQL: a point inside, on the edge of and outside each country."""
+    country = AreaType(id=3, code="country", name="Country")
+    db.add(country)
+    db.add_all(
+        Area(
+            area_type=country,
+            code=code,
+            name=name,
+            boundary=f"SRID=4326;MULTIPOLYGON((({r})))",
+        )
+        for code, name, r in (
+            ("E92000001", "England", "-2 51, 0 51, 0 53, -2 53, -2 51"),
+            ("IE", "Ireland", "-9 52, -7 52, -7 54, -9 54, -9 52"),
+        )
+    )
+    db.flush()
+
+    assert get_country_info_for_point(db, 52, -1) == ("gb", "E92000001", "England")
+    assert get_country_info_for_point(db, 53, -8) == ("ie", "IE", "Ireland")
+    assert get_country_info_for_point(db, 52, -2) == ("gb", "E92000001", "England")
+    assert get_country_info_for_point(db, 52, -5) == (None, None, None)
+    assert classify_country_for_point(db, 52, -1) == "E92000001"
+    assert classify_country_name_for_point(db, 53, -8) == "Ireland"

@@ -4,7 +4,8 @@ Grid system classification service.
 Determines whether a point falls within the GB (OSGB36/EPSG:27700) or
 Irish (TM65/EPSG:29903) grid system based on country polygon boundaries.
 
-Arbitrary coordinates use PostGIS ST_Covers against country boundaries.
+Arbitrary coordinates use PostGIS ST_Covers against country boundaries, cast to
+geometry: the geography version takes about 400 ms, against 6 ms.
 Stored trigs use their precomputed country code from trig_area.
 
 Mapping:
@@ -52,7 +53,7 @@ def classify_country_for_point(db: Session, lat: float, lon: float) -> Optional[
             SELECT code
             FROM area
             WHERE area_type_id = :area_type_id
-              AND ST_Covers(boundary, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326))
+              AND ST_Covers(CAST(boundary AS geometry), ST_SetSRID(ST_MakePoint(:lon, :lat), 4326))
             LIMIT 1
         """),
         {"area_type_id": COUNTRY_AREA_TYPE_ID, "lat": lat, "lon": lon},
@@ -82,7 +83,7 @@ def classify_country_name_for_point(
             SELECT name
             FROM area
             WHERE area_type_id = :area_type_id
-              AND ST_Covers(boundary, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326))
+              AND ST_Covers(CAST(boundary AS geometry), ST_SetSRID(ST_MakePoint(:lon, :lat), 4326))
             LIMIT 1
         """),
         {"area_type_id": COUNTRY_AREA_TYPE_ID, "lat": lat, "lon": lon},
@@ -171,7 +172,7 @@ def get_country_info_for_point(
             SELECT code, name
             FROM area
             WHERE area_type_id = :area_type_id
-              AND ST_Covers(boundary, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326))
+              AND ST_Covers(CAST(boundary AS geometry), ST_SetSRID(ST_MakePoint(:lon, :lat), 4326))
             LIMIT 1
         """),
         {"area_type_id": COUNTRY_AREA_TYPE_ID, "lat": lat, "lon": lon},
