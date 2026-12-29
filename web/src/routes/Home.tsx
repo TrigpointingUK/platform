@@ -21,7 +21,7 @@ function WelcomeSection() {
           Welcome to TrigpointingUK
         </h1>
         <picture className="flex-shrink-0">
-          <source srcSet="/img/flush-bracket.webp" type="image/webp" />
+          <source srcSet="/img/flush-bracket-320.webp" type="image/webp" />
           <img
             src="/img/flush-bracket.apng"
             alt="Rotating 3D model of an Ordnance Survey flush bracket"
@@ -61,7 +61,7 @@ function WelcomeSection() {
           </div>
         </div>
         <picture className="flex-shrink-0">
-          <source srcSet="/img/flush-bracket.webp" type="image/webp" />
+          <source srcSet="/img/flush-bracket-320.webp" type="image/webp" />
           <img
             src="/img/flush-bracket.apng"
             alt="Rotating 3D model of an Ordnance Survey flush bracket"

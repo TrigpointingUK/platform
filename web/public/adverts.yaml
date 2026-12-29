@@ -1,7 +1,7 @@
 - id: 1
   title: TrigpointingUK Android App
   text: Log your trig visits on the go with our free Android app. Available now on Google Play Store.
-  photo: /img/android-qr2.png
+  photo: /img/android-qr2.webp
   link: https://play.google.com/store/apps/details?id=uk.trigpointing.android
   startDate: null
   endDate: null
@@ -25,7 +25,7 @@
 - id: 5
   title: Help tidy the photo album
   text: Please help rotate photos to the correct orientation.
-  photo: /img/rotateplease.png
+  photo: /img/rotateplease.webp
   link: /photos
   startDate: null
   endDate: null
@@ -65,7 +65,7 @@
 - id: 10
   title: Texa and Orsay trip
   text: Carole Engel is proposing a trip to two islands off the South end of Islay
-  photo: /img/islay.png
+  photo: /img/islay.webp
   link: mailto:caroleengel@yahoo.co.uk
   startDate: null
   endDate: '2027-02-28'
