@@ -61,6 +61,16 @@ def initialize_telemetry(
             pyroscope_auth_token="<token>"
         )
     """
+    # Pyroscope has its own switch and doesn't need OpenTelemetry
+    _initialize_pyroscope(
+        pyroscope_enabled,
+        pyroscope_server_address,
+        pyroscope_auth_token,
+        pyroscope_application_name,
+        service_name,
+        environment,
+    )
+
     if not enabled and not metrics_enabled:
         logger.info("OpenTelemetry is disabled")
         return
@@ -207,16 +217,6 @@ def initialize_telemetry(
         )
     except Exception as e:
         logger.error(f"Unexpected error initializing OpenTelemetry: {e}")
-
-    # Initialize Pyroscope continuous profiling
-    _initialize_pyroscope(
-        pyroscope_enabled,
-        pyroscope_server_address,
-        pyroscope_auth_token,
-        pyroscope_application_name,
-        service_name,
-        environment,
-    )
 
 
 def _initialize_pyroscope(

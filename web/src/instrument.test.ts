@@ -61,17 +61,18 @@ describe("Sentry browser setup", () => {
     expect(init).not.toHaveBeenCalled();
   });
 
-  it("keeps tracing and profiling without recording sessions or canvases on errors", async () => {
+  it("keeps tracing without profiling or recording sessions or canvases on errors", async () => {
     vi.stubEnv("VITE_SENTRY_DSN", "https://test@example.invalid/1");
     await import("./instrument");
     const options = init.mock.calls[0][0];
     expect(options.integrations([])).toEqual([
       { name: "BrowserTracing" },
-      { name: "BrowserProfiling" },
     ]);
     expect(options.replaysSessionSampleRate).toBe(0);
     expect(options.replaysOnErrorSampleRate).toBe(0);
     expect(replayIntegration).not.toHaveBeenCalled();
+    expect(browserProfilingIntegration).not.toHaveBeenCalled();
+    expect(options.profileSessionSampleRate).toBeUndefined();
   });
 
   it("counts each page once by route template, without IDs or search strings", async () => {
@@ -119,7 +120,6 @@ describe("Sentry browser setup", () => {
       });
       expect(options.tracesSampleRate).toBe(0.1);
       expect(options.tracesSampler).toBeUndefined();
-      expect(options.profileSessionSampleRate).toBe(1);
       const { setVisitorType } = await import("./lib/sentryVisitor");
       setVisitorType("anonymous");
       const router = createAppRouter([{ path: "/" }]);
@@ -146,7 +146,6 @@ describe("Sentry browser setup", () => {
     expect(rootErrorHandlers).toBeDefined();
     expect(options.initialScope.tags).toEqual({ "bot.reason": reason });
     expect(options.tracesSampler({ parentSampled: true })).toBe(0);
-    expect(options.profileSessionSampleRate).toBe(0);
     expect(options.replaysOnErrorSampleRate).toBe(0);
     const chunkError = {
       exception: {
@@ -235,8 +234,6 @@ describe("Sentry browser setup", () => {
       environment,
       release: "test-release",
       tracesSampleRate: 0.1,
-      profileSessionSampleRate: 1,
-      profileLifecycle: "trace",
       tracePropagationTargets: [apiBase + "/"],
       replaysSessionSampleRate: 0,
       replaysOnErrorSampleRate: 0,

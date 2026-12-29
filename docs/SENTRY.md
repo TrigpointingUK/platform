@@ -2,7 +2,7 @@
 
 The React app reports to `trigpointinguk/platform-web` and FastAPI reports to
 `trigpointinguk/platform-api`. Each SDK stays inactive without its DSN.
-The API keeps its existing OpenTelemetry pipeline.
+The API can also export OpenTelemetry to Grafana Cloud, which is switched off.
 
 ## Local development
 
@@ -170,8 +170,7 @@ reason wins.
 | `known_crawler` | Recognised crawler token in the user agent |
 | `webdriver` | Browser reports WebDriver control. The web SDK passes this hint in Sentry baggage to the API. |
 
-The signals above get zero trace sampling, no trace-linked profiles,
-and separate counters in place of ordinary Sentry metrics.
+The signals above get zero trace sampling and separate counters in place of ordinary Sentry metrics.
 Errors remain enabled with a `bot.reason` tag, subject to project inbound
 filters. The one exception is failed chunk loads, which the web app drops for
 these signals: crawlers often abandon files that exist. Historical data is unchanged. Keep the exact browser match narrow
@@ -181,22 +180,25 @@ and apply only to monitoring. They don't affect access or rate limits.
 Two further exact Linux user agents are under observation. Both projects
 set `bot.reason` to `suspected_linux_chrome_150` or
 `suspected_linux_chrome_152` when no stronger rule matches. These signatures
-keep ordinary sampling, profiling and visitor counters. Group spans or
+keep ordinary sampling and visitor counters. Group spans or
 `trigpointing.page_views` by `bot.reason` to review them separately.
 An exact match is a hint and can include real visitors.
 
 ## CPU profiles
 
-Both SDKs use the trace lifecycle. Every process or browser session is
-eligible, and profiling runs during sampled root spans. The Python SDK
-decides eligibility once per process. A low session rate could exclude
-the single API task for its entire lifetime. Existing OpenTelemetry and
-Pyroscope exports continue independently.
+Profiling has been off in both SDKs since December 2026, to remove its
+overhead from page loads and from the single API process. Tracing is
+unaffected. Pyroscope still profiles the API independently.
 
-Browser profiling requires a browser supporting the JS Self-Profiling API
-and the `Document-Policy: js-profiling` response header. Vite and Nginx
-set the header on the app HTML. Verify both the root and deep links after
-changes to the reverse proxy. Very short requests may have no CPU samples.
+To profile the API again, pass `profile_lifecycle="trace"` and
+`profile_session_sample_rate=1.0` to `sentry_sdk.init`. The SDK decides once
+per process, so a lower rate could exclude the single API task for its whole
+lifetime. For the browser, add `browserProfilingIntegration()`,
+`profileLifecycle: "trace"` and a `profileSessionSampleRate`. It also needs
+the `Document-Policy: js-profiling` response header, which Nginx and Vite
+still set. Keep it even with profiling off: in Chrome with a 4x CPU
+throttle, the trig page first painted at about 285 ms with it and 385 ms
+without. The reason is unknown, so measure again before removing it.
 
 ## Browser source maps
 

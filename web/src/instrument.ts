@@ -54,7 +54,6 @@ if (dsn) {
           matchRoutes,
         }),
       );
-      if (!botReason) integrations.push(Sentry.browserProfilingIntegration());
       return integrations;
     },
     dataCollection: {
@@ -76,8 +75,6 @@ if (dsn) {
     ...(botReason
       ? { tracesSampler: () => 0 }
       : { tracesSampleRate: environment === "development" ? 1 : 0.1 }),
-    profileLifecycle: "trace",
-    profileSessionSampleRate: botReason ? 0 : 1,
     tracePropagationTargets: apiBase
       ? [new URL(apiBase, location.origin).origin + "/"]
       : [],

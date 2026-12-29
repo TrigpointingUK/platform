@@ -79,13 +79,14 @@ resource "aws_ecs_task_definition" "app" {
           name  = "PROFILING_DEFAULT_FORMAT"
           value = var.profiling_default_format
         },
+        # Off since December 2026: Sentry covers traces and metrics
         {
           name  = "OTEL_ENABLED"
-          value = "true"
+          value = "false"
         },
         {
           name  = "OTEL_METRICS_ENABLED"
-          value = "true"
+          value = "false"
         },
         {
           name  = "PYROSCOPE_ENABLED"

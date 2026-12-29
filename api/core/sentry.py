@@ -168,9 +168,6 @@ def initialize_sentry(settings: Settings, router: Router | None = None) -> None:
         release=settings.SENTRY_RELEASE or None,
         traces_sampler=sample_trace,
         before_send_metric=_filter_metric,
-        # The SDK decides once per process. Profile only during sampled traces.
-        profile_session_sample_rate=1.0,
-        profile_lifecycle="trace",
         # Don't forward tracing headers to third-party services.
         trace_propagation_targets=[],
         # Access and database logs can contain personal data. Use explicit logs.

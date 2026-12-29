@@ -1,5 +1,11 @@
 # OpenTelemetry Metrics Integration
 
+> **Status (December 2026):** traces and metrics are switched off in staging and
+> production (`OTEL_ENABLED` and `OTEL_METRICS_ENABLED` are `"false"` in
+> `terraform/modules/ecs-service/main.tf`), because Sentry covers them. Set both
+> to `"true"` and apply Terraform to restore them. Pyroscope has its own switch,
+> `PYROSCOPE_ENABLED`, and is still on.
+
 **Date:** November 17, 2025  
 **Objective:** Implement comprehensive metrics collection for the FastAPI application, exporting to Grafana Cloud via OTLP for monitoring and alerting.
 
