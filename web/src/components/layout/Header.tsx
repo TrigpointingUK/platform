@@ -4,13 +4,11 @@ import { useAuth0 } from "@auth0/auth0-react";
 import { GlobalSearch } from "./GlobalSearch";
 import ThemeToggle from "../ui/ThemeToggle";
 import NewsBell from "../news/NewsBell";
-import { useNewsPreview } from "../../hooks/useNewsPreview";
 
 export default function Header() {
   const { isAuthenticated, user, loginWithRedirect, logout } = useAuth0();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const { enabled: showNews } = useNewsPreview();
 
   // Check if user has api-admin role (from ID token custom claim)
   const userRoles = (user?.["https://trigpointing.uk/roles"] as string[]) || [];
@@ -74,7 +72,7 @@ export default function Header() {
               <ThemeToggle />
             </div>
 
-            {showNews && <NewsBell onOpen={() => setUserMenuOpen(false)} />}
+            <NewsBell onOpen={() => setUserMenuOpen(false)} />
 
             {isAuthenticated && user ? (
               <div className="relative">
@@ -188,15 +186,13 @@ export default function Header() {
               >
                 Forum
               </a>
-              {showNews && (
-                <Link
-                  to="/news"
-                  className="px-3 py-2 hover:bg-trig-green-700 rounded-md"
-                  onClick={() => setMobileMenuOpen(false)}
-                >
-                  Site news
-                </Link>
-              )}
+              <Link
+                to="/news"
+                className="px-3 py-2 hover:bg-trig-green-700 rounded-md"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                Site news
+              </Link>
               <div className="flex items-center justify-between px-3 py-2">
                 <span className="text-sm">Theme</span>
                 <ThemeToggle />

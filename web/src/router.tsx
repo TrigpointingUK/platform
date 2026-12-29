@@ -6,7 +6,6 @@ import Layout from "./components/layout/Layout";
 import Spinner from "./components/ui/Spinner";
 // NotFound is eagerly loaded to ensure it's always available, even if there are deployment issues
 import NotFound from "./routes/NotFound";
-import NewsPreviewRoute from "./components/news/NewsPreviewRoute";
 
 // High-traffic routes loaded eagerly to eliminate the lazy-chunk round-trip for
 // pages that are the most common search-engine entry points.
@@ -179,6 +178,7 @@ const router = createAppRouter(
         { path: "/legacy-migration", element: <Navigate to="/contact" replace /> },
         { path: "/contact", ...Contact },
         { path: "/attributions", ...Attributions },
+        { path: "/news", ...News },
         // Experimental routes
         { path: "/experiment", ...ExperimentIndex },
         { path: "/experiment/survey-timeline", ...SurveyTimeline },
@@ -198,16 +198,9 @@ const router = createAppRouter(
         { path: "/admin/condition", ...AdminConditionAdmin },
         { path: "/admin/historic-use", element: <AdminTrigUseAdmin kind="historic" /> },
         { path: "/admin/recent-use", element: <AdminTrigUseAdmin kind="current" /> },
+        { path: "/admin/news", ...AdminNews },
         { path: "/admin/osnet", ...AdminOSNetComparison },
         { path: "/admin/ireland-import", ...AdminIrelandImport },
-        // On trial: Not Found for everyone else
-        {
-          element: <NewsPreviewRoute />,
-          children: [
-            { path: "/news", ...News },
-            { path: "/admin/news", ...AdminNews },
-          ],
-        },
         { path: "*", element: <NotFound /> },
       ],
     },

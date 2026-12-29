@@ -19,7 +19,6 @@ import {
   saveNews,
   subscribeToDismissals,
 } from "../lib/newsStorage";
-import { useNewsPreview } from "./useNewsPreview";
 
 const DISMISSALS_URL = `${import.meta.env.VITE_API_BASE as string}/v1/news/dismissals`;
 
@@ -30,7 +29,7 @@ interface DismissalsResponse {
   news_ids: number[];
 }
 
-/** Prefix of every site news query. (The old card uses "news".) */
+/** Prefix of every site news query */
 export const SITE_NEWS_KEY = ["site-news"];
 
 function useDismissals() {
@@ -54,13 +53,11 @@ export function useSiteNews(): {
   unread: SiteNewsItem[];
   dismiss: (ids: number[]) => void;
 } {
-  const { enabled } = useNewsPreview();
   const { getAccessTokenSilently } = useAuth0();
   const { member, account, stored, isLoading } = useDismissals();
 
   const { data: news } = useQuery({
     queryKey: [...SITE_NEWS_KEY, "current"],
-    enabled,
     queryFn: async () => {
       const items = await fetchSiteNews();
       saveNews(items);
@@ -72,7 +69,7 @@ export function useSiteNews(): {
   });
 
   const candidates = useMemo(() => {
-    if (!enabled || isLoading || !news) return [];
+    if (isLoading || !news) return [];
     const today = ukToday();
     return news.filter(
       (item) =>
@@ -80,7 +77,7 @@ export function useSiteNews(): {
         (item.expires_on === null || item.expires_on >= today) &&
         !stored.dismissed.includes(item.id)
     );
-  }, [enabled, isLoading, news, stored]);
+  }, [isLoading, news, stored]);
 
   const { data: known, isError } = useQuery({
     queryKey: [...SITE_NEWS_KEY, "dismissals", member],
@@ -110,17 +107,16 @@ export function useSiteNews(): {
  * sent again when the next page loads.
  */
 export function useSyncNewsDismissals(): void {
-  const { enabled } = useNewsPreview();
   const { getAccessTokenSilently } = useAuth0();
   const { member, stored } = useDismissals();
   const sent = useRef(new Set<number>());
 
   useEffect(() => {
-    if (enabled && member) claimSignedOutDismissals(member);
-  }, [enabled, member]);
+    if (member) claimSignedOutDismissals(member);
+  }, [member]);
 
   useEffect(() => {
-    if (!enabled || !member) return;
+    if (!member) return;
     const ids = stored.pending.filter((id) => !sent.current.has(id)).slice(0, MAX_IDS);
     if (ids.length === 0) return;
 
@@ -133,5 +129,5 @@ export function useSyncNewsDismissals(): void {
       () => markSynced(member, ids),
       (error) => console.warn("Couldn't save dismissed news; will retry later", error)
     );
-  }, [enabled, member, stored, getAccessTokenSilently]);
+  }, [member, stored, getAccessTokenSilently]);
 }

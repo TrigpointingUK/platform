@@ -13,9 +13,6 @@ vi.mock("../../components/layout/Layout", () => ({
   default: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
-const { newsPreview } = vi.hoisted(() => ({ newsPreview: { enabled: false, isLoading: false } }));
-vi.mock("../../hooks/useNewsPreview", () => ({ useNewsPreview: () => newsPreview }));
-
 const mockUseAuth0 = vi.mocked(useAuth0);
 
 const baseScopes = "openid profile email api:write api:read-pii offline_access";
