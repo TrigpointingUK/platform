@@ -137,6 +137,7 @@ describe("Sentry browser setup", () => {
     ["Mozilla/5.0 Chrome/159.0.0.0", true, "webdriver"],
   ] as const)("separates %s from visitor performance", async (userAgent, webdriver, reason) => {
     vi.stubEnv("VITE_SENTRY_DSN", "https://test@example.invalid/1");
+    vi.stubEnv("VITE_API_BASE", "https://api.trigpointing.uk");
     vi.stubGlobal("navigator", { userAgent, webdriver });
     const on = vi.fn();
     init.mockReturnValueOnce({ on });
@@ -162,6 +163,8 @@ describe("Sentry browser setup", () => {
     expect(browserProfilingIntegration).not.toHaveBeenCalled();
     expect(replayIntegration).not.toHaveBeenCalled();
     if (reason === "webdriver") {
+      // The API can only recognise these sessions from the headers
+      expect(options.tracePropagationTargets).toEqual(["https://api.trigpointing.uk/"]);
       const context = { sampled: "false" };
       expect(on).toHaveBeenCalledWith("createDsc", expect.any(Function));
       on.mock.calls[0][1](context);
@@ -234,10 +237,24 @@ describe("Sentry browser setup", () => {
       environment,
       release: "test-release",
       tracesSampleRate: 0.1,
-      tracePropagationTargets: [apiBase + "/"],
       replaysSessionSampleRate: 0,
       replaysOnErrorSampleRate: 0,
       dataCollection: expect.objectContaining({ urlQueryParams: false }),
     }));
+    const [target, ...others] = init.mock.calls[0][0].tracePropagationTargets;
+    expect(others).toEqual([]);
+    for (const path of [
+      "users/me", "users/me?include=prefs", "users/me/logged-trigs", "lists",
+      "lists/default/trig-ids", "lists/membership?trig_ids=1", "admin/contact", "chat",
+    ]) {
+      expect(`${apiBase}/v1/${path}`).toMatch(target);
+    }
+    for (const url of [
+      ...["photos?limit=24", "photos/ratings", "users/42", "users/melanie", "lists/7",
+        "lists/7/items?skip=0", "stats/site"].map((path) => `${apiBase}/v1/${path}`),
+      `https://other.example/?next=${apiBase}/v1/users/me`,
+    ]) {
+      expect(url).not.toMatch(target);
+    }
   });
 });

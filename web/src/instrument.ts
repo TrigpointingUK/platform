@@ -30,6 +30,7 @@ const dsn = !isCallback && webDsn;
 export const sentryEnabled = Boolean(dsn);
 const environment = import.meta.env.VITE_ENVIRONMENT || import.meta.env.MODE;
 const apiBase = import.meta.env.VITE_API_BASE;
+const apiOrigin = apiBase && new URL(apiBase, location.origin).origin;
 const botReason = dsn ? detectBot(navigator) : undefined;
 
 if (dsn) {
@@ -75,9 +76,15 @@ if (dsn) {
     ...(botReason
       ? { tracesSampler: () => 0 }
       : { tracesSampleRate: environment === "development" ? 1 : 0.1 }),
-    tracePropagationTargets: apiBase
-      ? [new URL(apiBase, location.origin).origin + "/"]
-      : [],
+    // Trace headers force a CORS preflight, which roughly doubles the time of a
+    // public GET. Send them only where the sign-in token forces one anyway. Lists
+    // with a numeric ID can be public. WebDriver traffic is the exception: the API
+    // recognises it by these headers.
+    tracePropagationTargets: !apiOrigin
+      ? []
+      : botReason === "webdriver"
+        ? [apiOrigin + "/"]
+        : [new RegExp(`^${apiOrigin}/v1/(users/me|lists(?!/\\d)|admin|chat)(?=[/?]|$)`)],
     // Keep Replay and ReplayCanvas unregistered so errors never buffer recordings.
     replaysSessionSampleRate: 0,
     replaysOnErrorSampleRate: 0,

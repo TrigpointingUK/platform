@@ -30,7 +30,10 @@ reporting for one environment. An empty DSN disables that SDK.
 
 For ordinary traffic, development samples all new traces. Other environments
 sample 10% of new traces.
-The web app propagates trace headers to the configured API.
+The web app propagates trace headers only to API paths that always carry a
+sign-in token, such as `/v1/users/me` and `/v1/lists`. On public requests the
+headers would force a CORS preflight, so browser and API traces for those are
+separate. WebDriver sessions send them everywhere (see Automated traffic).
 The browser skips initialization on Android and Auth0 callback loads.
 Both SDKs restrict request data and use explicit Sentry logs. Keep personal data and credentials out of exception messages
 and log arguments.
