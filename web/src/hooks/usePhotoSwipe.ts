@@ -5,7 +5,7 @@ import PhotoSwipe from 'photoswipe';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Photo } from '../lib/api';
 import { authenticatedPost, authenticatedPut, authenticatedDelete } from '../lib/api';
-import { invalidatePhotoQueries } from '../lib/queryInvalidation';
+import { updateRotatedPhoto } from '../lib/queryInvalidation';
 import { escapeHtml } from '../lib/escapeHtml';
 
 const API_BASE = import.meta.env.VITE_API_BASE as string;
@@ -378,7 +378,7 @@ export function usePhotoSwipe({ photos, initialIndex = 0, onClose, onPhotoRotate
                     pswp.refreshSlideContent(pswp.currSlide.index);
                   }
                   if (onPhotoRotated) onPhotoRotated(updatedPhoto);
-                  invalidatePhotoQueries(queryClient);
+                  await updateRotatedPhoto(queryClient, updatedPhoto);
                 } catch (error) {
                   console.error('Failed to rotate photo:', error);
                   toast.error('Failed to rotate photo. Please try again.');
@@ -433,7 +433,7 @@ export function usePhotoSwipe({ photos, initialIndex = 0, onClose, onPhotoRotate
                     pswp.refreshSlideContent(pswp.currSlide.index);
                   }
                   if (onPhotoRotated) onPhotoRotated(updatedPhoto);
-                  invalidatePhotoQueries(queryClient);
+                  await updateRotatedPhoto(queryClient, updatedPhoto);
                 } catch (error) {
                   console.error('Failed to rotate photo:', error);
                   toast.error('Failed to rotate photo. Please try again.');

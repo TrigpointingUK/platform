@@ -263,3 +263,65 @@ class TestUserRoutes:
         response = client.get(f"{V1}/users/{scene['member'].id}/log-timeline")
         assert response.status_code == 200, response.text
         assert len(response.json()) == 1
+
+
+class TestPhotosBeforeId:
+    """GET /v1/photos paged by photo ID, as the photo album uses it."""
+
+    @staticmethod
+    def _page(client: TestClient, query: str) -> dict:
+        response = client.get(f"{V1}/photos?{query}")
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def test_pages_follow_on_without_counting(
+        self, client: TestClient, db: Session, scene, count_queries
+    ):
+        log_id = int(scene["published"].id)
+        ids = [int(_photo(db, log_id, f"photo {i}").id) for i in range(4)]
+        newest_first = [*reversed(ids), int(scene["published_photo"].id)]
+        query = f"limit=2&include_total=false&log_id={log_id}"
+
+        with count_queries() as statements:
+            first = self._page(client, query)
+        assert not [s for s in statements if "count(" in s.lower()]
+        # A photo uploaded meanwhile doesn't move the later pages
+        _photo(db, log_id, "uploaded later")
+        second = self._page(client, first["links"]["next"].split("?")[1])
+        third = self._page(
+            client, f"{query}&before_id={second['pagination']['next_before_id']}"
+        )
+
+        pages = [first, second, third]
+        assert [p["id"] for page in pages for p in page["items"]] == newest_first
+        assert [page["pagination"]["has_more"] for page in pages] == [True, True, False]
+        assert [page["pagination"]["total"] for page in pages] == [None] * 3
+        assert third["pagination"]["next_before_id"] is None
+        assert third["links"]["next"] is None
+
+    def test_full_last_page_has_no_next(self, client: TestClient, db: Session, scene):
+        log_id = int(scene["published"].id)
+        _photo(db, log_id, "second")
+        page = self._page(client, f"limit=2&include_total=false&log_id={log_id}")
+        assert len(page["items"]) == 2
+        assert page["pagination"]["has_more"] is False
+
+    def test_leaves_out_draft_photos(self, client: TestClient, scene):
+        draft_id = int(scene["draft_photo"].id)
+        page = self._page(client, f"limit=100&before_id={draft_id + 1}")
+        ids = {item["id"] for item in page["items"]}
+        assert int(scene["published_photo"].id) in ids
+        assert draft_id not in ids
+
+    def test_paging_by_skip_is_unchanged(self, client: TestClient, scene):
+        page = self._page(client, f"limit=1&log_id={int(scene['published'].id)}")
+        assert page["pagination"] == {
+            "total": 1,
+            "limit": 1,
+            "offset": 0,
+            "has_more": False,
+        }
+
+    @pytest.mark.parametrize("before_id", ["0", "-1", "x", str(2**31)])
+    def test_rejects_an_invalid_id(self, client: TestClient, before_id):
+        assert client.get(f"{V1}/photos?before_id={before_id}").status_code == 422

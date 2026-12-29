@@ -101,19 +101,51 @@ def list_photos(
     user_id: int | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(10, ge=1, le=100),
+    before_id: int | None = Query(
+        None,
+        ge=1,
+        le=2**31 - 1,
+        description=(
+            "Return photos with a lower ID than this, as given by "
+            "`pagination.next_before_id`. Quick at any depth and unaffected by new "
+            "uploads, unlike `skip`. Implies `include_total=false`."
+        ),
+    ),
+    include_total: bool = Query(
+        True,
+        description=(
+            "Set to false to skip counting every match: `pagination.total` is then "
+            "null and `pagination.next_before_id` gives the next page's `before_id`."
+        ),
+    ),
     db: Session = Depends(get_db),
 ):
+    by_id = before_id is not None or not include_total
     items = tphoto_crud.list_photos_filtered(
-        db, trig_id=trig_id, log_id=log_id, user_id=user_id, skip=skip, limit=limit
+        db,
+        trig_id=trig_id,
+        log_id=log_id,
+        user_id=user_id,
+        skip=skip,
+        # One extra row shows whether there is another page
+        limit=limit + 1 if by_id else limit,
+        before_id=before_id,
     )
     # Photos on draft logs are left out of both the page and the total
-    if len(items) < limit and (items or skip == 0):
+    total: int | None
+    if by_id:
+        total = None
+        has_more = len(items) > limit
+        items = items[:limit]
+    elif len(items) < limit and (items or skip == 0):
         # A short, non-empty page is the last one, so the total is exact
         total = skip + len(items)
+        has_more = False
     else:
         total = tphoto_crud.count_photos_filtered(
             db, trig_id=trig_id, log_id=log_id, user_id=user_id
         )
+        has_more = (skip + len(items)) < total
 
     # Serialise with URLs populated
     result_items = []
@@ -155,7 +187,6 @@ def list_photos(
             }
         )
 
-    has_more = (skip + len(items)) < total
     base = "/v1/photos"
     params = [f"limit={limit}"]
     if trig_id is not None:
@@ -164,22 +195,43 @@ def list_photos(
         params.append(f"log_id={log_id}")
     if user_id is not None:
         params.append(f"user_id={user_id}")
-    self_link = base + "?" + "&".join(params + [f"skip={skip}"])
-    next_link = (
-        base + "?" + "&".join(params + [f"skip={skip + limit}"]) if has_more else None
-    )
-    prev_offset = max(skip - limit, 0)
-    prev_link = (
-        base + "?" + "&".join(params + [f"skip={prev_offset}"]) if skip > 0 else None
-    )
+    pagination: dict[str, int | bool | None] = {
+        "total": total,
+        "limit": limit,
+        "offset": skip,
+        "has_more": has_more,
+    }
+    if by_id:
+        # Only added in this mode, so clients that page by skip see no new field
+        next_before_id = int(items[-1].id) if has_more else None
+        pagination["next_before_id"] = next_before_id
+        params.append("include_total=false")
+        here = [f"before_id={before_id}"] if before_id is not None else []
+        if skip:
+            here.append(f"skip={skip}")
+        self_link = base + "?" + "&".join(params + here)
+        next_link = (
+            base + "?" + "&".join(params + [f"before_id={next_before_id}"])
+            if has_more
+            else None
+        )
+        prev_link = None
+    else:
+        self_link = base + "?" + "&".join(params + [f"skip={skip}"])
+        next_link = (
+            base + "?" + "&".join(params + [f"skip={skip + limit}"])
+            if has_more
+            else None
+        )
+        prev_offset = max(skip - limit, 0)
+        prev_link = (
+            base + "?" + "&".join(params + [f"skip={prev_offset}"])
+            if skip > 0
+            else None
+        )
     return {
         "items": result_items,
-        "pagination": {
-            "total": total,
-            "limit": limit,
-            "offset": skip,
-            "has_more": has_more,
-        },
+        "pagination": pagination,
         "links": {"self": self_link, "next": next_link, "prev": prev_link},
     }
 

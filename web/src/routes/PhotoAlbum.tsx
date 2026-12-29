@@ -1,24 +1,19 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useInView } from "react-intersection-observer";
-import { useQueryClient, InfiniteData } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import PhotoGrid from "../components/photos/PhotoGrid";
 import Spinner from "../components/ui/Spinner";
 import Button from "../components/ui/Button";
 import { useInfinitePhotos, PhotoViewMode } from "../hooks/useInfinitePhotos";
 import { clearHistory, getHistoryStats } from "../lib/photoHistory";
-import { Photo } from "../lib/api";
-
-interface PhotosResponse {
-  items: Photo[];
-  total: number;
-  pagination: {
-    has_more: boolean;
-    next_offset: number | null;
-  };
-}
 
 export default function PhotoAlbum() {
-  const [viewMode, setViewMode] = useState<PhotoViewMode>('unseen');
+  // Kept in the URL so that going back from a photo returns to the same list
+  const [searchParams, setSearchParams] = useSearchParams();
+  const viewMode: PhotoViewMode = searchParams.get('view') === 'all' ? 'all' : 'unseen';
+  const setViewMode = (mode: PhotoViewMode) =>
+    setSearchParams(mode === 'all' ? { view: 'all' } : {}, { replace: true });
   const [historyStats, setHistoryStats] = useState(getHistoryStats());
   const queryClient = useQueryClient();
 
@@ -27,6 +22,7 @@ export default function PhotoAlbum() {
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isFetchNextPageError,
     isLoading,
     error,
   } = useInfinitePhotos({ mode: viewMode });
@@ -40,23 +36,28 @@ export default function PhotoAlbum() {
   // Flatten all pages into a single array
   const allPhotos = data?.pages.flatMap((page) => page.items) || [];
 
-  // Auto-fetch when scrolling into view
+  // After a failed page, wait for the visitor to ask again
+  const canAutoFetch = hasNextPage && !isFetchingNextPage && !isFetchNextPageError;
+
+  // Auto-fetch when scrolling into view. Depends on data so that it runs after
+  // every page, even one that arrives too quickly to render as fetching.
   useEffect(() => {
-    if (inView && hasNextPage && !isFetchingNextPage) {
+    if (inView && canAutoFetch) {
       fetchNextPage();
     }
-  }, [inView, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [inView, canAutoFetch, data, fetchNextPage]);
 
   // Auto-fetch more pages if we have no photos but there are more pages available
   // This handles the case where all photos in current pages are filtered out
   useEffect(() => {
-    if (!isLoading && !isFetchingNextPage && hasNextPage && allPhotos.length === 0 && viewMode === 'unseen') {
+    if (canAutoFetch && allPhotos.length === 0 && viewMode === 'unseen') {
       fetchNextPage();
     }
-  }, [isLoading, isFetchingNextPage, hasNextPage, allPhotos.length, viewMode, fetchNextPage]);
-  
-  // Derive isSearching from conditions (no state needed)
-  const isSearching = !isLoading && isFetchingNextPage && allPhotos.length === 0 && viewMode === 'unseen';
+  }, [canAutoFetch, data, allPhotos.length, viewMode, fetchNextPage]);
+
+  // Still looking for photos that haven't been seen (no state needed)
+  const isSearching =
+    hasNextPage && !isFetchNextPageError && allPhotos.length === 0 && viewMode === 'unseen';
 
   // Update history stats periodically
   useEffect(() => {
@@ -69,41 +70,12 @@ export default function PhotoAlbum() {
   const handleClearHistory = () => {
     clearHistory();
     setHistoryStats(getHistoryStats());
-    // Invalidate queries to force refetch with cleared history
-    queryClient.invalidateQueries({ queryKey: ["photos", "infinite"] });
+    // Start again from the newest photo, without the old history
+    queryClient.resetQueries({ queryKey: ["photos", "infinite"] });
   };
 
-  // Handle photo rotation by updating the specific photo in the cache
-  const handlePhotoRotated = (updatedPhoto: Photo) => {
-    queryClient.setQueryData(
-      ["photos", "infinite", viewMode],
-      (oldData: InfiniteData<PhotosResponse> | undefined) => {
-        if (!oldData?.pages) return oldData;
-
-        return {
-          ...oldData,
-          pages: oldData.pages.map((page: PhotosResponse) => ({
-            ...page,
-            items: page.items.map((photo: Photo) =>
-              photo.id === updatedPhoto.id
-                ? {
-                    ...photo,
-                    photo_url: updatedPhoto.photo_url,
-                    icon_url: updatedPhoto.icon_url,
-                    width: updatedPhoto.width,
-                    height: updatedPhoto.height,
-                    icon_width: updatedPhoto.icon_width,
-                    icon_height: updatedPhoto.icon_height,
-                  }
-                : photo
-            ),
-          })),
-        };
-      }
-    );
-  };
-
-  if (error) {
+  // If only a later page failed, keep the photos already loaded
+  if (error && !data) {
     return (
       <>
         <title>Photo Album | TrigpointingUK</title>
@@ -119,6 +91,13 @@ export default function PhotoAlbum() {
       </>
     );
   }
+
+  const loadMoreError = isFetchNextPageError && !isFetchingNextPage && (
+    <div className="py-4 text-center">
+      <p className="text-red-600 dark:text-red-300 mb-4">Couldn't load more photos.</p>
+      <Button onClick={() => fetchNextPage()}>Try again</Button>
+    </div>
+  );
 
   return (
     <>
@@ -196,7 +175,6 @@ export default function PhotoAlbum() {
           <>
             <PhotoGrid
               photos={allPhotos}
-              onPhotoRotated={handlePhotoRotated}
             />
 
             {/* Load More Trigger */}
@@ -207,6 +185,7 @@ export default function PhotoAlbum() {
                   <p className="text-gray-600 dark:text-gray-400 mt-4">Loading more photos...</p>
                 </>
               )}
+              {loadMoreError}
               {!hasNextPage && allPhotos.length > 0 && (
                 <p className="text-gray-500 dark:text-gray-400">
                   You've reached the end! {allPhotos.length.toLocaleString()}{" "}
@@ -218,7 +197,8 @@ export default function PhotoAlbum() {
         )}
 
         {/* Empty State / Searching State */}
-        {!isLoading && !isSearching && allPhotos.length === 0 && (
+        {!isLoading && allPhotos.length === 0 && loadMoreError}
+        {!isLoading && !isSearching && !loadMoreError && allPhotos.length === 0 && (
           <div className="text-center py-12">
             <div className="text-6xl mb-4">📷</div>
             {viewMode === 'unseen' ? (

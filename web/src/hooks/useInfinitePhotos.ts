@@ -1,16 +1,36 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { getViewedRanges, isPhotoViewed, addViewedRange, calculateSmartSkip } from "../lib/photoHistory";
 import { useEffect, useRef } from "react";
+import {
+  addViewedRange,
+  getViewedRanges,
+  isPhotoViewed,
+  skipViewedRanges,
+  type PhotoRange,
+} from "../lib/photoHistory";
 import { Photo } from "../lib/api";
 
-interface PhotosResponse {
+const PAGE_SIZE = 24;
+
+/** How long a page is loaded before its photos count as seen. */
+const VIEWED_AFTER_MS = 2000;
+
+/** Where a page starts, and the history it is filtered by. */
+interface PhotoCursor {
+  /** Load photos with a lower ID than this, or the newest if null. */
+  beforeId: number | null;
+  /**
+   * Photos already seen when the album was opened, or null to read them now.
+   * Passed from page to page so that photos seen during this visit, which are
+   * added to the history as it goes, don't disappear from later pages.
+   */
+  viewed: PhotoRange[] | null;
+}
+
+export interface PhotoAlbumPage {
   items: Photo[];
-  total: number;
-  pagination: {
-    has_more: boolean;
-    next_offset: number | null;
-    smart_skip_offset?: number | null;
-  };
+  /** IDs this page covers, including any photos filtered out as seen. */
+  range: PhotoRange | null;
+  next: PhotoCursor | null;
 }
 
 export type PhotoViewMode = 'unseen' | 'all';
@@ -19,111 +39,80 @@ interface UseInfinitePhotosOptions {
   mode?: PhotoViewMode;
 }
 
+/**
+ * The photo album, newest first.
+ *
+ * Loaded pages are never refetched: in 'unseen' mode that would replace every
+ * photo on screen with ones not seen yet, and it costs a request per page. A
+ * rotated photo is updated in place by `updateRotatedPhoto`, and the album
+ * starts afresh when it is reset or has been closed for `gcTime`.
+ */
 export function useInfinitePhotos(options: UseInfinitePhotosOptions = {}) {
   const { mode = 'unseen' } = options;
-  const lastBatchRef = useRef<{ min: number; max: number } | null>(null);
-  const smartSkipCountRef = useRef<number>(0);
-  const MAX_SMART_SKIPS = 10;
 
-  const query = useInfiniteQuery<PhotosResponse>({
+  const query = useInfiniteQuery({
     queryKey: ["photos", "infinite", mode],
-    queryFn: async ({ pageParam = 0 }) => {
+    queryFn: async ({ pageParam, signal }): Promise<PhotoAlbumPage> => {
       const apiBase = import.meta.env.VITE_API_BASE as string;
+      const cursor = pageParam.beforeId === null ? "" : `&before_id=${pageParam.beforeId}`;
       const response = await fetch(
-        `${apiBase}/v1/photos?limit=24&skip=${pageParam}`
+        `${apiBase}/v1/photos?limit=${PAGE_SIZE}&include_total=false${cursor}`,
+        { signal }
       );
       if (!response.ok) {
         throw new Error("Failed to fetch photos");
       }
       const data = await response.json();
-      
-      let items = data.items || [];
-      const originalItems = data.items || [];
-      
-      // Filter out viewed photos if in 'unseen' mode
-      // Get fresh ranges each time to account for cleared history
-      let smartSkipOffset: number | null = null;
-      if (mode === 'unseen') {
-        const viewedRanges = getViewedRanges();
-        items = items.filter((photo: Photo) => 
-          !isPhotoViewed(photo.id, viewedRanges)
-        );
-        
-        // If all items were filtered out and we haven't exceeded skip limit, calculate smart skip
-        if (items.length === 0 && originalItems.length > 0 && smartSkipCountRef.current < MAX_SMART_SKIPS) {
-          const photoIds = originalItems.map((p: Photo) => p.id);
-          const batchMin = Math.min(...photoIds);
-          const batchMax = Math.max(...photoIds);
-          
-          smartSkipOffset = calculateSmartSkip(
-            pageParam as number,
-            batchMin,
-            batchMax,
-            viewedRanges
-          );
-          
-          if (smartSkipOffset !== null) {
-            smartSkipCountRef.current += 1;
-            console.log(`Smart skip attempt ${smartSkipCountRef.current}/${MAX_SMART_SKIPS}`);
-          }
-        } else if (items.length > 0) {
-          // Reset counter when we find unseen photos
-          smartSkipCountRef.current = 0;
-        } else if (smartSkipCountRef.current >= MAX_SMART_SKIPS) {
-          console.warn(`Reached max smart skip limit (${MAX_SMART_SKIPS}), stopping search`);
-        }
-      }
+      const photos: Photo[] = data.items || [];
+      const nextBeforeId: number | null = data.pagination?.next_before_id ?? null;
+      const viewed = pageParam.viewed ?? (mode === 'unseen' ? getViewedRanges() : []);
+      const ids = photos.map((photo) => photo.id);
 
-      // Track the range of photos in this batch (before filtering)
-      if (originalItems.length > 0) {
-        const photoIds = originalItems.map((p: Photo) => p.id);
-        const min = Math.min(...photoIds);
-        const max = Math.max(...photoIds);
-        lastBatchRef.current = { min, max };
-      }
-      
-      // Transform response to match expected format
       return {
-        items,
-        total: data.total || 0,
-        pagination: {
-          has_more: data.pagination?.has_more || false,
-          next_offset: data.pagination?.has_more 
-            ? (pageParam as number) + 24 
-            : null,
-          smart_skip_offset: smartSkipOffset,
-        },
+        items:
+          mode === 'unseen'
+            ? photos.filter((photo) => !isPhotoViewed(photo.id, viewed))
+            : photos,
+        range: ids.length > 0 ? { min: Math.min(...ids), max: Math.max(...ids) } : null,
+        next:
+          nextBeforeId === null
+            ? null
+            : { beforeId: skipViewedRanges(nextBeforeId, viewed), viewed },
       };
     },
-    initialPageParam: 0,
-    getNextPageParam: (lastPage) => {
-      // Prefer smart skip offset if available
-      if (lastPage.pagination.smart_skip_offset !== null && lastPage.pagination.smart_skip_offset !== undefined) {
-        return lastPage.pagination.smart_skip_offset;
-      }
-      return lastPage.pagination.next_offset;
-    },
+    initialPageParam: { beforeId: null, viewed: null } as PhotoCursor,
+    getNextPageParam: (lastPage) => lastPage.next,
+    staleTime: Infinity,
+    // Long enough to look at a photo, log or trig and come back to the same place
+    gcTime: 30 * 60 * 1000,
   });
 
-  // Update viewing history when photos are fetched
+  // Record each page as seen once it has been loaded for a moment
+  const pages = query.data?.pages;
+  const scheduledRef = useRef(new WeakSet<PhotoRange>());
+  const timersRef = useRef(new Set<ReturnType<typeof setTimeout>>());
+
   useEffect(() => {
-    if (query.data && lastBatchRef.current && mode === 'unseen') {
-      const { min, max } = lastBatchRef.current;
-      // Only mark as viewed if the range is reasonable (not marking entire database)
-      const rangeSize = max - min + 1;
-      if (rangeSize > 0 && rangeSize <= 100) {
-        // Add the range to history after a short delay (user has seen them)
-        const timeoutId = setTimeout(() => {
-          addViewedRange(min, max);
-        }, 2000); // Mark as viewed after 2 seconds
-        
-        return () => clearTimeout(timeoutId);
-      } else {
-        console.warn(`Skipping invalid photo range: ${min}-${max} (size: ${rangeSize})`);
-      }
+    if (mode !== 'unseen') return;
+    for (const { range } of pages ?? []) {
+      if (!range || scheduledRef.current.has(range)) continue;
+      scheduledRef.current.add(range);
+      const timer = setTimeout(() => {
+        timersRef.current.delete(timer);
+        addViewedRange(range.min, range.max);
+      }, VIEWED_AFTER_MS);
+      timersRef.current.add(timer);
     }
-  }, [query.data, mode]);
+  }, [pages, mode]);
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach(clearTimeout);
+      timers.clear();
+      scheduledRef.current = new WeakSet();
+    };
+  }, [mode]);
 
   return query;
 }
-

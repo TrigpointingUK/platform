@@ -5,10 +5,9 @@ import { Photo } from "../../lib/api";
 interface PhotoGridProps {
   photos: Photo[];
   onPhotoClick?: (photo: Photo) => void;
-  onPhotoRotated?: (updatedPhoto: Photo) => void;
 }
 
-export default function PhotoGrid({ photos, onPhotoClick, onPhotoRotated }: PhotoGridProps) {
+export default function PhotoGrid({ photos, onPhotoClick }: PhotoGridProps) {
   const navigate = useNavigate();
 
   if (!photos || photos.length === 0) {
@@ -35,7 +34,6 @@ export default function PhotoGrid({ photos, onPhotoClick, onPhotoRotated }: Phot
           key={photo.id}
           photo={photo}
           onClick={() => handlePhotoClick(photo)}
-          onPhotoRotated={onPhotoRotated}
         />
       ))}
     </div>

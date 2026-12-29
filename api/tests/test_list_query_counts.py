@@ -105,6 +105,7 @@ PHOTO_PATHS = [
     "/v1/users/{user}/photos?limit=50",
     "/v1/photos?limit=50&trig_id={trig}",
     "/v1/photos?limit=50&user_id={user}",
+    "/v1/photos?limit=50&include_total=false",
     "/v1/logs/{log}/photos?limit=50",
     "/v1/logs/{log}?include=photos",
     "/v1/trigs/{trig}/logs?include=photos&limit=50",

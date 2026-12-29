@@ -6,14 +6,13 @@ import { authenticatedPost, Photo } from "../../lib/api";
 import StarRating from "../ui/StarRating";
 import InteractiveStarRating from "../ui/InteractiveStarRating";
 import { usePhotoRating } from "../../hooks/usePhotoRating";
-import { invalidatePhotoQueries } from "../../lib/queryInvalidation";
+import { updateRotatedPhoto } from "../../lib/queryInvalidation";
 
 const API_BASE = import.meta.env.VITE_API_BASE as string;
 
 interface PhotoThumbnailProps {
   photo: Photo;
   onClick?: () => void;
-  onPhotoRotated?: (updatedPhoto: Photo) => void;
 }
 
 function formatWaypoint(trigId: number): string {
@@ -39,7 +38,6 @@ function isEmptyOrNone(value: string | undefined): boolean {
 export default function PhotoThumbnail({
   photo,
   onClick,
-  onPhotoRotated,
 }: PhotoThumbnailProps) {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
@@ -68,10 +66,7 @@ export default function PhotoThumbnail({
 
       toast.success("Photo rotated successfully");
 
-      if (onPhotoRotated) {
-        onPhotoRotated(response);
-      }
-      invalidatePhotoQueries(queryClient);
+      await updateRotatedPhoto(queryClient, response);
 
       setOptimisticRotation(0);
     } catch (err) {
@@ -89,6 +84,10 @@ export default function PhotoThumbnail({
 
   const isPublicDomain = photo.license === "Y";
 
+  // Reserve the photo's space, so the page doesn't move as photos load
+  const hasSize = photo.width > 0 && photo.height > 0;
+  const boxStyle = hasSize ? { aspectRatio: `${photo.width} / ${photo.height}` } : undefined;
+
   const userScore = rating?.user_score ?? 0;
   const avgScore = rating?.average_score ?? photo.average_score ?? null;
   const voteCount = rating?.vote_count ?? photo.vote_count ?? 0;
@@ -103,14 +102,19 @@ export default function PhotoThumbnail({
     >
       {/* Loading Placeholder */}
       {!loaded && !error && (
-        <div className="aspect-square flex items-center justify-center">
+        <div
+          className={`${hasSize ? "absolute inset-0" : "aspect-square"} flex items-center justify-center`}
+        >
           <div className="h-8 w-8 border-2 border-trig-green-600 border-t-transparent rounded-full animate-spin" />
         </div>
       )}
 
       {/* Error State */}
       {error && (
-        <div className="aspect-square flex items-center justify-center bg-gray-200 dark:bg-gray-700">
+        <div
+          style={boxStyle}
+          className={`${hasSize ? "" : "aspect-square"} flex items-center justify-center bg-gray-200 dark:bg-gray-700`}
+        >
           <span className="text-gray-400 dark:text-gray-500 text-sm">Failed to load</span>
         </div>
       )}
@@ -120,6 +124,8 @@ export default function PhotoThumbnail({
         <img
           src={photo.photo_url}
           alt={photo.caption}
+          width={hasSize ? photo.width : undefined}
+          height={hasSize ? photo.height : undefined}
           loading="lazy"
           onLoad={() => setLoaded(true)}
           onError={() => setError(true)}
