@@ -21,21 +21,36 @@ vi.mock('../../../components/lists/AddToListButton', () => ({
   ),
 }));
 
-vi.mock('../../../hooks/useAreasContaining', () => ({
-  useAreasContaining: vi.fn(() => ({
-    data: {
-      groups: [
-        {
-          areas: [
-            { id: 1, name: 'Test County', area_type: { name: 'County' } },
-            { id: 2, name: 'Test District', area_type: { name: 'District' } },
-          ],
-        },
+const mockFetch = vi.fn();
+vi.stubGlobal('fetch', mockFetch);
+
+const areasResponse = {
+  trig_id: 12345,
+  groups: [
+    {
+      area_type: { id: 1, code: 'county', name: 'County' },
+      areas: [
+        { id: 1, name: 'Test County', code: null, area_type: { id: 1, code: 'county', name: 'County' } },
       ],
     },
-    isLoading: false,
-  })),
-}));
+    {
+      area_type: { id: 2, code: 'district', name: 'District' },
+      areas: [
+        { id: 2, name: 'Test District', code: null, area_type: { id: 2, code: 'district', name: 'District' } },
+      ],
+    },
+  ],
+  total_areas: 2,
+};
+
+// Conditions are fetched too: leave them empty, so the fallbacks are used
+const mockAreas = (response: object) =>
+  mockFetch.mockImplementation(async (url) =>
+    /areas/.test(String(url)) ? response : { ok: true, json: async () => [] }
+  );
+
+const areaRequests = () =>
+  mockFetch.mock.calls.filter(([url]) => /areas/.test(String(url)));
 
 // Mock import.meta.env
 vi.stubGlobal('import', {
@@ -100,6 +115,7 @@ describe('TrigInfoSection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     queryClient.clear();
+    mockAreas({ ok: true, json: async () => areasResponse });
   });
 
   it('should render trig waypoint and name as a link', () => {
@@ -247,20 +263,40 @@ describe('TrigInfoSection', () => {
     expect(dropdownButton).not.toBeInTheDocument();
   });
 
-  it('should open dropdown when clicked', () => {
+  it('should fetch areas only once the dropdown is opened', async () => {
     const mockTrig = createMockTrig();
     renderWithProviders(<TrigInfoSection trig={mockTrig} />);
-    
+    expect(areaRequests()).toHaveLength(0);
+
     const dropdownButton = screen.getByRole('button', { name: /View Nearby Trigpoints/i });
     fireEvent.click(dropdownButton);
-    
+
+    // Usable straight away, while the areas load
     expect(screen.getByText('All nearby trigpoints')).toBeInTheDocument();
-    // "County" appears as area type in dropdown
-    const countyElements = screen.getAllByText('County');
-    expect(countyElements.length).toBeGreaterThanOrEqual(1);
-    // "Test County" appears both in the details section and in the dropdown
-    const testCountyElements = screen.getAllByText('Test County');
-    expect(testCountyElements.length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('Loading areas...')).toBeInTheDocument();
+
+    const areaLink = await screen.findByRole('link', { name: /District.*Test District/ });
+    expect(areaLink).toHaveAttribute('href', expect.stringContaining('areaId=2'));
+    expect(screen.getByRole('link', { name: /County.*Test County/ })).toBeInTheDocument();
+    expect(screen.queryByText('Loading areas...')).not.toBeInTheDocument();
+    expect(areaRequests()).toHaveLength(1);
+    expect(String(areaRequests()[0][0])).toMatch(/\/v1\/trigs\/12345\/areas$/);
+
+    // Reopening uses the areas already fetched
+    fireEvent.click(dropdownButton);
+    fireEvent.click(dropdownButton);
+    expect(screen.getByText('Test District')).toBeInTheDocument();
+    expect(areaRequests()).toHaveLength(1);
+  });
+
+  it('should still offer all nearby trigpoints if the areas fail to load', async () => {
+    mockAreas({ ok: false, status: 500 });
+    renderWithProviders(<TrigInfoSection trig={createMockTrig()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /View Nearby Trigpoints/i }));
+
+    expect(await screen.findByText("Couldn't load areas")).toBeInTheDocument();
+    expect(screen.getByText('All nearby trigpoints')).toBeInTheDocument();
   });
 
   it('should render map thumbnail image', () => {

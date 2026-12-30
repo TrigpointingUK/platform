@@ -39,6 +39,7 @@ from api.crud import trig as trig_crud
 from api.crud import trigstats as trigstats_crud
 from api.models.trig import Trig
 from api.models.trig_type import TrigCategory, TrigType
+from api.schemas.area import TrigAreasResponse
 from api.schemas.tphoto import TPhotoResponse
 from api.schemas.trig import (
     TrigAttrsData,
@@ -49,6 +50,7 @@ from api.schemas.trig import (
     TrigWithIncludes,
 )
 from api.services import rate_limiter
+from api.services.area_groups import group_areas_by_type
 from api.services.cache_service import (
     cache_get,
     cache_set,
@@ -1397,6 +1399,31 @@ def list_logs_for_trig(
 
 
 # removed POST /{trig_id}/logs to keep mutations on their resource endpoints
+
+
+# Not cached: the lookup is about as quick as reading Redis
+@router.get(
+    "/{trig_id}/areas",
+    response_model=TrigAreasResponse,
+    openapi_extra=openapi_lifecycle("beta", note="List areas containing a trig"),
+)
+def list_areas_for_trig(
+    trig_id: int,
+    _lc=lifecycle("beta"),
+    db: Session = Depends(get_db),
+):
+    """
+    List the areas a trigpoint is in, grouped by area type.
+
+    Faster than `GET /areas/containing` when the point is a trigpoint.
+    """
+    if trig_crud.get_trig_by_id(db, trig_id=trig_id) is None:
+        raise HTTPException(status_code=404, detail="Trigpoint not found")
+
+    areas = area_crud.get_areas_for_trig(db, trig_id=trig_id)
+    return TrigAreasResponse(
+        trig_id=trig_id, groups=group_areas_by_type(areas), total_areas=len(areas)
+    )
 
 
 @router.get(

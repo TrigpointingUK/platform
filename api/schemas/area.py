@@ -47,6 +47,16 @@ class AreasContainingResponse(BaseModel):
     total_areas: int = Field(..., description="Total number of areas found")
 
 
+class TrigAreasResponse(BaseModel):
+    """Response model for the areas a trigpoint is in."""
+
+    trig_id: int = Field(..., description="Trigpoint ID")
+    groups: list[AreaGroupResponse] = Field(
+        ..., description="Areas containing the trigpoint, grouped by type"
+    )
+    total_areas: int = Field(..., description="Total number of areas found")
+
+
 class AreaBoundaryResponse(BaseModel):
     """Response model for area boundary as GeoJSON."""
 

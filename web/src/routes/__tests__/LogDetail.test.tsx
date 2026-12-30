@@ -46,8 +46,8 @@ vi.mock('../../hooks/useDeleteLog', () => ({
   })),
 }));
 
-vi.mock('../../hooks/useAreasContaining', () => ({
-  useAreasContaining: vi.fn(() => ({
+vi.mock('../../hooks/useTrigAreas', () => ({
+  useTrigAreas: vi.fn(() => ({
     data: { groups: [] },
     isLoading: false,
   })),

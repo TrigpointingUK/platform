@@ -286,10 +286,8 @@ export default function Map() {
   const geojsonTrigs = useMemo(() => {
     if (!geojsonData) return [];
 
-    // Debug: log the structure we received
-    console.log("GeoJSON data keys:", Object.keys(geojsonData));
-
     const trigs: typeof allTrigsData = [];
+    const skippedIds: (number | undefined)[] = [];
 
     // Iterate through all selected statuses
     for (const statusId of selectedStatuses) {
@@ -300,13 +298,7 @@ export default function Map() {
       const collection = geojsonData[statusKey as keyof typeof geojsonData];
 
       // Check if collection exists and is a FeatureCollection (not a string or warning)
-      if (!collection || typeof collection === "string") {
-        console.log(
-          `Skipping ${statusKey} - not a collection:`,
-          typeof collection,
-        );
-        continue;
-      }
+      if (!collection || typeof collection === "string") continue;
 
       // Type guard: check it's a FeatureCollection with features array
       if (
@@ -319,18 +311,18 @@ export default function Map() {
         continue;
       }
 
-      console.log(
-        `Processing ${statusKey}: ${collection.features.length} features`,
-      );
-
       (collection.features as GeoJSONTrig[]).forEach((feature: GeoJSONTrig) => {
-        // Skip features with missing critical data
+        // Skip features with no ID or position. A position of exactly 0,0 means
+        // it was never recorded, but a longitude of 0 alone is the Greenwich
+        // meridian.
+        const [lon, lat] = feature.geometry?.coordinates ?? [];
         if (
           !feature.properties?.id ||
-          !feature.geometry?.coordinates?.[0] ||
-          !feature.geometry?.coordinates?.[1]
+          lon == null ||
+          lat == null ||
+          (lon === 0 && lat === 0)
         ) {
-          console.warn("Skipping feature with missing data:", feature);
+          skippedIds.push(feature.properties?.id);
           return;
         }
 
@@ -339,8 +331,8 @@ export default function Map() {
           waypoint: `TP${feature.properties.id.toString().padStart(4, "0")}`,
           name: feature.properties.name || "",
           condition: feature.properties.condition || "U",
-          wgs_lat: feature.geometry.coordinates[1].toString(),
-          wgs_long: feature.geometry.coordinates[0].toString(),
+          wgs_lat: lat.toString(),
+          wgs_long: lon.toString(),
           osgb_gridref: feature.properties.osgb_gridref || "",
           status_name: STATUS_DISPLAY_NAMES[statusId] || "",
           type_code: feature.properties.type_code,
@@ -349,6 +341,13 @@ export default function Map() {
           category_name: feature.properties.category_name,
         });
       });
+    }
+
+    if (skippedIds.length > 0) {
+      console.warn(
+        `Skipped ${skippedIds.length} trigpoint(s) with no ID or position:`,
+        skippedIds,
+      );
     }
 
     return trigs;
