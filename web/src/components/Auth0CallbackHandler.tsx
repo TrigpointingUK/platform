@@ -5,7 +5,7 @@ import { useAuth0 } from "@auth0/auth0-react";
 /**
  * Handles navigation after Auth0 redirect callback.
  * Must be inside Router context to use navigate().
- * 
+ *
  * This component checks for a saved return path in sessionStorage after Auth0
  * finishes loading. The return path is saved by onRedirectCallback in main.tsx.
  */
@@ -18,9 +18,15 @@ export default function Auth0CallbackHandler() {
     // Only check once after Auth0 finishes initial loading
     if (!isLoading && !hasChecked.current) {
       hasChecked.current = true;
-      
+
       // Check for saved return path (set by onRedirectCallback in main.tsx)
-      const savedReturnTo = sessionStorage.getItem('auth0_returnTo');
+      // sessionStorage can be null or blocked, and this runs on every page load
+      let savedReturnTo: string | null = null;
+      try {
+        savedReturnTo = sessionStorage.getItem('auth0_returnTo');
+      } catch {
+        // Then nothing was saved
+      }
       if (savedReturnTo) {
         console.log('Auth0CallbackHandler: navigating to saved returnTo:', savedReturnTo);
         sessionStorage.removeItem('auth0_returnTo');
@@ -39,4 +45,3 @@ export default function Auth0CallbackHandler() {
 
   return null;
 }
-

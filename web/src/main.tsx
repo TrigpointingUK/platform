@@ -1,3 +1,4 @@
+import "./lib/localStorageFallback"; // Must come first
 import { finishSentryLogin, rootErrorHandlers, sentryEnabled } from "./instrument";
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -133,4 +134,3 @@ ReactDOM.createRoot(document.getElementById("root")!, rootErrorHandlers).render(
     </ErrorBoundary>
   </React.StrictMode>
 );
-
