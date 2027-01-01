@@ -10,7 +10,7 @@ PyJWT==2.15.1
 python-multipart==0.0.37  # CVE-2026-42561 fix
 pydantic[email]==2.14.4
 pydantic-settings==2.16.4
-python-dotenv==1.2.4
+python-dotenv==1.2.5
 alembic==1.20.1
 
 # Testing dependencies
@@ -23,7 +23,7 @@ factory-boy==3.3.3
 
 # Auth0 dependencies
 requests==2.34.2
-boto3==1.45.6
+boto3==1.45.9
 types-requests==2.33.0.20261030
 
 # Redis/ElastiCache for token caching
