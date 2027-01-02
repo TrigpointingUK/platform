@@ -20,6 +20,11 @@ updates:
       opentelemetry:
         patterns:
           - "opentelemetry*"
+      # Each cadquery-ocp-novtk release pins the identical proxy version, so
+      # bumping either alone cannot be installed
+      cadquery-ocp:
+        patterns:
+          - "cadquery-ocp*"
       patch-updates:
         patterns:
           - "*"
@@ -30,7 +35,7 @@ updates:
           - "*"
         update-types:
           - "minor"
-    
+
   - package-ecosystem: "npm"
     directory: "/web"
     schedule:
@@ -66,7 +71,7 @@ updates:
           - "*"
         update-types:
           - "minor"
-    
+
   - package-ecosystem: "terraform"
     directory: "/terraform/staging"
     schedule:
