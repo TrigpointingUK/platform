@@ -420,10 +420,11 @@ def client(monkeypatch, db):
             try:
                 user_id = int(auth0_user_id.split("|")[1])
             except ValueError:
-                # Special case for auth0|admin - return any existing user
-                # (scope check handles admin authorization separately)
+                # Special case for auth0|admin - return the first user created
+                # (scope check handles admin authorization separately).
+                # Without the ordering, PostgreSQL can return any of the users.
                 if auth0_user_id == "auth0|admin":
-                    return db.query(UserModel).first()
+                    return db.query(UserModel).order_by(UserModel.id).first()
                 return None
 
             from api.crud.user import get_user_by_id
