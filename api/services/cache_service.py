@@ -5,10 +5,13 @@ Provides Redis client singleton, cache key generation, and pattern-based invalid
 Gracefully degrades when Redis is unavailable.
 """
 
+import fnmatch
 import hashlib
 import json
+import re
 import ssl
 import time
+import uuid
 from datetime import date, datetime
 from typing import Any, Optional
 from urllib.parse import urlparse
@@ -195,7 +198,7 @@ _CACHE_RESOURCES = frozenset("""
     """.split())
 _CACHE_SUBRESOURCES = frozenset("""
     area-breakdown badge export geojson index list log-timeline logged-trigs logs
-    map photos points site static trigs-{page}
+    map photos points site static total trigs-{page}
     """.split())
 
 
@@ -213,6 +216,55 @@ def _cache_family(key: str) -> str:
     if parts[-1] == "meta":
         family += ".meta"
     return family
+
+
+# Writes clear whole groups of entries, such as every list cached for one trig.
+# Searching Redis for them means walking every key, so each entry in a group
+# stores the group's token instead, and is only valid while that token is still
+# the current one. Deleting the token drops the whole group in one operation.
+# A token that expires or is evicted is replaced by a new random one, so losing
+# it can only cause a miss, never a stale hit.
+_PLAIN_SEGMENT = re.compile(r"[^*?\[\]]+")
+
+
+def _cache_group(key: str) -> Optional[str]:
+    """
+    The group a key belongs to: its first four segments, if it has more.
+
+    ``fastapi:production:trig:123:logs:v1`` is in ``fastapi:production:trig:123``.
+    Keys with nothing but parameters after the resource aren't in a group,
+    because nothing clears them separately.
+    """
+    parts = key.split(":")
+    if len(parts) < 5 or parts[0] != "fastapi" or parts[3].startswith("params_"):
+        return None
+    return ":".join(parts[:4])
+
+
+def _pattern_group(pattern: str) -> Optional[str]:
+    """The group a pattern covers exactly (``...:trig:123:*``), or None."""
+    if not pattern.endswith(":*") or not _PLAIN_SEGMENT.fullmatch(pattern[:-2]):
+        return None
+    group = pattern[:-2]
+    return group if _cache_group(f"{group}:x") == group else None
+
+
+def _token_key(group: str) -> str:
+    _, environment, resource, name = group.split(":")
+    return f"fastapi:{environment}:cachegroup:{resource}:{name}"
+
+
+def _token_for_write(client: redis.Redis, group: str, ttl: Optional[int]) -> str:
+    """Get or create a group's token, keeping it at least as long as the entry."""
+    token_key = _token_key(group)
+    pipe = client.pipeline()
+    pipe.set(token_key, uuid.uuid4().hex, nx=True, ex=ttl)
+    if ttl is None:
+        pipe.persist(token_key)
+    else:
+        pipe.expire(token_key, ttl, gt=True)
+    pipe.get(token_key)
+    return str(pipe.execute()[-1])
 
 
 def cache_get(key: str) -> tuple[Optional[Any], Optional[int]]:
@@ -233,10 +285,13 @@ def cache_get(key: str) -> tuple[Optional[Any], Optional[int]]:
     outcome = "error"
     size = None
     try:
-        # Use pipeline to get value and TTL atomically
+        # Use pipeline to get value, TTL and group token atomically
+        group = _cache_group(key)
         pipe = client.pipeline()
         pipe.get(key)
         pipe.ttl(key)
+        if group:
+            pipe.get(_token_key(group))
         results = pipe.execute()
 
         value = results[0]
@@ -249,6 +304,10 @@ def cache_get(key: str) -> tuple[Optional[Any], Optional[int]]:
         # Deserialize JSON
         try:
             data = json.loads(value)
+
+            if group and (results[2] is None or data.get("token") != results[2]):
+                outcome = "miss"  # cleared since it was stored
+                return None, None
 
             # Calculate age from TTL if available
             age = None
@@ -315,6 +374,9 @@ def cache_set(key: str, value: Any, ttl: Optional[int] = None) -> bool:
             "ttl": ttl,
             "cached_at": int(time.time()),
         }
+        group = _cache_group(key)
+        if group:
+            cache_data["token"] = _token_for_write(client, group, ttl)
 
         serialized = json.dumps(cache_data)
 
@@ -450,19 +512,18 @@ def cache_delete_pattern(pattern: str) -> int:
 
 def cache_delete_patterns_batched(patterns: list[str]) -> int:
     """
-    Delete cache keys matching multiple patterns in a single scan.
+    Clear cache entries matching any of the patterns.
 
-    More efficient than calling cache_delete_pattern multiple times,
-    especially over high-latency connections (e.g., SSM tunnels).
+    A pattern covering one group (``...:trig:123:*``) only needs the group's
+    token deleting. Anything else (``...:trigs:*``) needs every key scanned, so
+    keep those to rare admin changes.
 
     Args:
         patterns: List of Redis key patterns (e.g., ['trig:123:*', 'user:1:*'])
 
     Returns:
-        Total number of keys deleted, or -1 on error
+        Number of groups and single keys cleared, or -1 on error
     """
-    import fnmatch
-
     client = get_redis_client()
     if not client:
         return -1
@@ -471,44 +532,22 @@ def cache_delete_patterns_batched(patterns: list[str]) -> int:
         return 0
 
     try:
-        # Find the common prefix to narrow the scan
-        # All our patterns start with 'fastapi:{env}:' so use that
-        common_prefix = "fastapi:*"
+        groups = {p: _pattern_group(p) for p in patterns}
+        token_keys = sorted({_token_key(g) for g in groups.values() if g})
+        to_scan = [p for p, group in groups.items() if not group]
 
         deleted_count = 0
-        cursor = 0
-        keys_to_delete: list[str] = []
-
-        while True:
-            cursor, keys = client.scan(cursor, match=common_prefix, count=500)  # type: ignore[misc]
-
-            # Check each key against all patterns
-            for key in keys:
-                # decode_responses=True yields str, but the client stubs type
-                # scan() keys as bytes | str, so normalise defensively
-                key_str = key.decode() if isinstance(key, bytes) else key
-                for pattern in patterns:
-                    if fnmatch.fnmatch(key_str, pattern):
-                        keys_to_delete.append(key_str)
-                        break  # Don't match same key multiple times
-
-            # Delete in batches to avoid huge commands
-            if len(keys_to_delete) >= 100:
-                deleted_count += client.delete(*keys_to_delete)  # type: ignore[operator]
-                keys_to_delete = []
-
-            if cursor == 0:  # type: ignore[comparison-overlap]
-                break
-
-        # Delete any remaining keys
-        if keys_to_delete:
-            deleted_count += client.delete(*keys_to_delete)  # type: ignore[operator]
+        if token_keys:
+            deleted_count += client.delete(*token_keys)  # type: ignore[operator]
+        if to_scan:
+            deleted_count += _scan_and_delete(client, to_scan)
 
         logger.info(
             json.dumps(
                 {
                     "event": "cache_delete_patterns_batched",
                     "patterns_count": len(patterns),
+                    "scanned_patterns": len(to_scan),
                     "deleted_count": deleted_count,
                 }
             )
@@ -526,6 +565,31 @@ def cache_delete_patterns_batched(patterns: list[str]) -> int:
             )
         )
         return -1
+
+
+def _scan_and_delete(client: redis.Redis, patterns: list[str]) -> int:
+    """Delete keys matching any pattern, in one pass over the whole keyspace."""
+    matches = re.compile("|".join(fnmatch.translate(p) for p in patterns)).match
+    deleted_count = 0
+    cursor = 0
+    keys_to_delete: list[str] = []
+
+    while True:
+        cursor, keys = client.scan(cursor, match="fastapi:*", count=500)  # type: ignore[misc]
+        for key in keys:
+            # decode_responses=True yields str, but the client stubs type
+            # scan() keys as bytes | str, so normalise defensively
+            key_str = key.decode() if isinstance(key, bytes) else key
+            if matches(key_str):
+                keys_to_delete.append(key_str)
+
+        # Delete in batches to avoid huge commands
+        if keys_to_delete and (len(keys_to_delete) >= 100 or cursor == 0):
+            deleted_count += client.delete(*keys_to_delete)  # type: ignore[operator]
+            keys_to_delete = []
+
+        if cursor == 0:  # type: ignore[comparison-overlap]
+            return deleted_count
 
 
 def cache_flush_all() -> bool:

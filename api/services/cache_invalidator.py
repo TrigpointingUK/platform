@@ -39,18 +39,18 @@ def invalidate_patterns(patterns: List[str]) -> int:
     Automatically prefixes patterns with 'fastapi:{environment}:' to ensure
     we only invalidate this application's cache keys in this environment.
 
-    Uses batched deletion for efficiency over high-latency connections.
+    Patterns of the form 'resource:name:*' are cheap. Anything else scans every
+    key in Redis, so don't use one on a path members wait for.
 
     Args:
         patterns: List of Redis key patterns (e.g., ['trig:123:*', 'stats:site:*'])
 
     Returns:
-        Total number of keys deleted
+        Number of groups and single keys cleared
     """
     # Prefix all patterns with app name and environment
     prefixed_patterns = [_prefix_pattern(p) for p in patterns]
 
-    # Use batched deletion - single scan for all patterns
     total_deleted = cache_delete_patterns_batched(prefixed_patterns)
 
     if total_deleted < 0:

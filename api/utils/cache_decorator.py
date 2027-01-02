@@ -194,6 +194,9 @@ def cached(
             if cached_value is None:
                 result = await func(*args, **kwargs)
 
+                if not isinstance(result, Response):
+                    result = jsonable_encoder(result)
+
                 # Cache the result (unless bypassed)
                 if not bypass_cache:
                     # Serialize result for caching
@@ -213,8 +216,7 @@ def cached(
                                     )
                                 )
                         else:
-                            # Cache the result (convert to JSON-serializable format first)
-                            cache_set(cache_key, jsonable_encoder(result), ttl)
+                            cache_set(cache_key, result, ttl)
                             logger.debug(
                                 json.dumps(
                                     {
@@ -251,7 +253,7 @@ def cached(
                     if cache_control:
                         headers["Cache-Control"] = cache_control
                     return JSONResponse(
-                        content=jsonable_encoder(result),
+                        content=result,
                         headers=headers,
                     )
             else:
@@ -268,8 +270,9 @@ def cached(
                 if response is not None:
                     response.headers.update(headers)
                     return response
+                # Already plain JSON; encoding it again is slow for long lists
                 return JSONResponse(
-                    content=jsonable_encoder(cached_value),
+                    content=cached_value,
                     headers=headers,
                 )
 
@@ -360,6 +363,9 @@ def cached(
             if cached_value is None:
                 result = func(*args, **kwargs)
 
+                if not isinstance(result, Response):
+                    result = jsonable_encoder(result)
+
                 # Cache the result (unless bypassed)
                 if not bypass_cache:
                     # Serialize result for caching
@@ -379,8 +385,7 @@ def cached(
                                     )
                                 )
                         else:
-                            # Cache the result (convert to JSON-serializable format first)
-                            cache_set(cache_key, jsonable_encoder(result), ttl)
+                            cache_set(cache_key, result, ttl)
                             logger.debug(
                                 json.dumps(
                                     {
@@ -417,7 +422,7 @@ def cached(
                     if cache_control:
                         headers["Cache-Control"] = cache_control
                     return JSONResponse(
-                        content=jsonable_encoder(result),
+                        content=result,
                         headers=headers,
                     )
             else:
@@ -434,8 +439,9 @@ def cached(
                 if response is not None:
                     response.headers.update(headers)
                     return response
+                # Already plain JSON; encoding it again is slow for long lists
                 return JSONResponse(
-                    content=jsonable_encoder(cached_value),
+                    content=cached_value,
                     headers=headers,
                 )
 
