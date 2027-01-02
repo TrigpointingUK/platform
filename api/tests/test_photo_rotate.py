@@ -27,6 +27,15 @@ def _in_process_rate_limits(monkeypatch):
     rate_limiter._local_counts.clear()
 
 
+@pytest.fixture(autouse=True)
+def bucket_photo():
+    """What reading the original straight from S3 returns; None uses the URL."""
+    with patch(
+        "api.services.s3_service.S3Service.download_photo", return_value=None
+    ) as mock:
+        yield mock
+
+
 def seed_user_and_tlog(db: Session) -> tuple[User, TLog]:
     """Create test user and tlog with unique identifiers."""
     import uuid
@@ -142,6 +151,29 @@ def create_test_image() -> bytes:
 
 class TestPhotoRotate:
     """Test cases for photo rotation endpoint."""
+
+    def test_rotate_reads_our_own_photo_from_the_bucket(
+        self, client: TestClient, db: Session, bucket_photo, monkeypatch
+    ):
+        """A photo in our bucket isn't fetched back through the CDN."""
+        user, tlog = seed_user_and_tlog(db)
+        photo = create_sample_photo(db, tlog_id=int(tlog.id))
+        bucket_photo.return_value = create_test_image()
+        monkeypatch.setattr(settings, "PHOTOS_SERVER_ID", photo.server_id)
+
+        with patch("requests.get") as mock_get, patch(
+            "api.services.s3_service.S3Service.upload_photo_and_thumbnail_with_keys",
+            return_value=("000/P00001_r1.jpg", "000/I00001_r1.jpg"),
+        ):
+            resp = client.post(
+                f"{settings.API_V1_STR}/photos/{photo.id}/rotate",
+                json={"angle": 90},
+                headers={"Authorization": f"Bearer auth0_user_{user.id}"},
+            )
+
+        assert resp.status_code == 200
+        bucket_photo.assert_called_once_with("000/P00001.jpg")
+        mock_get.assert_not_called()
 
     def test_rotate_photo_success_90_degrees(self, client: TestClient, db: Session):
         """Test successful photo rotation by 90 degrees."""

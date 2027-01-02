@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReactNode } from 'react';
 import { useInfiniteLogs } from '../useInfiniteLogs';
@@ -97,5 +97,25 @@ describe('useInfiniteLogs', () => {
     expect(result.current.fetchStatus).toBe('idle');
     expect(mockFetch).not.toHaveBeenCalled();
     expect(authenticatedFetch).not.toHaveBeenCalled();
+  });
+
+  it('only asks for the total with the first page', async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ...emptyPage,
+        pagination: { total: 50, limit: 20, offset: 0, has_more: true },
+      }),
+    });
+    const { result } = renderHook(() => useInfiniteLogs(), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    await act(async () => {
+      await result.current.fetchNextPage();
+    });
+
+    const urls = mockFetch.mock.calls.map(([url]) => new URL(url as string).searchParams);
+    expect(urls[0].get('include_total')).toBeNull();
+    expect(urls[1].get('skip')).toBe('20');
+    expect(urls[1].get('include_total')).toBe('false');
   });
 });

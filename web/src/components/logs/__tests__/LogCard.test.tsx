@@ -256,7 +256,7 @@ describe('LogCard', () => {
       renderWithProviders(<LogCard log={mockLog} />);
 
       const avatarImg = document.querySelector(
-        'img[src*="trigpointinguk-avatars.s3.amazonaws.com"]'
+        'img[src*="avatars.trigpointing.uk"]'
       ) as HTMLImageElement;
       expect(avatarImg).not.toBeNull();
       expect(avatarImg.src).toContain('U00100.jpg');
@@ -267,7 +267,7 @@ describe('LogCard', () => {
       renderWithProviders(<LogCard log={logWithSmallId} />);
 
       const avatarImg = document.querySelector(
-        'img[src*="trigpointinguk-avatars"]'
+        'img[src*="avatars.trigpointing.uk"]'
       ) as HTMLImageElement;
       expect(avatarImg.src).toContain('U00007.jpg');
     });
@@ -276,7 +276,7 @@ describe('LogCard', () => {
       renderWithProviders(<LogCard log={mockLog} />);
 
       const avatarImg = document.querySelector(
-        'img[src*="trigpointinguk-avatars"]'
+        'img[src*="avatars.trigpointing.uk"]'
       ) as HTMLImageElement;
       expect(avatarImg.classList.contains('opacity-0')).toBe(true);
       expect(avatarImg.classList.contains('opacity-100')).toBe(false);
@@ -286,7 +286,7 @@ describe('LogCard', () => {
       renderWithProviders(<LogCard log={mockLog} />);
 
       const avatarImg = document.querySelector(
-        'img[src*="trigpointinguk-avatars"]'
+        'img[src*="avatars.trigpointing.uk"]'
       ) as HTMLImageElement;
       avatarImg.dispatchEvent(new Event('load'));
       expect(avatarImg.classList.contains('opacity-100')).toBe(true);
@@ -297,7 +297,7 @@ describe('LogCard', () => {
       renderWithProviders(<LogCard log={mockLog} />);
 
       const avatarImg = document.querySelector(
-        'img[src*="trigpointinguk-avatars"]'
+        'img[src*="avatars.trigpointing.uk"]'
       ) as HTMLImageElement;
       avatarImg.dispatchEvent(new Event('error'));
       expect(avatarImg.classList.contains('hidden')).toBe(true);
@@ -307,7 +307,7 @@ describe('LogCard', () => {
       renderWithProviders(<LogCard log={mockLog} />);
 
       const avatarImg = document.querySelector(
-        'img[src*="trigpointinguk-avatars"]'
+        'img[src*="avatars.trigpointing.uk"]'
       ) as HTMLImageElement;
       expect(avatarImg.alt).toBe('');
     });
@@ -317,7 +317,7 @@ describe('LogCard', () => {
       renderWithProviders(<LogCard log={logNoAvatar} />);
 
       const avatarImg = document.querySelector(
-        'img[src*="trigpointinguk-avatars"]'
+        'img[src*="avatars.trigpointing.uk"]'
       );
       expect(avatarImg).toBeNull();
     });
@@ -328,7 +328,7 @@ describe('LogCard', () => {
       renderWithProviders(<LogCard log={logNoField} />);
 
       const avatarImg = document.querySelector(
-        'img[src*="trigpointinguk-avatars"]'
+        'img[src*="avatars.trigpointing.uk"]'
       );
       expect(avatarImg).toBeNull();
     });

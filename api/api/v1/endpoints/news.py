@@ -28,7 +28,13 @@ router = APIRouter()
     openapi_extra=openapi_lifecycle("beta", note="Get current site news."),
 )
 # Scheduled and expiring items change without an edit, hence the short TTL
-@cached(resource_type="news", ttl=300)
+@cached(
+    resource_type="news",
+    ttl=300,
+    # Cloudflare's copy isn't cleared by an edit, so news changes take up to
+    # this long (plus the browser's minute) to show
+    cache_control="public, max-age=60, s-maxage=300",
+)
 def get_news(
     include_expired: bool = Query(
         False, description="Also return items that have expired"

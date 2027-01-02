@@ -20,7 +20,9 @@ router = APIRouter()
     openapi_extra=openapi_lifecycle("beta", note="List all condition codes"),
 )
 @cached(
-    resource_type="conditions", ttl=86400
+    resource_type="conditions",
+    ttl=86400,
+    cache_control="public, max-age=3600, s-maxage=86400",
 )  # 24 hours - conditions don't change often
 def list_conditions(
     _lc=lifecycle("beta"),

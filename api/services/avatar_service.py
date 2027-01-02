@@ -11,6 +11,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from api.core.config import settings
+from api.services.photo_storage import PhotoStorage
 from api.utils.image_limits import check_decode_limits, check_raw_limits
 
 logger = logging.getLogger(__name__)
@@ -42,7 +43,17 @@ class AvatarService:
 
     def get_public_url(self, user_id: int) -> str:
         key = self._generate_key(user_id)
-        return f"https://{self.bucket}.s3.amazonaws.com/{key}"
+        return f"{settings.AVATARS_BASE_URL}/{key}"
+
+    def _purge_cdn(self, user_id: int) -> None:
+        """Drop Cloudflare's copy, which is otherwise served for up to a day.
+
+        Only production holds a purge token for the avatar hostname's zone.
+        """
+        if settings.ENVIRONMENT.lower() == "production":
+            PhotoStorage.cloudflare_purge(
+                {"files": [self.get_public_url(user_id)]}, what="avatar"
+            )
 
     def validate_image(self, image_bytes: bytes) -> Tuple[bool, str]:
         """Validate that the uploaded file is an acceptable image for an avatar."""
@@ -148,6 +159,7 @@ class AvatarService:
             )
             url = self.get_public_url(user_id)
             logger.info(f"Uploaded avatar to S3: {key}")
+            self._purge_cdn(user_id)
             return url
         except (ClientError, BotoCoreError) as e:
             logger.error(f"S3 avatar upload failed: {e}")
@@ -164,6 +176,7 @@ class AvatarService:
         try:
             self.s3_client.delete_object(Bucket=self.bucket, Key=key)
             logger.info(f"Deleted avatar from S3: {key}")
+            self._purge_cdn(user_id)
             return True
         except (ClientError, BotoCoreError) as e:
             logger.error(f"Failed to delete avatar {key}: {e}")

@@ -17,6 +17,7 @@ import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useCanonical } from "../hooks/useCanonical";
 import { useNoIndex } from "../hooks/useNoIndex";
 import { requireAccessToken } from "../lib/api";
+import { avatarUrl as memberAvatarUrl } from "../lib/avatar";
 
 // Helper function to decode JWT payload
 interface JWTPayload {
@@ -197,7 +198,7 @@ export default function UserProfile() {
                     />
                   ) : user.has_avatar ? (
                     <img
-                      src={`https://trigpointinguk-avatars.s3.amazonaws.com/U${user.id.toString().padStart(5, "0")}.jpg`}
+                      src={memberAvatarUrl(user.id)}
                       alt={user.name}
                       className="w-20 h-20 rounded-full object-cover hidden"
                       onLoad={(e) => e.currentTarget.classList.remove("hidden")}

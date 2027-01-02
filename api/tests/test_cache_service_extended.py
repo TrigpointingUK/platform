@@ -6,6 +6,7 @@ import hashlib
 import json
 from unittest.mock import MagicMock, patch
 
+import pytest
 from redis.exceptions import RedisError
 
 from api.services.cache_service import (
@@ -250,6 +251,117 @@ class TestCacheDeletePatternsBatched:
             "api.services.cache_service.get_redis_client", return_value=mock_client
         ):
             assert cache_delete_patterns_batched(["*"]) == -1
+
+
+class FakeRedis:
+    """Just enough of Redis to follow entries and group tokens (TTLs ignored)."""
+
+    def __init__(self):
+        self.data = {}
+        self.scans = 0
+
+    def pipeline(self):
+        return FakePipeline(self)
+
+    def set(self, key, value, nx=False, ex=None):
+        if not (nx and key in self.data):
+            self.data[key] = value
+
+    def setex(self, key, ttl, value):
+        self.data[key] = value
+
+    def get(self, key):
+        return self.data.get(key)
+
+    def ttl(self, key):
+        return 60 if key in self.data else -2
+
+    def expire(self, key, ttl, gt=False):
+        pass
+
+    def persist(self, key):
+        pass
+
+    def delete(self, *keys):
+        return sum(self.data.pop(k, None) is not None for k in keys)
+
+    def scan(self, cursor, match=None, count=None):
+        self.scans += 1
+        return 0, list(self.data)
+
+
+class FakePipeline:
+    def __init__(self, client):
+        self.client = client
+        self.calls = []
+
+    def __getattr__(self, name):
+        return lambda *a, **k: self.calls.append((name, a, k))
+
+    def execute(self):
+        return [getattr(self.client, n)(*a, **k) for n, a, k in self.calls]
+
+
+class TestCacheGroups:
+    """Writes clear a group of entries without looking through every key."""
+
+    LOGS = "fastapi:test:trig:1:logs:v1"
+    MAP = "fastapi:test:trig:1:map:v1"
+    OTHER = "fastapi:test:trig:12:logs:v1"
+    NEWS = "fastapi:test:news:v1"
+
+    @pytest.fixture
+    def redis(self):
+        client = FakeRedis()
+        with patch("api.services.cache_service.get_redis_client", return_value=client):
+            yield client
+
+    def test_clears_only_its_group_without_a_scan(self, redis):
+        for key in (self.LOGS, self.MAP, self.OTHER):
+            cache_set(key, [1], 60)
+
+        cache_delete_patterns_batched(["fastapi:test:trig:1:*"])
+
+        assert cache_get(self.LOGS) == (None, None)
+        assert cache_get(self.MAP) == (None, None)
+        assert cache_get(self.OTHER)[0] == [1]
+        assert redis.scans == 0
+
+    def test_entries_from_before_a_clear_stay_cleared(self, redis):
+        cache_set(self.LOGS, ["old"], 60)
+        cache_set(self.MAP, ["old"], 60)
+        cache_delete_patterns_batched(["fastapi:test:trig:1:*"])
+
+        cache_set(self.LOGS, ["new"], 60)  # gives the group a new token
+
+        assert cache_get(self.LOGS)[0] == ["new"]
+        assert cache_get(self.MAP) == (None, None)
+
+    def test_entry_stored_by_an_older_version_is_a_miss(self, redis):
+        redis.data[self.LOGS] = json.dumps({"value": [1], "ttl": 60})
+        assert cache_get(self.LOGS) == (None, None)
+
+    def test_losing_a_token_is_a_miss_not_an_error(self, redis):
+        cache_set(self.LOGS, [1], 60)
+        redis.delete("fastapi:test:cachegroup:trig:1")
+        assert cache_get(self.LOGS) == (None, None)
+
+    def test_wider_patterns_still_scan(self, redis):
+        cache_set(self.LOGS, [1], 60)
+        cache_set(self.NEWS, [1], 60)
+        cache_delete_patterns_batched(["fastapi:test:trig:*", "fastapi:test:news:*"])
+        assert cache_get(self.LOGS) == (None, None)
+        assert cache_get(self.NEWS) == (None, None)
+        assert redis.scans == 1
+
+    def test_every_write_path_pattern_avoids_the_scan(self, redis):
+        from api.services import cache_invalidator as inv
+
+        inv.invalidate_log_caches(trig_id=1, user_id=2, log_id=3)
+        inv.invalidate_photo_caches(trig_id=1, user_id=2, log_id=3, photo_id=4)
+        inv.invalidate_user_caches(user_id=2)
+        inv.invalidate_trig_caches(trig_id=1)
+        assert redis.scans == 0
 
 
 class TestCacheFlushAll:

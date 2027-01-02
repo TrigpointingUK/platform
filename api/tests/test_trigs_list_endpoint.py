@@ -490,3 +490,46 @@ class TestListTrigsOnlyFoundAuthenticated:
         # Unlogged trigs should NOT be in results
         for trig in data["unlogged_trigs"]:
             assert trig.id not in our_item_ids
+
+
+class TestDistanceSortNearestFirst:
+    """Sorting by distance searches near the centre first, then everywhere."""
+
+    CENTRE = {"lat": "51.5", "lon": "-0.1"}
+
+    @pytest.fixture
+    def located_trigs(self, db: Session, seed_categories_types_trigs):
+        """The seeded trigs, listed nearest first but created furthest first."""
+        data = seed_categories_types_trigs
+        nearest_first = data["trigs"][2::-1]
+        for i, trig in enumerate(nearest_first):
+            trig.location = f"SRID=4326;POINT(-0.1 {51.5 + i * 0.01})"
+        db.commit()
+        return data["pillar_category"].code, [t.id for t in nearest_first]
+
+    def _ids(self, client: TestClient, **params) -> list[int]:
+        response = client.get(
+            f"{settings.API_V1_STR}/trigs", params={**self.CENTRE, **params}
+        )
+        assert response.status_code == 200
+        return [item["id"] for item in response.json()["items"]]
+
+    @pytest.mark.parametrize("radius_m", [0.0, 1500.0, 1e7, None])
+    def test_any_search_radius_gives_the_same_page(
+        self, client: TestClient, located_trigs, monkeypatch, radius_m
+    ):
+        """Too small a radius only costs a second query, never a missing trig."""
+        from api.crud import trig as trig_crud
+
+        category, expected = located_trigs
+        monkeypatch.setattr(trig_crud, "_nearest_radius_m", lambda *a: radius_m)
+
+        assert self._ids(client, categories=category, limit=2) == expected[:2]
+        assert self._ids(client, categories=category, limit=2, skip=2) == expected[2:]
+        assert self._ids(client, categories=category, limit=3) == expected
+
+    def test_radius_reaches_the_nearest_trigs(self, db: Session, located_trigs):
+        from api.crud import trig as trig_crud
+
+        radius_m = trig_crud._nearest_radius_m(db, 51.5, -0.1, 1)
+        assert radius_m is not None and radius_m >= 2200  # the furthest seeded

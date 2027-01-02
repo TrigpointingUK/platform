@@ -365,9 +365,10 @@ class PhotoStorage:
         base = self._public_base_url(db)
         host = urlparse(base).hostname if base else None
         if host:
-            self._cloudflare_purge({"hosts": [host]}, what=f"host {host}")
+            self.cloudflare_purge({"hosts": [host]}, what=f"host {host}")
 
-    def _cloudflare_purge(self, payload: dict, *, what: str) -> bool:
+    @staticmethod
+    def cloudflare_purge(payload: dict, *, what: str) -> bool:
         zone = settings.PHOTOS_CLOUDFLARE_ZONE_ID
         token = settings.PHOTOS_CLOUDFLARE_API_TOKEN
         if not zone or not token:
@@ -437,7 +438,7 @@ class PhotoStorage:
         urls = [f"{base}{k}" for k in keys]
         for i in range(0, len(urls), CLOUDFLARE_PURGE_BATCH):
             batch = urls[i : i + CLOUDFLARE_PURGE_BATCH]
-            self._cloudflare_purge({"files": batch}, what=f"{len(batch)} urls")
+            self.cloudflare_purge({"files": batch}, what=f"{len(batch)} urls")
 
     # ------------------------------------------------------------------ caches
 
@@ -448,7 +449,7 @@ class PhotoStorage:
             "stats:site:*",
             "photos:list:*",
             "logs:list:*",
-            "sitemap:photos*",
+            "sitemap:photos:*",
         }
         log_ids = set()
         for photo in photos:

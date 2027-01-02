@@ -140,6 +140,33 @@ def _center_geography(center_lat: float, center_lon: float):
     return cast(ST_SetSRID(ST_MakePoint(center_lon, center_lat), 4326), Geography)
 
 
+# Deeper pages than this sort every match: the area to search grows with the
+# offset until looking for it costs more than it saves
+NEAREST_MAX_ROWS = 100
+
+
+def _nearest_radius_m(
+    db: Session, center_lat: float, center_lon: float, rows: int
+) -> Optional[float]:
+    """
+    A radius in metres likely to hold the nearest ``rows`` trigs that match a filter.
+
+    Measured to the (20 x rows + 400)th nearest trig of any kind, which the
+    spatial index finds in a few milliseconds: pillars are outnumbered by other
+    marks in towns, so a smaller area often holds too few. Any radius is safe: if a page
+    sorted by distance fills up inside it, no trig outside can belong there.
+    """
+    centre = _center_geography(center_lat, center_lon)
+    nearest = (
+        select(ST_Distance(Trig.location, centre).label("distance_m"))
+        .order_by(Trig.location.op("<->")(centre))
+        .limit(20 * rows + 400)
+        .subquery()
+    )
+    radius = db.execute(select(func.max(nearest.c.distance_m))).scalar()
+    return float(radius) if radius is not None else None
+
+
 def _haversine_distance_m(center_lat: float, center_lon: float):
     """Great-circle distance in metres (SQLite fallback - no PostGIS)."""
     lat1_rad = func.radians(center_lat)
@@ -538,7 +565,31 @@ def list_trigs_filtered_with_distance(
         Trig.id.desc() if key == "id" and descending else Trig.id.asc()
     )
 
-    results = query.offset(skip).limit(limit).all()
+    results = None
+    if (
+        center_lat is not None
+        and center_lon is not None
+        and key == "distance"
+        and not descending
+        and not _is_sqlite(db)
+        and skip + limit <= NEAREST_MAX_ROWS
+        # These start from another table's short list of trigs, so searching
+        # around the centre first would only add work
+        and not (area_id or area_ids or county or in_list_ids or only_found_by_user_id)
+    ):
+        radius_m = _nearest_radius_m(db, center_lat, center_lon, skip + limit)
+        if radius_m is not None:
+            nearby = query.filter(
+                ST_DWithin(
+                    Trig.location, _center_geography(center_lat, center_lon), radius_m
+                )
+            )
+            results = nearby.offset(skip).limit(limit).all()
+            if len(results) < limit:
+                results = None  # too few matches nearby, so look everywhere
+
+    if results is None:
+        results = query.offset(skip).limit(limit).all()
     if has_centre:
         return [(row[0], row[1]) for row in results]
     return [(trig, None) for trig in results]

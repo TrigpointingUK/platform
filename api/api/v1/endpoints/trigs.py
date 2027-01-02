@@ -1187,7 +1187,7 @@ def list_trigs(
         ),
     ),
 )
-async def get_trig_map(
+def get_trig_map(
     trig_id: int,
     style: str = Query(
         "stretched53_default",

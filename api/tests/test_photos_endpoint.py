@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from api.core.config import settings
 from api.models.server import Server
 from api.models.tphoto import TPhoto
 from api.models.trig import Trig
@@ -589,14 +590,25 @@ class TestEvaluatePhoto:
 class TestRotatePhoto:
     """Tests for POST /v1/photos/{photo_id}/rotate."""
 
+    @pytest.mark.parametrize("in_our_bucket", [True, False])
     @patch("api.api.v1.endpoints.photos.requests.get")
     @patch("api.api.v1.endpoints.photos.S3Service")
     def test_rotate_photo_success(
-        self, mock_s3_class, mock_requests_get, client: TestClient, photo_test_data, db
+        self,
+        mock_s3_class,
+        mock_requests_get,
+        in_our_bucket,
+        client: TestClient,
+        photo_test_data,
+        db,
+        monkeypatch,
     ):
         """Any signed-in user, not only the owner, can rotate a photo."""
         photo = photo_test_data["photo"]
         other_user = photo_test_data["other_user"]
+        # Set explicitly: a local .env may differ from the default CI uses.
+        # The photo is on server 1; conftest also creates server 3.
+        monkeypatch.setattr(settings, "PHOTOS_SERVER_ID", 1 if in_our_bucket else 3)
 
         # Create mock image bytes
         test_image_bytes = create_test_image(800, 600)
@@ -609,6 +621,7 @@ class TestRotatePhoto:
 
         # Mock S3 service
         mock_s3 = MagicMock()
+        mock_s3.download_photo.return_value = test_image_bytes
         mock_s3.generate_revision_filename.side_effect = lambda f: "rev_" + f
         mock_s3.upload_photo_and_thumbnail_with_keys.return_value = (
             "rev_photo.jpg",
@@ -623,6 +636,8 @@ class TestRotatePhoto:
         )
 
         assert response.status_code == 200
+        assert mock_s3.download_photo.called is in_our_bucket
+        assert mock_requests_get.called is not in_our_bucket
         data = response.json()
 
         assert data["id"] == photo.id
@@ -654,9 +669,10 @@ class TestRotatePhoto:
         # Should return validation error
         assert response.status_code == 422
 
+    @patch("api.services.s3_service.S3Service.download_photo", return_value=None)
     @patch("api.api.v1.endpoints.photos.requests.get")
     def test_rotate_photo_download_failure(
-        self, mock_requests_get, client: TestClient, photo_test_data, db
+        self, mock_requests_get, _mock_download, client: TestClient, photo_test_data, db
     ):
         """Test rotation when photo download fails."""
         import requests

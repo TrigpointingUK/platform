@@ -61,11 +61,11 @@ def test_cache_hit_reports_only_family_and_serialized_size(
     monitored_cache, key, family
 ):
     client, metrics = monitored_cache
-    raw = json.dumps({"value": [], "ttl": 90})
+    raw = json.dumps({"value": [], "ttl": 90, "token": "t"})
     pipe = client.pipeline.return_value
-    pipe.execute.return_value = [raw, 60]
+    pipe.execute.return_value = [raw, 60, "t"]
     assert cache_get(key) == ([], 30)
-    pipe.get.assert_called_once_with(key)
+    assert pipe.get.call_args_list[0].args == (key,)
     pipe.ttl.assert_called_once_with(key)
     pipe.execute.assert_called_once()
     assert_measurements(metrics, family, "get", "hit", len(raw))
