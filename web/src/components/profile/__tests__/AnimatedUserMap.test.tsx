@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import AnimatedUserMap from "../AnimatedUserMap";
 import { ThemeProvider } from "../../../contexts/ThemeProvider";
@@ -368,6 +368,61 @@ describe("AnimatedUserMap", () => {
 
       // Should still show Play button (not Pause) after component mounts
       expect(screen.getByLabelText("Play")).toBeInTheDocument();
+    });
+  });
+
+  describe("long histories", () => {
+    // 3,000 logs, each on its own date
+    const longTimeline = Array.from({ length: 3000 }, (_, i) => ({
+      lat: 51 + (i % 50) / 10,
+      lon: -3 + (i % 30) / 10,
+      date: new Date(Date.UTC(2010, 0, 1 + i)).toISOString().slice(0, 10),
+      colour: "green" as const,
+    }));
+
+    beforeEach(() => {
+      mockUseUserLogTimeline.mockReturnValue({
+        data: longTimeline,
+        isLoading: false,
+        error: null,
+      });
+    });
+
+    it("only draws the newest dots once the older ones are on the map", async () => {
+      render(<AnimatedUserMap userId={123} autoPlay={false} />, { wrapper: createWrapper() });
+      await waitFor(() => expect(mockCanvasContext.drawImage).toHaveBeenCalled());
+
+      fireEvent.click(screen.getByLabelText("Skip to end"));
+      await waitFor(() => expect(screen.getByText("3000")).toBeInTheDocument());
+      // The first draw puts every dot on the map
+      expect(mockCanvasContext.fillRect.mock.calls.length).toBeGreaterThanOrEqual(3000);
+
+      mockCanvasContext.fillRect.mockClear();
+      fireEvent.click(screen.getByLabelText("Skip to end"));
+      await vi.advanceTimersByTimeAsync(500);
+      // Nothing is pulsing, so nothing is redrawn
+      expect(mockCanvasContext.fillRect.mock.calls.length).toBeLessThan(100);
+    });
+
+    it("plays the whole history in about 30 seconds", async () => {
+      vi.useFakeTimers();
+      render(<AnimatedUserMap userId={123} />, { wrapper: createWrapper() });
+
+      // One step at a time: each is scheduled when React renders the last
+      const play = async (seconds: number) => {
+        for (let ms = 0; ms < seconds * 1000; ms += 50) {
+          await act(async () => vi.advanceTimersByTimeAsync(50));
+        }
+      };
+      await play(1);
+      expect(screen.getByLabelText("Pause")).toBeInTheDocument();
+      mockCanvasContext.fillRect.mockClear();
+      await play(32);
+
+      expect(screen.getByText("3000")).toBeInTheDocument();
+      expect(screen.getByLabelText("Replay")).toBeInTheDocument();
+      // Redrawing every dot each frame would take millions
+      expect(mockCanvasContext.fillRect.mock.calls.length).toBeLessThan(200_000);
     });
   });
 

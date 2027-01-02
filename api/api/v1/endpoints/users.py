@@ -7,6 +7,7 @@ import io
 import json
 import os
 import time
+from collections import Counter
 from datetime import UTC
 from datetime import date as date_type
 from datetime import datetime, timedelta
@@ -25,10 +26,10 @@ from fastapi import (
     Response,
     UploadFile,
 )
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import HTTPBearer
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from api.api.deps import (
@@ -273,6 +274,77 @@ def create_user_from_auth0(
         raise HTTPException(status_code=500, detail="Failed to create user")
 
 
+def _user_breakdown(db: Session, *log_filters: Any) -> UserBreakdown:
+    """
+    Break down a member's logs: by the kinds of trig (each trig counted once) and
+    by the condition recorded (every log counted).
+
+    One query groups the trigs by every characteristic at once and the separate
+    totals are added up here, because finding a busy member's trigs is the slow part.
+    """
+    logged = select(user_crud.TLog.trig_id).where(*log_filters).distinct().subquery()
+    trig_groups = db.execute(
+        select(
+            Trig.current_use, Trig.historic_use, Trig.type_id, func.count().label("n")
+        )
+        .select_from(logged)
+        .join(Trig, Trig.id == logged.c.trig_id)
+        .group_by(Trig.current_use, Trig.historic_use, Trig.type_id)
+    ).all()
+
+    by_current_use: Counter[str] = Counter()
+    by_historic_use: Counter[str] = Counter()
+    trigs_by_type: Counter[int] = Counter()
+    for current_use, historic_use, type_id, n in trig_groups:
+        by_current_use[str(current_use)] += int(n)
+        by_historic_use[str(historic_use)] += int(n)
+        if type_id is not None:
+            trigs_by_type[int(type_id)] += int(n)
+
+    # Group types by category, most logged type first
+    categories: Dict[str, CategoryTypeBreakdown] = {}
+    type_rows = db.execute(
+        select(TrigType, TrigCategory)
+        .select_from(TrigType)
+        .join(TrigCategory, TrigType.category_id == TrigCategory.id)
+        .where(TrigType.id.in_(trigs_by_type))
+    ).all()
+    for trig_type, category in type_rows:
+        code = str(category.code)
+        if code not in categories:
+            categories[code] = CategoryTypeBreakdown(
+                category_code=code,
+                category_name=str(category.name),
+                sort_order=int(category.sort_order),
+                types=[],
+            )
+        categories[code].types.append(
+            TypeCount(
+                type_code=str(trig_type.code),
+                type_name=str(trig_type.name),
+                count=trigs_by_type[int(trig_type.id)],
+            )
+        )
+    for entry in categories.values():
+        entry.types.sort(key=lambda t: (-t.count, t.type_name))
+
+    condition_counts = {
+        str(condition): int(n)
+        for condition, n in db.execute(
+            select(user_crud.TLog.condition, func.count(user_crud.TLog.id))
+            .where(*log_filters)
+            .group_by(user_crud.TLog.condition)
+        )
+    }
+
+    return UserBreakdown(
+        by_current_use=dict(by_current_use),
+        by_historic_use=dict(by_historic_use),
+        by_type=sorted(categories.values(), key=lambda c: c.sort_order),
+        by_condition=get_condition_counts_by_description(condition_counts, db),
+    )
+
+
 @router.get(
     "/me",
     response_model=UserWithIncludes,
@@ -354,103 +426,8 @@ def get_current_user_profile(
             )
 
         if "breakdown" in tokens:
-            # Calculate breakdowns by trig characteristics (distinct trigpoints only)
-            by_current_use_raw = (
-                db.query(
-                    Trig.current_use, func.count(func.distinct(user_crud.TLog.trig_id))
-                )
-                .join(user_crud.TLog, user_crud.TLog.trig_id == Trig.id)
-                .filter(user_crud.TLog.user_id == current_user.id)
-                .group_by(Trig.current_use)
-                .all()
-            )
-            by_current_use: Dict[str, int] = {
-                str(use): int(count) for use, count in by_current_use_raw
-            }
-
-            by_historic_use_raw = (
-                db.query(
-                    Trig.historic_use, func.count(func.distinct(user_crud.TLog.trig_id))
-                )
-                .join(user_crud.TLog, user_crud.TLog.trig_id == Trig.id)
-                .filter(user_crud.TLog.user_id == current_user.id)
-                .group_by(Trig.historic_use)
-                .all()
-            )
-            by_historic_use: Dict[str, int] = {
-                str(use): int(count) for use, count in by_historic_use_raw
-            }
-
-            # Calculate breakdown by type grouped by category
-            by_type_raw = (
-                db.query(
-                    TrigCategory.code.label("category_code"),
-                    TrigCategory.name.label("category_name"),
-                    TrigCategory.sort_order.label("sort_order"),
-                    TrigType.code.label("type_code"),
-                    TrigType.name.label("type_name"),
-                    func.count(func.distinct(user_crud.TLog.trig_id)).label(
-                        "trig_count"
-                    ),
-                )
-                .select_from(Trig)
-                .join(user_crud.TLog, user_crud.TLog.trig_id == Trig.id)
-                .join(TrigType, Trig.type_id == TrigType.id)
-                .join(TrigCategory, TrigType.category_id == TrigCategory.id)
-                .filter(user_crud.TLog.user_id == current_user.id)
-                .group_by(
-                    TrigCategory.code,
-                    TrigCategory.name,
-                    TrigCategory.sort_order,
-                    TrigType.code,
-                    TrigType.name,
-                )
-                .all()
-            )
-
-            # Group by category and build the structured response
-            categories_dict: Dict[str, CategoryTypeBreakdown] = {}
-            for row in by_type_raw:
-                cat_code = str(row.category_code)
-                if cat_code not in categories_dict:
-                    categories_dict[cat_code] = CategoryTypeBreakdown(
-                        category_code=cat_code,
-                        category_name=str(row.category_name),
-                        sort_order=int(row.sort_order),
-                        types=[],
-                    )
-                categories_dict[cat_code].types.append(
-                    TypeCount(
-                        type_code=str(row.type_code),
-                        type_name=str(row.type_name),
-                        count=int(row.trig_count),
-                    )
-                )
-
-            # Sort types within each category by count descending
-            for cat in categories_dict.values():
-                cat.types.sort(key=lambda t: t.count, reverse=True)
-
-            # Sort categories by sort_order
-            by_type = sorted(categories_dict.values(), key=lambda c: c.sort_order)
-
-            # Calculate breakdown by log condition (all logs counted)
-            condition_counts_raw = (
-                db.query(user_crud.TLog.condition, func.count(user_crud.TLog.id))
-                .filter(user_crud.TLog.user_id == current_user.id)
-                .group_by(user_crud.TLog.condition)
-                .all()
-            )
-            condition_counts: Dict[str, int] = {
-                str(cond): int(count) for cond, count in condition_counts_raw
-            }
-            by_condition = get_condition_counts_by_description(condition_counts, db)
-
-            result.breakdown = UserBreakdown(
-                by_current_use=by_current_use,
-                by_historic_use=by_historic_use,
-                by_type=by_type,
-                by_condition=by_condition,
+            result.breakdown = _user_breakdown(
+                db, user_crud.TLog.user_id == current_user.id
             )
 
         if "prefs" in tokens:
@@ -1639,101 +1616,8 @@ def get_user(
         )
 
     if "breakdown" in tokens:
-        # Calculate breakdowns by trig characteristics (distinct trigpoints only)
-        by_current_use_raw = (
-            db.query(
-                Trig.current_use, func.count(func.distinct(user_crud.TLog.trig_id))
-            )
-            .join(user_crud.TLog, user_crud.TLog.trig_id == Trig.id)
-            .filter(user_crud.TLog.user_id == user_id, TLOG_NOT_DRAFT)
-            .group_by(Trig.current_use)
-            .all()
-        )
-        by_current_use: Dict[str, int] = {
-            str(use): int(count) for use, count in by_current_use_raw
-        }
-
-        by_historic_use_raw = (
-            db.query(
-                Trig.historic_use, func.count(func.distinct(user_crud.TLog.trig_id))
-            )
-            .join(user_crud.TLog, user_crud.TLog.trig_id == Trig.id)
-            .filter(user_crud.TLog.user_id == user_id, TLOG_NOT_DRAFT)
-            .group_by(Trig.historic_use)
-            .all()
-        )
-        by_historic_use: Dict[str, int] = {
-            str(use): int(count) for use, count in by_historic_use_raw
-        }
-
-        # Calculate breakdown by type grouped by category
-        by_type_raw = (
-            db.query(
-                TrigCategory.code.label("category_code"),
-                TrigCategory.name.label("category_name"),
-                TrigCategory.sort_order.label("sort_order"),
-                TrigType.code.label("type_code"),
-                TrigType.name.label("type_name"),
-                func.count(func.distinct(user_crud.TLog.trig_id)).label("trig_count"),
-            )
-            .select_from(Trig)
-            .join(user_crud.TLog, user_crud.TLog.trig_id == Trig.id)
-            .join(TrigType, Trig.type_id == TrigType.id)
-            .join(TrigCategory, TrigType.category_id == TrigCategory.id)
-            .filter(user_crud.TLog.user_id == user_id, TLOG_NOT_DRAFT)
-            .group_by(
-                TrigCategory.code,
-                TrigCategory.name,
-                TrigCategory.sort_order,
-                TrigType.code,
-                TrigType.name,
-            )
-            .all()
-        )
-
-        # Group by category and build the structured response
-        categories_dict: Dict[str, CategoryTypeBreakdown] = {}
-        for row in by_type_raw:
-            cat_code = str(row.category_code)
-            if cat_code not in categories_dict:
-                categories_dict[cat_code] = CategoryTypeBreakdown(
-                    category_code=cat_code,
-                    category_name=str(row.category_name),
-                    sort_order=int(row.sort_order),
-                    types=[],
-                )
-            categories_dict[cat_code].types.append(
-                TypeCount(
-                    type_code=str(row.type_code),
-                    type_name=str(row.type_name),
-                    count=int(row.trig_count),
-                )
-            )
-
-        # Sort types within each category by count descending
-        for cat in categories_dict.values():
-            cat.types.sort(key=lambda t: t.count, reverse=True)
-
-        # Sort categories by sort_order
-        by_type = sorted(categories_dict.values(), key=lambda c: c.sort_order)
-
-        # Calculate breakdown by log condition (all logs counted)
-        condition_counts_raw = (
-            db.query(user_crud.TLog.condition, func.count(user_crud.TLog.id))
-            .filter(user_crud.TLog.user_id == user_id, TLOG_NOT_DRAFT)
-            .group_by(user_crud.TLog.condition)
-            .all()
-        )
-        condition_counts: Dict[str, int] = {
-            str(cond): int(count) for cond, count in condition_counts_raw
-        }
-        by_condition = get_condition_counts_by_description(condition_counts, db)
-
-        result.breakdown = UserBreakdown(
-            by_current_use=by_current_use,
-            by_historic_use=by_historic_use,
-            by_type=by_type,
-            by_condition=by_condition,
+        result.breakdown = _user_breakdown(
+            db, user_crud.TLog.user_id == user_id, TLOG_NOT_DRAFT
         )
 
     return result
@@ -2425,6 +2309,7 @@ def get_user_map(
     ttl=7200,
     resource_id_param="user_id",
     subresource="log-timeline",
+    version="v2",
 )  # 2 hours - invalidated by log CRUD operations
 def get_user_log_timeline(
     user_id: int,
@@ -2486,4 +2371,6 @@ def get_user_log_timeline(
             }
         )
 
-    return result
+    # Returned ready-made: re-encoding a list this long is most of the work, and
+    # the cache stores a Response compressed and sends it back as it is
+    return JSONResponse(content=result)

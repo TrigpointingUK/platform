@@ -77,11 +77,86 @@ const FADE_OPACITY = 0.6; // Opacity for older dots
 /** Base delay between logs in ms (at 1x speed) */
 const BASE_DELAY = 50;
 
-interface DisplayedDot {
+/**
+ * Most steps in one playback, so 1x takes about 30 seconds at most. Members with
+ * more dates than this have several dates added per step; one date per step would
+ * take the busiest over two minutes.
+ */
+const MAX_STEPS = 600;
+
+interface Dot {
   x: number;
   y: number;
   colour: string;
-  addedAt: number; // Timestamp when dot was added
+}
+
+/** Dots added in one playback step, which pulse for PULSE_DURATION */
+interface Pulse {
+  from: number; // Index of the first dot added
+  addedAt: number;
+}
+
+/**
+ * The map with every dot that will not change again already drawn on it. Each
+ * frame then only draws the newest dots, however many logs a member has.
+ */
+interface SettledLayer {
+  canvas: HTMLCanvasElement;
+  dots: Dot[];
+  colours: (typeof MAP_COLOURS)["light"];
+  count: number; // Dots drawn so far
+}
+
+/** Recolour the map image on an offscreen canvas */
+function createColouredMap(
+  image: HTMLImageElement,
+  width: number,
+  height: number,
+  colour: string
+): HTMLCanvasElement {
+  const offscreen = document.createElement("canvas");
+  offscreen.width = width;
+  offscreen.height = height;
+  const offCtx = offscreen.getContext("2d");
+  if (!offCtx) return offscreen;
+
+  // Draw the map image
+  offCtx.drawImage(image, 0, 0, width, height);
+
+  // Use source-in to recolour just the opaque pixels
+  offCtx.globalCompositeOperation = "source-in";
+  offCtx.fillStyle = colour;
+  offCtx.fillRect(0, 0, width, height);
+
+  return offscreen;
+}
+
+/** Draw the sea, coastline and land, without any dots */
+function drawBaseMap(
+  ctx: CanvasRenderingContext2D,
+  image: HTMLImageElement,
+  width: number,
+  height: number,
+  colours: SettledLayer["colours"]
+) {
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = colours.sea;
+  ctx.fillRect(0, 0, width, height);
+
+  // Coastline (slightly expanded map in coastline colour)
+  if (colours.coastlineWidth > 0) {
+    const expand = colours.coastlineWidth * 2;
+    ctx.drawImage(
+      createColouredMap(image, width, height, colours.coastline),
+      -expand / 2,
+      -expand / 2,
+      width + expand,
+      height + expand
+    );
+  }
+
+  // Land on top
+  ctx.drawImage(createColouredMap(image, width, height, colours.land), 0, 0);
 }
 
 export default function AnimatedUserMap({
@@ -93,6 +168,8 @@ export default function AnimatedUserMap({
   const containerRef = useRef<HTMLDivElement>(null);
   const mapImageRef = useRef<HTMLImageElement | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
+  const settledRef = useRef<SettledLayer | null>(null);
+  const pulsesRef = useRef<Pulse[]>([]);
 
   // Theme
   const { resolvedTheme } = useTheme();
@@ -123,7 +200,6 @@ export default function AnimatedUserMap({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [speed, setSpeed] = useState(1);
   const [soundEnabled, setSoundEnabled] = useState(false);
-  const [displayedDots, setDisplayedDots] = useState<DisplayedDot[]>([]);
   const [currentDate, setCurrentDate] = useState<string | null>(null);
   const [mapLoaded, setMapLoaded] = useState(false);
   const [overlaysVisible, setOverlaysVisible] = useState(true);
@@ -177,14 +253,25 @@ export default function AnimatedUserMap({
   }, [timeline]);
 
   // Get unique dates in order
-  const orderedDates = useMemo(() => {
-    if (!timeline) return [];
-    const dates = new Set<string>();
-    for (const entry of timeline) {
-      dates.add(entry.date || "unknown");
+  const orderedDates = useMemo(() => Array.from(logsByDate.keys()), [logsByDate]);
+
+  // Every dot in the order it appears, and how many are showing once each date
+  // has been added
+  const { dots, dotCounts } = useMemo(() => {
+    const dots: Dot[] = [];
+    const dotCounts: number[] = [];
+    for (const entries of logsByDate.values()) {
+      for (const entry of entries) {
+        const { x, y } = latLonToScaledPixel(entry.lat, entry.lon, canvasWidth, height);
+        dots.push({ x, y, colour: getLogColourHex(entry.colour) });
+      }
+      dotCounts.push(dots.length);
     }
-    return Array.from(dates);
-  }, [timeline]);
+    return { dots, dotCounts };
+  }, [logsByDate, canvasWidth, height]);
+
+  // currentIndex dates have been added so far
+  const shownCount = currentIndex > 0 ? (dotCounts[currentIndex - 1] ?? dots.length) : 0;
 
   // Current year and month for display (e.g., "Nov 2024")
   const currentYearMonth = useMemo(() => {
@@ -237,159 +324,107 @@ export default function AnimatedUserMap({
     }
   }, [soundEnabled]);
 
-  // Create coloured version of map on an offscreen canvas
-  const createColouredMap = useCallback(
-    (
-      image: HTMLImageElement,
-      width: number,
-      height: number,
-      colour: string
-    ): HTMLCanvasElement => {
-      const offscreen = document.createElement("canvas");
-      offscreen.width = width;
-      offscreen.height = height;
-      const offCtx = offscreen.getContext("2d");
-      if (!offCtx) return offscreen;
-
-      // Draw the map image
-      offCtx.drawImage(image, 0, 0, width, height);
-
-      // Use source-in to recolour just the opaque pixels
-      offCtx.globalCompositeOperation = "source-in";
-      offCtx.fillStyle = colour;
-      offCtx.fillRect(0, 0, width, height);
-
-      return offscreen;
-    },
-    []
-  );
-
-  // Draw the map and dots
-  const draw = useCallback(() => {
+  // Draw the map and dots. Returns true while any dot is still pulsing.
+  const draw = useCallback((): boolean => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     const mapImage = mapImageRef.current;
 
-    if (!canvas || !ctx || !mapImage) return;
-
-    // Clear canvas and fill with sea colour
-    ctx.fillStyle = mapColours.sea;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Draw coastline (slightly expanded map in coastline colour)
-    if (mapColours.coastlineWidth > 0) {
-      const coastlineMap = createColouredMap(
-        mapImage,
-        canvas.width,
-        canvas.height,
-        mapColours.coastline
-      );
-      const expand = mapColours.coastlineWidth * 2;
-      ctx.drawImage(
-        coastlineMap,
-        -expand / 2,
-        -expand / 2,
-        canvas.width + expand,
-        canvas.height + expand
-      );
-    }
-
-    // Draw land on top
-    const landMap = createColouredMap(
-      mapImage,
-      canvas.width,
-      canvas.height,
-      mapColours.land
-    );
-    ctx.drawImage(landMap, 0, 0);
+    if (!canvas || !ctx || !mapImage) return false;
 
     const now = Date.now();
+    const pulses = pulsesRef.current.filter((p) => now - p.addedAt < PULSE_DURATION);
+    pulsesRef.current = pulses;
 
-    // Draw all dots
-    displayedDots.forEach((dot, index) => {
-      const age = now - dot.addedAt;
-      const isRecent = index >= displayedDots.length - HEAT_TRAIL_LENGTH;
-      const isPulsing = age < PULSE_DURATION;
+    // Dots older than both the trail and any pulse never change again
+    const trailStart = Math.max(0, shownCount - HEAT_TRAIL_LENGTH);
+    const settledCount = Math.min(trailStart, pulses[0]?.from ?? trailStart);
 
-      // Calculate size (pulse effect for new dots)
-      let size = DOT_SIZE;
-      if (isPulsing) {
-        const progress = age / PULSE_DURATION;
-        size = PULSE_SIZE - (PULSE_SIZE - DOT_SIZE) * progress;
+    let settled = settledRef.current;
+    if (
+      !settled ||
+      settled.dots !== dots ||
+      settled.colours !== mapColours ||
+      settled.count > settledCount
+    ) {
+      const layer = document.createElement("canvas");
+      layer.width = canvas.width;
+      layer.height = canvas.height;
+      const layerCtx = layer.getContext("2d");
+      if (!layerCtx) return false;
+      drawBaseMap(layerCtx, mapImage, layer.width, layer.height, mapColours);
+      settled = { canvas: layer, dots, colours: mapColours, count: 0 };
+      settledRef.current = settled;
+    }
+    if (settled.count < settledCount) {
+      const layerCtx = settled.canvas.getContext("2d");
+      if (!layerCtx) return false;
+      layerCtx.globalAlpha = FADE_OPACITY;
+      for (let i = settled.count; i < settledCount; i++) {
+        const dot = dots[i];
+        layerCtx.fillStyle = dot.colour;
+        layerCtx.fillRect(dot.x - DOT_SIZE / 2, dot.y - DOT_SIZE / 2, DOT_SIZE, DOT_SIZE);
       }
+      settled.count = settledCount;
+    }
 
-      // Calculate opacity (heat trail effect)
-      let opacity = isRecent ? 1 : FADE_OPACITY;
-      if (isPulsing) {
-        opacity = 1;
+    ctx.globalAlpha = 1;
+    ctx.drawImage(settled.canvas, 0, 0);
+
+    // Draw the trail and pulsing dots on top
+    let pulseIndex = -1;
+    for (let i = settledCount; i < shownCount; i++) {
+      const dot = dots[i];
+      while (pulseIndex + 1 < pulses.length && pulses[pulseIndex + 1].from <= i) {
+        pulseIndex++;
       }
+      const isPulsing = pulseIndex >= 0;
+      // 0 when just added, 1 once the pulse is over
+      const progress = isPulsing ? (now - pulses[pulseIndex].addedAt) / PULSE_DURATION : 1;
+      const size = PULSE_SIZE - (PULSE_SIZE - DOT_SIZE) * progress;
 
       // Draw dot as square
-      ctx.globalAlpha = opacity;
+      ctx.globalAlpha = isPulsing || i >= trailStart ? 1 : FADE_OPACITY;
       ctx.fillStyle = dot.colour;
-      ctx.fillRect(
-        dot.x - size / 2,
-        dot.y - size / 2,
-        size,
-        size
-      );
+      ctx.fillRect(dot.x - size / 2, dot.y - size / 2, size, size);
 
       // Add glow effect for pulsing dots
       if (isPulsing) {
-        ctx.globalAlpha = 0.3 * (1 - age / PULSE_DURATION);
-        ctx.fillRect(
-          dot.x - size,
-          dot.y - size,
-          size * 2,
-          size * 2
-        );
+        ctx.globalAlpha = 0.3 * (1 - progress);
+        ctx.fillRect(dot.x - size, dot.y - size, size * 2, size * 2);
       }
-    });
+    }
 
     ctx.globalAlpha = 1;
-  }, [displayedDots, mapColours, createColouredMap]);
+    return pulses.length > 0;
+  }, [dots, shownCount, mapColours]);
 
-  // Redraw when dots change or theme changes
+  // Redraw when anything changes, then on every frame until the pulses finish
   useEffect(() => {
-    if (mapLoaded) {
-      draw();
-    }
-  }, [draw, mapLoaded, displayedDots, mapColours]);
+    if (!mapLoaded) return;
 
-  // Animation loop - process next batch of logs
+    let animationId = 0;
+    const animate = () => {
+      if (draw()) {
+        animationId = requestAnimationFrame(animate);
+      }
+    };
+    animate();
+
+    return () => cancelAnimationFrame(animationId);
+  }, [draw, mapLoaded]);
+
+  // Add the next date's logs, or several dates' for a long history
+  const datesPerStep = Math.ceil(orderedDates.length / MAX_STEPS);
   const processNextBatch = useCallback(() => {
-    if (!timeline || currentIndex >= orderedDates.length) {
-      return false; // Signal completion
-    }
+    const nextIndex = Math.min(currentIndex + datesPerStep, orderedDates.length);
+    if (nextIndex <= currentIndex) return;
 
-    const dateKey = orderedDates[currentIndex];
-    const logsForDate = logsByDate.get(dateKey) || [];
-
-    // Add all dots for this date
-    const newDots: DisplayedDot[] = logsForDate.map((entry) => {
-      const pixel = latLonToScaledPixel(
-        entry.lat,
-        entry.lon,
-        canvasWidth,
-        height
-      );
-      return {
-        x: pixel.x,
-        y: pixel.y,
-        colour: getLogColourHex(entry.colour),
-        addedAt: Date.now(),
-      };
-    });
-
-    if (newDots.length > 0) {
-      setDisplayedDots((prev) => [...prev, ...newDots]);
-      setCurrentDate(dateKey);
-      playTick();
-    }
-
-    setCurrentIndex((prev) => prev + 1);
-    return true; // More to process
-  }, [timeline, currentIndex, orderedDates, logsByDate, canvasWidth, height, playTick]);
+    pulsesRef.current.push({ from: shownCount, addedAt: Date.now() });
+    setCurrentDate(orderedDates[nextIndex - 1]);
+    setCurrentIndex(nextIndex);
+    playTick();
+  }, [currentIndex, datesPerStep, orderedDates, shownCount, playTick]);
 
   // Animation timer
   useEffect(() => {
@@ -426,32 +461,6 @@ export default function AnimatedUserMap({
     };
   }, [isComplete, startOverlayFade]);
 
-  // Continuous redraw for pulse animations
-  useEffect(() => {
-    if (!mapLoaded) return;
-
-    let animationId: number;
-    const animate = () => {
-      draw();
-      animationId = requestAnimationFrame(animate);
-    };
-
-    // Only run animation loop when there are recent dots
-    const hasRecentDots = displayedDots.some(
-      (dot) => Date.now() - dot.addedAt < PULSE_DURATION
-    );
-
-    if (hasRecentDots || isPlaying) {
-      animationId = requestAnimationFrame(animate);
-    }
-
-    return () => {
-      if (animationId) {
-        cancelAnimationFrame(animationId);
-      }
-    };
-  }, [draw, displayedDots, isPlaying, mapLoaded]);
-
   // Auto-play on mount - using a ref to track if we've already started
   const hasAutoPlayed = useRef(false);
   useEffect(() => {
@@ -462,14 +471,19 @@ export default function AnimatedUserMap({
     }
   }, [autoPlay, timeline, mapLoaded, isComplete]);
 
+  // Show the logs from the first `count` dates straight away, without a pulse
+  const showDates = useCallback((count: number, date: string | null) => {
+    pulsesRef.current = [];
+    setCurrentIndex(count);
+    setCurrentDate(date);
+  }, []);
+
   // Handlers
   const handlePlayPause = () => {
     cancelOverlayFade(); // Show overlays when user interacts
     if (isComplete) {
       // Reset and play
-      setDisplayedDots([]);
-      setCurrentIndex(0);
-      setCurrentDate(null);
+      showDates(0, null);
       setIsComplete(false);
       setIsPlaying(true);
     } else {
@@ -479,9 +493,7 @@ export default function AnimatedUserMap({
 
   const handleReplay = () => {
     cancelOverlayFade(); // Show overlays when user interacts
-    setDisplayedDots([]);
-    setCurrentIndex(0);
-    setCurrentDate(null);
+    showDates(0, null);
     setIsComplete(false);
     setIsPlaying(true);
   };
@@ -498,30 +510,7 @@ export default function AnimatedUserMap({
     const progress = x / rect.width;
     const targetIndex = Math.floor(progress * orderedDates.length);
 
-    // Rebuild dots up to target index
-    const newDots: DisplayedDot[] = [];
-    for (let i = 0; i <= targetIndex && i < orderedDates.length; i++) {
-      const dateKey = orderedDates[i];
-      const logsForDate = logsByDate.get(dateKey) || [];
-      for (const entry of logsForDate) {
-        const pixel = latLonToScaledPixel(
-          entry.lat,
-          entry.lon,
-          canvasWidth,
-          height
-        );
-        newDots.push({
-          x: pixel.x,
-          y: pixel.y,
-          colour: getLogColourHex(entry.colour),
-          addedAt: Date.now() - PULSE_DURATION, // Don't pulse
-        });
-      }
-    }
-
-    setDisplayedDots(newDots);
-    setCurrentIndex(targetIndex + 1);
-    setCurrentDate(orderedDates[targetIndex] || null);
+    showDates(Math.min(targetIndex + 1, orderedDates.length), orderedDates[targetIndex] || null);
     setIsComplete(targetIndex >= orderedDates.length - 1);
     setIsPlaying(false);
   };
@@ -535,34 +524,11 @@ export default function AnimatedUserMap({
       // Clamp to valid range
       const clampedIndex = Math.max(0, Math.min(targetIndex, orderedDates.length - 1));
 
-      // Rebuild dots up to target index
-      const newDots: DisplayedDot[] = [];
-      for (let i = 0; i <= clampedIndex && i < orderedDates.length; i++) {
-        const dateKey = orderedDates[i];
-        const logsForDate = logsByDate.get(dateKey) || [];
-        for (const entry of logsForDate) {
-          const pixel = latLonToScaledPixel(
-            entry.lat,
-            entry.lon,
-            canvasWidth,
-            height
-          );
-          newDots.push({
-            x: pixel.x,
-            y: pixel.y,
-            colour: getLogColourHex(entry.colour),
-            addedAt: Date.now() - PULSE_DURATION, // Don't pulse
-          });
-        }
-      }
-
-      setDisplayedDots(newDots);
-      setCurrentIndex(clampedIndex + 1);
-      setCurrentDate(overrideDate || orderedDates[clampedIndex] || null);
+      showDates(clampedIndex + 1, overrideDate || orderedDates[clampedIndex] || null);
       setIsComplete(clampedIndex >= orderedDates.length - 1);
       setIsPlaying(false);
     },
-    [timeline, orderedDates, logsByDate, canvasWidth, height]
+    [timeline, orderedDates, showDates]
   );
 
   // Skip by year (direction: -1 for back, +1 for forward)
@@ -613,15 +579,13 @@ export default function AnimatedUserMap({
           jumpToIndex(targetIdx, targetDateKey);
         } else {
           // Target is before all logs, show no dots but display target date
-          setDisplayedDots([]);
-          setCurrentIndex(0);
-          setCurrentDate(targetDateKey);
+          showDates(0, targetDateKey);
           setIsComplete(false);
           setIsPlaying(false);
         }
       }
     },
-    [orderedDates, currentDate, jumpToIndex]
+    [orderedDates, currentDate, jumpToIndex, showDates]
   );
 
   // Skip by month (direction: -1 for back, +1 for forward)
@@ -664,9 +628,7 @@ export default function AnimatedUserMap({
           jumpToIndex(targetIdx, targetDateKey);
         } else {
           // No logs before target, show no dots but display target date
-          setDisplayedDots([]);
-          setCurrentIndex(0);
-          setCurrentDate(targetDateKey);
+          showDates(0, targetDateKey);
           setIsComplete(false);
           setIsPlaying(false);
         }
@@ -684,15 +646,13 @@ export default function AnimatedUserMap({
           jumpToIndex(targetIdx, targetDateKey);
         } else {
           // Target is before all logs, show no dots but display target date
-          setDisplayedDots([]);
-          setCurrentIndex(0);
-          setCurrentDate(targetDateKey);
+          showDates(0, targetDateKey);
           setIsComplete(false);
           setIsPlaying(false);
         }
       }
     },
-    [orderedDates, currentDate, jumpToIndex]
+    [orderedDates, currentDate, jumpToIndex, showDates]
   );
 
   // Skip to end (present day / most recent log)
@@ -779,7 +739,7 @@ export default function AnimatedUserMap({
         className="absolute top-3 right-3 bg-black/60 text-white px-3 py-1 rounded-md text-sm transition-opacity duration-[2000ms]"
         style={{ opacity: overlaysVisible ? 1 : 0 }}
       >
-        <span className="font-bold">{displayedDots.length}</span>
+        <span className="font-bold">{shownCount}</span>
         <span className="text-gray-300"> / {timeline.length} logs</span>
       </div>
 
