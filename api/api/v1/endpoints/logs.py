@@ -7,7 +7,7 @@ Only PATCH (no PUT). DELETE is hard-delete for logs and soft-deletes their photo
 import math
 from datetime import date as date_type
 from itertools import chain
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import sentry_sdk
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
@@ -24,6 +24,7 @@ from api.models.user import TLog as TLogModel
 from api.models.user import User
 from api.schemas.tlog import TLogCreate, TLogResponse, TLogUpdate, TLogWithIncludes
 from api.schemas.tphoto import TPhotoResponse
+from api.services.cache_service import cache_get, cache_set, generate_cache_key
 from api.services.coordinate_service import convert_osgb_to_wgs84
 from api.services.photo_storage import forget_opengraph_cards, hide_deleted_photos
 from api.utils.cache_decorator import cached
@@ -166,6 +167,27 @@ def enrich_logs_with_names(
     return result
 
 
+# Counting a large share of all logs takes about 300 ms, and every new log clears
+# the cached pages. Totals in the thousands can lag a few minutes, so they are
+# cached separately, under a key that log writes leave alone.
+LOGS_TOTAL_TTL = 600
+
+
+def _count_logs_cached(db: Session, log_filters: dict[str, Any]) -> int:
+    """Count logs matching the filters, reusing a count up to 10 minutes old."""
+    key = generate_cache_key(
+        "logs",
+        subresource="total",
+        params={k: str(v) for k, v in log_filters.items() if v is not None},
+    )
+    cached_total, _age = cache_get(key)
+    if isinstance(cached_total, int):
+        return cached_total
+    total = tlog_crud.count_logs_filtered(db, **log_filters)
+    cache_set(key, total, LOGS_TOTAL_TTL)
+    return total
+
+
 @router.get("", openapi_extra=openapi_lifecycle("beta"))
 @cached(
     resource_type="logs", ttl=3600, subresource="list", vary_on_user=True
@@ -218,6 +240,13 @@ def list_logs(
     mode: Optional[str] = Query(
         None,
         description="Special fetch mode. 'recent' returns all logs from today/yesterday with a minimum of `limit` rows.",
+    ),
+    include_total: bool = Query(
+        True,
+        description=(
+            "Set to false to skip counting every match: `pagination.total` is then "
+            "null. `pagination.has_more` is always exact."
+        ),
     ),
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
@@ -279,12 +308,11 @@ def list_logs(
                                 ),
                             ).model_dump(by_alias=True)
                         )
-        total = len(items)
         return {
             "items": items_serialized,
             "pagination": {
-                "total": total,
-                "limit": total,
+                "total": len(items),
+                "limit": len(items),
                 "offset": 0,
                 "has_more": False,
             },
@@ -318,37 +346,41 @@ def list_logs(
     if only_found and current_user:
         only_found_by_user_id = int(current_user.id)
 
+    log_filters: dict[str, Any] = {
+        "trig_id": trig_id,
+        "user_id": user_id,
+        "center_lat": lat,
+        "center_lon": lon,
+        "max_km": max_km,
+        "category_codes": parsed_groups,
+        "area_id": area_id,
+        "from_date": from_date,
+        "to_date": to_date,
+        "exclude_found_by_user_id": exclude_found_by_user_id,
+        "only_found_by_user_id": only_found_by_user_id,
+    }
     items = tlog_crud.list_logs_filtered(
         db,
-        trig_id=trig_id,
-        user_id=user_id,
         order=order,
         skip=skip,
-        limit=limit,
-        center_lat=lat,
-        center_lon=lon,
-        max_km=max_km,
-        category_codes=parsed_groups,
-        area_id=area_id,
-        from_date=from_date,
-        to_date=to_date,
-        exclude_found_by_user_id=exclude_found_by_user_id,
-        only_found_by_user_id=only_found_by_user_id,
+        limit=limit + 1,  # the extra row shows whether there is another page
+        **log_filters,
     )
-    total = tlog_crud.count_logs_filtered(
-        db,
-        trig_id=trig_id,
-        user_id=user_id,
-        center_lat=lat,
-        center_lon=lon,
-        max_km=max_km,
-        category_codes=parsed_groups,
-        area_id=area_id,
-        from_date=from_date,
-        to_date=to_date,
-        exclude_found_by_user_id=exclude_found_by_user_id,
-        only_found_by_user_id=only_found_by_user_id,
-    )
+    has_more = len(items) > limit
+    items = items[:limit]
+
+    total: Optional[int]
+    if not include_total:
+        total = None
+    elif not has_more and (items or skip == 0):
+        total = skip + len(items)  # this is the last page
+    elif trig_id is not None or user_id is not None:
+        total = tlog_crud.count_logs_filtered(db, **log_filters)
+    else:
+        total = _count_logs_cached(db, log_filters)
+        if has_more:
+            # A count cached before the newest logs must not contradict the page
+            total = max(total, skip + len(items) + 1)
 
     # Add denormalized trig_name and user_name fields
     items_serialized = enrich_logs_with_names(db, items, center_lat=lat, center_lon=lon)
@@ -410,7 +442,6 @@ def list_logs(
                             ),
                         ).model_dump(by_alias=True)
                     )
-    has_more = (skip + len(items)) < total
     base = "/v1/logs"
     params = [f"limit={limit}"]
     if trig_id is not None:
@@ -437,6 +468,8 @@ def list_logs(
         params.append("only_found=true")
     if exclude_found:
         params.append("exclude_found=true")
+    if not include_total:
+        params.append("include_total=false")
     self_link = base + "?" + "&".join(params + [f"skip={skip}"])
     next_link = (
         base + "?" + "&".join(params + [f"skip={skip + limit}"]) if has_more else None

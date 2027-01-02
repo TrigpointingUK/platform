@@ -30,9 +30,8 @@ export interface Log {
 
 interface LogsResponse {
   items: Log[];
-  total: number;
   pagination: {
-    total: number;
+    total: number | null; // null on pages after the first
     limit: number;
     offset: number;
     has_more: boolean;
@@ -121,6 +120,10 @@ export function useInfiniteLogs(options: UseInfiniteLogsOptions = {}) {
       params.append("limit", "20");
       params.append("skip", String(pageParam));
       params.append("include", "photos");
+      // Only the first page's total is shown, and counting is slow
+      if (pageParam !== 0) {
+        params.append("include_total", "false");
+      }
 
       if (lat !== undefined) {
         params.append("lat", lat.toString());
