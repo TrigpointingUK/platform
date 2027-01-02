@@ -197,6 +197,17 @@ class S3Service:
             self._rollback_uploads(uploaded_keys)
             return None, None
 
+    def download_photo(self, key: str) -> Optional[bytes]:
+        """Read a photo straight from the bucket, or None if that isn't possible."""
+        if not self.s3_client:
+            return None
+        try:
+            response = self.s3_client.get_object(Bucket=self.bucket, Key=key)
+            return bytes(response["Body"].read())
+        except (ClientError, BotoCoreError) as e:
+            logger.warning(f"Could not read {key} from S3: {e}")
+            return None
+
     def _rollback_uploads(self, keys: List[str]) -> None:
         """Delete uploaded files in case of failure."""
         if not self.s3_client or not keys:

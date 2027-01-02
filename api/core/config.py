@@ -119,7 +119,7 @@ class Settings(BaseSettings):
     PHOTOS_SERVER_ID: int = 1  # Default to S3 server (server.id = 1)
     PHOTOS_S3_BUCKET: str = "trigpointinguk-photos"
     MAX_IMAGE_SIZE: int = 20 * 1024 * 1024  # 20MB
-    MAX_IMAGE_DIMENSION: int = 4000
+    MAX_IMAGE_DIMENSION: int = 4000  # keep web/src/lib/shrinkPhoto.ts the same
     # Reject photo uploads whose header declares more pixels than this, before
     # decoding. Allows 50MP phone cameras (e.g. 8160x6144) with headroom.
     MAX_IMAGE_PIXELS: int = 64_000_000
@@ -143,6 +143,8 @@ class Settings(BaseSettings):
 
     # Avatar upload configuration
     AVATARS_S3_BUCKET: str = "trigpointinguk-avatars"
+    # Cloudflare in front of the bucket; staging and production share both
+    AVATARS_BASE_URL: str = "https://avatars.trigpointing.uk"
     AVATAR_MAX_SIZE: int = 2 * 1024 * 1024  # 2MB
     AVATAR_DIMENSION: int = 200  # Output as 200x200 square
     # Reject images whose header declares more pixels than this, before decoding.

@@ -63,7 +63,11 @@ def get_areas_containing_point(
     response_model=list[AreaTypeResponse],
     openapi_extra=openapi_lifecycle("beta", note="List all area types"),
 )
-@cached(resource_type="area_types", ttl=86400)  # 24 hours
+@cached(
+    resource_type="area_types",
+    ttl=86400,
+    cache_control="public, max-age=3600, s-maxage=86400",
+)  # 24 hours
 def list_area_types(
     _lc=lifecycle("beta"),
     db: Session = Depends(get_db),

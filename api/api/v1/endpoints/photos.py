@@ -995,12 +995,18 @@ def rotate_photo(
     base_url = str(server.url) if server and server.url else ""
     photo_url = join_url(base_url, str(existing_photo.filename))
 
-    # Download the existing photo
+    # Read the existing photo: straight from our bucket if it is there, which is
+    # much quicker than fetching it back through the public CDN
+    s3_service = S3Service()
+    photo_bytes: bytes | None = None
+    if existing_photo.server_id == settings.PHOTOS_SERVER_ID:
+        photo_bytes = s3_service.download_photo(str(existing_photo.filename))
     try:
-        logger.info(f"Downloading photo from: {photo_url}")
-        photo_response = requests.get(photo_url, timeout=30)
-        photo_response.raise_for_status()
-        photo_bytes = photo_response.content
+        if photo_bytes is None:
+            logger.info(f"Downloading photo from: {photo_url}")
+            photo_response = requests.get(photo_url, timeout=30)
+            photo_response.raise_for_status()
+            photo_bytes = photo_response.content
 
         if not photo_bytes:
             raise HTTPException(status_code=500, detail="Failed to download photo")
@@ -1051,7 +1057,6 @@ def rotate_photo(
         raise HTTPException(status_code=500, detail=f"Failed to rotate image: {str(e)}")
 
     # Generate new revision filenames
-    s3_service = S3Service()
     new_photo_key = s3_service.generate_revision_filename(str(existing_photo.filename))
     new_thumbnail_key = s3_service.generate_revision_filename(
         str(existing_photo.icon_filename)

@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { invalidatePhotoQueries } from "../lib/queryInvalidation";
 import { useAuth0 } from "@auth0/auth0-react";
 import { isClientError } from "../lib/apiError";
+import { shrinkPhoto } from "../lib/shrinkPhoto";
 import { isAuth0Error } from "../lib/auth0ErrorHandler";
 import { 
   getLogPhotos, 
@@ -63,13 +64,15 @@ export function useUploadPhoto(logId: number) {
       type: string;
       license: string;
     }) => {
+      const upload = await shrinkPhoto(file);
+
       // Force a fresh token for uploads to avoid near-expiry race conditions.
       // File uploads are expensive to retry, so we proactively ensure we have
       // a token with maximum remaining lifetime.
       const freshToken = await getAccessTokenSilently({ cacheMode: "off" });
 
       const formData = new FormData();
-      formData.append("file", file);
+      formData.append("file", upload);
       formData.append("caption", caption);
       formData.append("text_desc", text_desc);
       formData.append("type", type);
