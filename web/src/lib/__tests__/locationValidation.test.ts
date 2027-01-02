@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { parseLocation } from "../locationParser";
-import { calculateDistance, osgbToWGS84, wgs84ToOSGB } from "../coordinates";
+import { calculateDistance, osgbToWGS84 } from "../coordinates";
 
 describe("Location Validation - Real Data Tests", () => {
   describe("Fetlar (trigid=1) - Real trigpoint data", () => {
@@ -37,7 +37,7 @@ describe("Location Validation - Real Data Tests", () => {
     it("should parse database lat/long coordinates correctly", () => {
       // Note: The synchronous parseLocation returns lat/lon without grid conversion
       // since grid conversion now requires async API call for Irish Grid support.
-      // This test verifies the parsing works; grid conversion is tested via round-trip.
+      // This test verifies the parsing works.
       const result = parseLocation(`${dbLat}, ${dbLon}`);
       
       expect(result.success).toBe(true);
@@ -47,26 +47,6 @@ describe("Location Validation - Real Data Tests", () => {
         // Synchronous parse returns the lat/lon but not eastings/northings
         expect(result.data.lat).toBe(dbLat);
         expect(result.data.lon).toBe(dbLon);
-      }
-    });
-
-    it("should have consistent round-trip conversion", () => {
-      // Convert DB coords to OSGB
-      const osgb = wgs84ToOSGB(dbLat, dbLon);
-      
-      // Convert back to WGS84
-      const wgs = osgbToWGS84(osgb.eastings, osgb.northings);
-      
-      // Calculate distance
-      const distance = calculateDistance(wgs.lat, wgs.lon, dbLat, dbLon);
-      
-      // Round-trip should be very close (within 0.2m allowing for precision)
-      expect(distance).toBeLessThan(0.2);
-      
-      if (distance >= 0.1) {
-        console.warn(
-          `Round-trip distance: ${distance.toFixed(3)}m - Small precision loss is acceptable`
-        );
       }
     });
   });

@@ -137,6 +137,7 @@ export default function TrigInfoSection({
                     trigId: trigIdNum,
                     wgsLat: Number(trig.wgs_lat),
                     wgsLong: Number(trig.wgs_long),
+                    gridRef: trig.osgb_gridref,
                     gridSystem: trig.grid_system as 'gb' | 'ie' | null,
                   }) || '#'}
                   target="_blank"
@@ -169,6 +170,7 @@ export default function TrigInfoSection({
                     trigId: trigIdNum,
                     wgsLat: Number(trig.wgs_lat),
                     wgsLong: Number(trig.wgs_long),
+                    gridRef: trig.osgb_gridref,
                     gridSystem: trig.grid_system as 'gb' | 'ie' | null,
                   }) || '#'}
                   target="_blank"
@@ -388,6 +390,7 @@ export default function TrigInfoSection({
                           trigId: trigIdNum,
                           wgsLat: Number(trig.details.original_wgs_lat),
                           wgsLong: Number(trig.details.original_wgs_long),
+                          gridRef: trig.details.original_osgb_gridref,
                           gridSystem: trig.details.original_grid_system as 'gb' | 'ie' | null,
                         }) || '#'}
                         target="_blank"
@@ -424,6 +427,7 @@ export default function TrigInfoSection({
                             trigId: trigIdNum,
                             wgsLat: Number(trig.details.original_wgs_lat),
                             wgsLong: Number(trig.details.original_wgs_long),
+                            gridRef: trig.details.original_osgb_gridref,
                             gridSystem: trig.details.original_grid_system as 'gb' | 'ie' | null,
                           }) || '#'}
                           target="_blank"
@@ -583,6 +587,7 @@ export default function TrigInfoSection({
                 trigId: trigIdNum,
                 wgsLat: Number(trig.wgs_lat),
                 wgsLong: Number(trig.wgs_long),
+                gridRef: trig.osgb_gridref,
                 gridSystem: trig.grid_system as 'gb' | 'ie' | null,
               }) || '#'}
               target="_blank"

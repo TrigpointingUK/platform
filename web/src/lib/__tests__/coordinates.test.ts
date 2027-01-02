@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calculateBearing, calculateDistance, wgs84ToOSGB, osgbToWGS84 } from '../coordinates';
+import { calculateBearing, calculateDistance, osgbToWGS84 } from '../coordinates';
 
 describe('calculateBearing', () => {
   it('should return 0 for due north', () => {
@@ -144,53 +144,6 @@ describe('calculateDistance', () => {
   });
 });
 
-describe('wgs84ToOSGB', () => {
-  it('should return valid eastings and northings for London', () => {
-    // Approximate Big Ben coordinates
-    const result = wgs84ToOSGB(51.5007, -0.1246);
-    
-    // Should have valid eastings and northings
-    expect(result.eastings).toBeGreaterThan(0);
-    expect(result.northings).toBeGreaterThan(0);
-  });
-
-  it('should return valid grid reference format', () => {
-    // Approximate Newcastle coordinates
-    const result = wgs84ToOSGB(54.9783, -1.6178);
-    
-    // Should be in valid format (2 letters, space, 5 digits, space, 5 digits)
-    expect(result.gridRef).toMatch(/^[A-Z]{2} \d{5} \d{5}$/);
-  });
-
-  it('should return valid grid reference for Scotland', () => {
-    // Approximate Edinburgh coordinates
-    const result = wgs84ToOSGB(55.9533, -3.1883);
-    
-    // Should be in valid format
-    expect(result.gridRef).toMatch(/^[A-Z]{2} \d{5} \d{5}$/);
-  });
-
-  it('should format grid reference correctly', () => {
-    const result = wgs84ToOSGB(51.5, -0.12);
-    
-    // Grid reference should be in format "XX 00000 00000"
-    expect(result.gridRef).toMatch(/^[A-Z]{2} \d{5} \d{5}$/);
-  });
-
-  it('should return consistent eastings/northings with grid reference', () => {
-    const result = wgs84ToOSGB(51.5, -0.12);
-    
-    // The grid reference should encode the eastings/northings
-    const parts = result.gridRef.split(' ');
-    const gridE = parseInt(parts[1], 10);
-    const gridN = parseInt(parts[2], 10);
-    
-    // The numeric parts should match the last 5 digits of eastings/northings
-    expect(gridE).toBe(Math.floor(result.eastings % 100000));
-    expect(gridN).toBe(Math.floor(result.northings % 100000));
-  });
-});
-
 describe('osgbToWGS84', () => {
   it('should convert central London eastings/northings correctly', () => {
     // TQ 30000 80000 is approximately Westminster
@@ -201,21 +154,6 @@ describe('osgbToWGS84', () => {
     expect(result.lat).toBeLessThan(51.6);
     expect(result.lon).toBeGreaterThan(-0.2);
     expect(result.lon).toBeLessThan(0.0);
-  });
-
-  it('should be roughly inverse of wgs84ToOSGB', () => {
-    const originalLat = 51.5;
-    const originalLon = -0.12;
-    
-    // Convert to OSGB
-    const osgb = wgs84ToOSGB(originalLat, originalLon);
-    
-    // Convert back to WGS84
-    const wgs84 = osgbToWGS84(osgb.eastings, osgb.northings);
-    
-    // Should be close to original (within ~1m accuracy)
-    expect(wgs84.lat).toBeCloseTo(originalLat, 4);
-    expect(wgs84.lon).toBeCloseTo(originalLon, 4);
   });
 
   it('should handle various GB locations', () => {

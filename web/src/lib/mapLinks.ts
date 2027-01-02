@@ -9,7 +9,7 @@
  * - OpenStreetMap
  */
 
-import { wgs84ToOSGB } from './coordinates';
+import { isIrishGridRef, isOsgbGridRef, osgbGridRefToEastingsNorthings } from './locationParser';
 import type { MapLinkOption } from '../hooks/useUserProfile';
 
 export type GridSystem = 'gb' | 'ie' | null;
@@ -45,8 +45,21 @@ export interface TrigLocation {
   trigId: number;
   wgsLat: number;
   wgsLong: number;
+  /** Grid reference as shown on the page, which Streetmap links use unchanged */
+  gridRef: string;
   /** Grid system: 'gb' for British National Grid, 'ie' for Irish Grid */
   gridSystem?: GridSystem;
+}
+
+/**
+ * The location's grid system. The API gives none outside the UK and Ireland
+ * (the Isle of Man, for example), so fall back to the style of grid reference.
+ */
+function resolveGridSystem({ gridRef, gridSystem }: TrigLocation): GridSystem {
+  if (gridSystem) return gridSystem;
+  if (isOsgbGridRef(gridRef)) return 'gb';
+  if (isIrishGridRef(gridRef)) return 'ie';
+  return null;
 }
 
 /**
@@ -99,11 +112,11 @@ export function generateMapUrl(
   option: MapLinkOption,
   location: TrigLocation
 ): string | null {
-  const { wgsLat, wgsLong, gridSystem } = location;
+  const { wgsLat, wgsLong, gridRef } = location;
 
   // Check if the option is available for this grid system
   // If not, use a fallback
-  const effectiveOption = getFallbackMapOption(option, gridSystem ?? null);
+  const effectiveOption = getFallbackMapOption(option, resolveGridSystem(location));
 
   switch (effectiveOption) {
     case 'trigpointinguk':
@@ -112,19 +125,13 @@ export function generateMapUrl(
       return null;
 
     case 'streetmap': {
-      // Streetmap requires OSGB36 coordinates (eastings/northings)
-      // Only available for GB grid system
-      if (gridSystem === 'ie') {
-        // Fallback to OSI map for Ireland
-        return `https://maps.osi.ie/publicviewer/#V2,${wgsLat},${wgsLong},7`;
-      }
-      // Use Helmert transformation from WGS84
-      // Wrap in try-catch for coordinates outside GB grid (e.g., Irish trigs with null gridSystem)
+      // Streetmap requires OSGB36 eastings/northings. Take them from the grid
+      // reference: converting from WGS84 in the browser is metres out.
       try {
-        const osgb = wgs84ToOSGB(wgsLat, wgsLong);
-        return `https://streetmap.co.uk/grid/${osgb.eastings}_${osgb.northings}_115`;
+        const { eastings, northings } = osgbGridRefToEastingsNorthings(gridRef);
+        return `https://streetmap.co.uk/grid/${eastings}_${northings}_115`;
       } catch {
-        // Coordinates outside GB grid - fall back to Google satellite
+        // Not a GB grid reference - fall back to Google satellite
         return `https://www.google.com/maps?q=${wgsLat},${wgsLong}&t=k&z=18`;
       }
     }
@@ -149,7 +156,9 @@ export function generateMapUrl(
 /**
  * Get the internal path for TrigpointingUK map
  */
-export function getTrigpointingUKMapPath(location: TrigLocation): string {
+export function getTrigpointingUKMapPath(
+  location: Pick<TrigLocation, 'trigId' | 'wgsLat' | 'wgsLong'>
+): string {
   const { trigId, wgsLat, wgsLong } = location;
   return `/map?lat=${wgsLat}&lon=${wgsLong}&trig=${trigId}`;
 }

@@ -358,6 +358,30 @@ describe('TrigInfoSection', () => {
     expect(card).toBeInTheDocument();
   });
 
+  it('links both grid references of a moved trig to the same point on Streetmap', () => {
+    const mockTrig = createMockTrig({
+      condition: 'M',
+      osgb_gridref: 'SJ 83072 09094',
+      details: {
+        ...createMockTrig().details,
+        original_osgb_gridref: 'SJ 83087 09029',
+        original_grid_system: 'gb',
+        original_wgs_lat: 52.67871277,
+        original_wgs_long: -2.25158628,
+      },
+    });
+    renderWithProviders(<TrigInfoSection trig={mockTrig} />);
+
+    expect(screen.getByRole('link', { name: 'SJ 83072 09094' })).toHaveAttribute(
+      'href',
+      'https://streetmap.co.uk/grid/383072_309094_115'
+    );
+    expect(screen.getByRole('link', { name: 'SJ 83087 09029' })).toHaveAttribute(
+      'href',
+      'https://streetmap.co.uk/grid/383087_309029_115'
+    );
+  });
+
   // Original Location Tests
   describe('Original OS Location display', () => {
     it('should display original location section for moved trigs', () => {
