@@ -119,9 +119,8 @@ resources so they are not affected today, but they carry the same latent hazard.
   the risk without evidence. The S3 access logs (`terraform/common/s3-access-logs.tf`)
   will show how much traffic bypasses the CDN. Locking the buckets to CloudFront-only
   via an origin access control is the follow-up once that is known.
-- **Avatars** are still hardcoded to `trigpointinguk-avatars.s3.amazonaws.com` in
-  `web/src/components/logs/LogCard.tsx` and `web/src/routes/UserProfile.tsx`. The
-  bucket is ~1 MB total, so this is not a cost issue, but it is the same pattern.
+- **Avatars** have since been given the same treatment, on `avatars.trigpointing.uk`.
+  See `terraform/common/avatars-cdn.tf`.
 - **`trigpointinguk-maps`** is fully public and holds multi-GB offline map packs
   (`satellite-0-14.tar.gz` is 2.48 GB) advertised in a public `map_downloads.yaml`.
   A handful of downloads a day accounts for the August step-change. Access logging

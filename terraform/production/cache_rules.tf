@@ -126,6 +126,49 @@ resource "cloudflare_ruleset" "cache_rules" {
           cache_by_device_type = true
         }
       }
+    },
+
+    # Rule 6: API reference data and news - the same for every visitor.
+    # The API sets how long with Cache-Control: s-maxage. Exact paths, so that
+    # /v1/news/dismissals (per member) is never cached. Cloudflare keys its cache
+    # on the Origin header too, so each site gets its own CORS headers.
+    {
+      action      = "set_cache_settings"
+      expression  = "(http.host eq \"api.trigpointing.uk\") and (http.request.uri.path in {\"/v1/news\" \"/v1/conditions\" \"/v1/areas/types\"})"
+      description = "API news and reference data - TTL set by the API"
+      enabled     = true
+
+      action_parameters = {
+        cache = true
+        edge_ttl = {
+          mode = "respect_origin"
+        }
+        browser_ttl = {
+          mode = "respect_origin"
+        }
+      }
+    },
+
+    # Rule 7: Avatars. Overwritten in place, so the API purges the URL when one
+    # changes, and browsers only keep them briefly. Staging uses this host too.
+    # See common/avatars-cdn.tf.
+    {
+      action      = "set_cache_settings"
+      expression  = "(http.host eq \"avatars.trigpointing.uk\")"
+      description = "Cache avatars at the edge"
+      enabled     = true
+
+      action_parameters = {
+        cache = true
+        edge_ttl = {
+          mode    = "override_origin"
+          default = 86400 # 1 day
+        }
+        browser_ttl = {
+          mode    = "override_origin"
+          default = 300 # 5 minutes
+        }
+      }
     }
   ]
 }

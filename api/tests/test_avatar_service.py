@@ -44,8 +44,27 @@ class TestAvatarServiceKeyGeneration:
     def test_get_public_url(self):
         service = AvatarService()
         url = service.get_public_url(42)
-        assert "U00042.jpg" in url
-        assert "s3.amazonaws.com" in url
+        assert url == "https://avatars.trigpointing.uk/U00042.jpg"
+
+
+class TestAvatarCdnPurge:
+    @patch("api.services.avatar_service.PhotoStorage.cloudflare_purge")
+    @patch("api.services.avatar_service.boto3.client")
+    def test_production_purges_on_upload_and_delete(self, _boto, purge, monkeypatch):
+        monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+        service = AvatarService()
+        service.upload(42, b"jpeg")
+        service.delete(42)
+        assert [c.args[0] for c in purge.call_args_list] == [
+            {"files": ["https://avatars.trigpointing.uk/U00042.jpg"]}
+        ] * 2
+
+    @patch("api.services.avatar_service.PhotoStorage.cloudflare_purge")
+    @patch("api.services.avatar_service.boto3.client")
+    def test_staging_cannot_purge(self, _boto, purge, monkeypatch):
+        monkeypatch.setattr(settings, "ENVIRONMENT", "staging")
+        AvatarService().upload(42, b"jpeg")
+        purge.assert_not_called()
 
 
 class TestAvatarValidation:

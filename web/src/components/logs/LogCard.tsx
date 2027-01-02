@@ -4,6 +4,7 @@ import Card from "../ui/Card";
 import StarRating from "../ui/StarRating";
 import DirectionArrow from "../ui/DirectionArrow";
 import { Photo } from "../../lib/api";
+import { avatarUrl } from "../../lib/avatar";
 import { osgbToWGS84 } from "../../lib/coordinates";
 import { Link2 } from "lucide-react";
 import { useConditionInfo } from "../../hooks/useConditionInfo";
@@ -236,7 +237,7 @@ export default function LogCard({ log, userName, trigName, isCurrentUserLog = fa
                 {log.user_has_avatar && (
                   <span className="w-6 h-6 flex-shrink-0 rounded-full bg-gray-200 dark:bg-gray-600 inline-block">
                     <img
-                      src={`https://trigpointinguk-avatars.s3.amazonaws.com/U${log.user_id.toString().padStart(5, "0")}.jpg`}
+                      src={avatarUrl(log.user_id)}
                       alt=""
                       width={24}
                       height={24}
